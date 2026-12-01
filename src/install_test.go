@@ -829,3 +829,89 @@ func TestInstallHelp(t *testing.T) {
 		t.Errorf("stdout = %q", out.String())
 	}
 }
+
+func TestBrewOptDir(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"/opt/homebrew/Cellar/shizo/0.6/bin", "/opt/homebrew/opt/shizo/bin"},
+		{"/home/linuxbrew/.linuxbrew/Cellar/shizo/1.2_1/bin", "/home/linuxbrew/.linuxbrew/opt/shizo/bin"},
+		{"/opt/homebrew/bin", ""},
+		{"/Users/x/.shizo/engine", ""},
+		{"/opt/homebrew/Cellar/shizo/0.6/libexec", ""},
+		{"/x/Cellar/bin", ""},
+	} {
+		if got := brewOptDir(tc.in); got != tc.want {
+			t.Errorf("brewOptDir(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// A brew keg resolves to the opt link only when that link points back at the
+// running keg; a missing, stale (other version), or non-link opt dir keeps
+// the keg dir, so we never register a wrapper that is not ours.
+func TestExeDirBrewKeg(t *testing.T) {
+	prefix := t.TempDir()
+	if r, err := filepath.EvalSymlinks(prefix); err == nil {
+		prefix = r
+	}
+	mkKeg := func(ver string) string {
+		bin := filepath.Join(prefix, "Cellar", "shizo", ver, "bin")
+		if err := os.MkdirAll(bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for f, b := range map[string][]byte{"shizo": []byte("#!/bin/sh\n"), "shizo.sh": embeddedWrapper} {
+			if err := os.WriteFile(filepath.Join(bin, f), b, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return bin
+	}
+	keg := mkKeg("0.6")
+	mkKeg("0.7")
+	old := installExe
+	installExe = func() (string, error) { return filepath.Join(keg, "shizo"), nil }
+	t.Cleanup(func() { installExe = old })
+
+	optDir := filepath.Join(prefix, "opt")
+	optLink := filepath.Join(optDir, "shizo")
+	if err := os.MkdirAll(optDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	reset := func() {
+		if err := os.RemoveAll(optLink); err != nil {
+			t.Fatal(err)
+		}
+	}
+	optBin := filepath.Join(optLink, "bin")
+
+	for _, tc := range []struct {
+		name  string
+		setup func()
+		want  string
+	}{
+		{"no opt link", func() {}, keg},
+		{"opt -> other version", func() {
+			if err := os.Symlink("../Cellar/shizo/0.7", optLink); err != nil {
+				t.Fatal(err)
+			}
+		}, keg},
+		{"opt is a plain dir", func() {
+			if err := os.MkdirAll(optBin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, keg},
+		{"opt -> this keg", func() {
+			if err := os.Symlink("../Cellar/shizo/0.6", optLink); err != nil {
+				t.Fatal(err)
+			}
+		}, optBin},
+	} {
+		reset()
+		tc.setup()
+		if got, err := exeDir(); err != nil || got != tc.want {
+			t.Errorf("%s: exeDir() = %q, %v; want %q", tc.name, got, err, tc.want)
+		}
+	}
+	if got, err := ensureWrapper(); err != nil || got != filepath.Join(optBin, "shizo.sh") {
+		t.Errorf("ensureWrapper() = %q, %v", got, err)
+	}
+}

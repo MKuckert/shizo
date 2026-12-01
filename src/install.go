@@ -132,14 +132,11 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 // embedded source is refused, never overwritten: an operator may have patched
 // it.
 func ensureWrapper() (string, error) {
-	exe, err := installExe()
+	dir, err := exeDir()
 	if err != nil {
-		return "", fmt.Errorf("cannot locate the shizo binary: %w", err)
+		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = resolved
-	}
-	p := filepath.Join(filepath.Dir(exe), "shizo.sh")
+	p := filepath.Join(dir, "shizo.sh")
 	cur, err := os.ReadFile(p)
 	switch {
 	case os.IsNotExist(err):
@@ -165,6 +162,45 @@ func ensureWrapper() (string, error) {
 		}
 	}
 	return p, nil
+}
+
+// exeDir is the directory holding the running binary, symlinks resolved —
+// the engine dir for every install method (make install, brew, ...). A brew
+// keg dir is swapped for its version-independent opt link — only if that link
+// points back at this keg — so a registered hook survives `brew upgrade` +
+// `brew cleanup`.
+func exeDir() (string, error) {
+	exe, err := installExe()
+	if err != nil {
+		return "", fmt.Errorf("cannot locate the shizo binary: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	dir := filepath.Dir(exe)
+	// Only an opt link that resolves to this very keg is used: a stale or
+	// foreign opt dir would register a wrapper that is not ours.
+	if opt := brewOptDir(dir); opt != "" {
+		if r, err := filepath.EvalSymlinks(opt); err == nil && r == dir {
+			return opt, nil
+		}
+	}
+	return dir, nil
+}
+
+// brewOptDir maps <prefix>/Cellar/<formula>/<version>/bin to
+// <prefix>/opt/<formula>/bin, or returns "" for any other dir. Pure.
+func brewOptDir(dir string) string {
+	if filepath.Base(dir) != "bin" {
+		return ""
+	}
+	keg := filepath.Dir(dir)        // .../Cellar/<formula>/<version>
+	formula := filepath.Dir(keg)    // .../Cellar/<formula>
+	cellar := filepath.Dir(formula) // .../Cellar
+	if filepath.Base(cellar) != "Cellar" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(cellar), "opt", filepath.Base(formula), "bin")
 }
 
 // wrapperPlaceholder is the quoted token in the embedded agent extensions that

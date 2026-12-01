@@ -58,7 +58,8 @@ read-only, the profile grants read on the workspace and read/write only on
 named source directories and files.
 [`conf/nono-profile.example.json`](../conf/nono-profile.example.json) documents
 the intended grants, and `shizo selfcheck` probes their effective syscall
-behavior from inside the sandbox: the `$HOME/.shizo` checks are hard failures,
+behavior from inside the sandbox: the `$HOME/.shizo` and engine-directory
+checks are hard failures,
 while the workspace probes (`.git/config`, `.git/hooks/`,
 `.claude/settings.json`, the project `.shizo` tier) warn because layouts vary
 (no `.claude`, worktrees, ...); `--strict` promotes them to failures. The

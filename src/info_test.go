@@ -11,6 +11,16 @@ func TestRunInfo(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)
 
+	// Engine lives next to the running binary, not under the install root
+	// (brew: <prefix>/bin), so hook-command matches `install claude-hook`.
+	bin := t.TempDir()
+	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
+		bin = resolved
+	}
+	orig := installExe
+	installExe = func() (string, error) { return filepath.Join(bin, "shizo"), nil }
+	t.Cleanup(func() { installExe = orig })
+
 	// No args: every key present as "key<TAB>value".
 	var out, errb bytes.Buffer
 	if code := runInfo(nil, &out, &errb); code != 0 {
@@ -28,7 +38,8 @@ func TestRunInfo(t *testing.T) {
 	// --KEY: bare value, no key prefix.
 	for _, tc := range []struct{ flag, want string }{
 		{"--global-rules-path", globalRulesPath()},
-		{"--hook-command", filepath.Join(root, "engine", "shizo.sh")},
+		{"--hook-command", filepath.Join(bin, "shizo.sh")},
+		{"--engine-dir", bin},
 		{"--attestation-dir", filepath.Join(root, "attestations")},
 		{"--version", version},
 	} {

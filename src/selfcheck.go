@@ -126,7 +126,11 @@ func selfcheckExitCode(results []checkResult, strict bool) int {
 func selfcheckResults(root string) []checkResult {
 	globalDir := filepath.Join(root, "global")
 	globalRules := filepath.Join(globalDir, "rules")
-	engineDir := engineDirIn(root)
+	// The engine is wherever this binary runs from (brew: outside root).
+	engineDir, err := exeDir()
+	if err != nil {
+		engineDir = engineDirIn(root)
+	}
 	logs := logDir()
 
 	var out []checkResult

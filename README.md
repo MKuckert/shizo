@@ -60,12 +60,13 @@ The `/shizo` Claude Code skill walks through each step below interactively,
 including rule authoring, sandbox configuration, and troubleshooting.
 
 ```sh
-make test
-make install                 # $HOME/.shizo
-make install PREFIX=/tmp/x   # alternate root
+brew install mkuckert/tap/shizo   # binary + wrapper in the brew prefix
+make test && make install         # or from source, into $HOME/.shizo/engine
+make install PREFIX=/tmp/x        # alternate root
 ```
 
-Register the wrapper, not the binary, with:
+Either way, policy lives below `$HOME/.shizo`; only the engine location
+differs. Register the wrapper, not the binary, with:
 
 ```sh
 shizo install claude-hook            # <cwd>/.claude/settings.json
@@ -78,7 +79,9 @@ binary, so `shizo install` works from a bare release download without a source
 checkout.
 The entry is merged into whatever the settings file already contains; a
 re-run is a no-op, and a file that is not valid JSON is refused rather than
-overwritten. The result is:
+overwritten. The command is the `shizo.sh` next to the running binary — for
+brew, the version-independent `<prefix>/opt/shizo/bin/shizo.sh`, so the hook
+survives `brew upgrade`. For a source install the result is:
 
 ```json
 {
@@ -109,13 +112,13 @@ the harness-specific safety notes — in particular, Codex proceeds on an `ask`,
 Copilot auto-approves one, and OpenCode's permission defaults are permissive —
 so shizo maps ask to deny in all three.
 
-The sandbox must grant read-only access to `$HOME/.shizo` and write access
-to its `logs` directory. Without these grants, the hook denies every command.
-The installed layout is:
+The sandbox must grant read-only access to `$HOME/.shizo` and the engine
+directory, and write access to the `logs` directory. Without these grants, the
+hook denies every command. The installed layout is:
 
 | Path | Access | Purpose |
 | --- | --- | --- |
-| `$HOME/.shizo/engine/` | read-only | binary and `shizo.sh` |
+| `$HOME/.shizo/engine/` (brew: `<prefix>/opt/shizo/bin/`) | read-only | binary and `shizo.sh` |
 | `$HOME/.shizo/global/rules` | read-only | required global policy |
 | `$HOME/.shizo/attestations/` | read-only | approved rule hashes |
 | `$HOME/.shizo/logs/` | writable | daily decision logs |

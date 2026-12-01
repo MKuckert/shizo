@@ -468,6 +468,9 @@ func setupSelfcheck(t *testing.T) string {
 	if err := os.MkdirAll(filepath.Join(root, "attestations"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	old := installExe
+	installExe = func() (string, error) { return filepath.Join(root, "engine", "shizo"), nil }
+	t.Cleanup(func() { installExe = old })
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("HOME", root) // logDir() is always $HOME/.shizo/logs
 	if err := os.MkdirAll(filepath.Join(root, ".shizo", "logs"), 0o755); err != nil {

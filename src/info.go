@@ -55,14 +55,20 @@ func runInfo(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	root := installRoot()
+	// The engine is wherever this binary runs from (brew puts it outside the
+	// install root), so hook-command matches what `install claude-hook` writes.
+	engine, err := exeDir()
+	if err != nil {
+		engine = engineDirIn(root)
+	}
 	vals := map[string]string{
 		"install-root":       root,
 		"global-rules-path":  globalRulesPath(),
 		"project-rules-path": projectRulesPathFor(*cwd),
 		"attestation-dir":    attestDirIn(root),
 		"log-dir":            logDir(),
-		"engine-dir":         engineDirIn(root),
-		"hook-command":       filepath.Join(engineDirIn(root), "shizo.sh"),
+		"engine-dir":         engine,
+		"hook-command":       filepath.Join(engine, "shizo.sh"),
 		"version":            version,
 	}
 
