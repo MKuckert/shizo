@@ -38,11 +38,16 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    spelling still denies.
 10. **Resolve commands.** Safe builtins are accepted directly. Other commands
     must resolve through inherited `PATH` or from `cwd` to an executable in a
-    trusted directory. The resolved absolute path is carried into step 11.
+    trusted directory — a global `trust` dir, or a project `trust` dir strictly
+    inside the project when the global tier declares `project-trust under-cwd`
+    under an attested sandbox. The
+    resolved absolute path is carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
-    allows. A match yields `deny`, `ask`, or `allow`; no match yields `ask`. A
+    allows — only project allows when the binary resolved into a project
+    `trust` dir, so a planted same-named binary cannot inherit a global allow.
+    A match yields `deny`, `ask`, or `allow`; no match yields `ask`. A
     `STDIN`-marked rule only matches stdin-fed commands. When the result is
     `allow` and the command is stdin-fed, the outcome is downgraded to the
     `stdin` directive's value (`allow` by default).

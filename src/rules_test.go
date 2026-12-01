@@ -87,6 +87,128 @@ func TestProjectLooseningIgnored(t *testing.T) {
 	}
 }
 
+func TestProjectTrustDirective(t *testing.T) {
+	dir := t.TempDir()
+	body := "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n"
+	g := writeFile(t, dir, "a/rules", body)
+	attestGlobal(t, dir, body)
+	if cfg := loadConfig(g, "", installRoot()); cfg.denyAll || cfg.projectTrust != "under-cwd" {
+		t.Errorf("under-cwd: %+v", cfg)
+	}
+	body = "sandbox nono\nallow ls ANY\n"
+	g = writeFile(t, dir, "b/rules", body)
+	attestGlobal(t, dir, body)
+	if cfg := loadConfig(g, "", installRoot()); cfg.projectTrust != "off" {
+		t.Errorf("absent project-trust should default to off, got %q", cfg.projectTrust)
+	}
+	for _, bad := range []string{
+		"sandbox nono\nproject-trust anywhere\n",
+		"sandbox nono\nproject-trust\n",
+		"sandbox nono\nproject-trust off\nproject-trust under-cwd\n",
+		"sandbox nono\nallow ls ANY\nproject-trust under-cwd\n",
+	} {
+		g = writeFile(t, dir, "c/rules", bad)
+		if cfg := loadConfig(g, "", installRoot()); !cfg.denyAll {
+			t.Errorf("%q should deny all", bad)
+		}
+	}
+}
+
+// projectTrustConfig loads a global tier with the given project-trust gate and
+// an attested project tier at <projDir>/.shizo.
+func projectTrustConfig(t *testing.T, gate, projDir, projBody string) *config {
+	t.Helper()
+	dir := t.TempDir()
+	body := "sandbox nono\n"
+	if gate != "" {
+		body += "project-trust " + gate + "\n"
+	}
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody)
+	return loadConfig(g, proj, installRoot())
+}
+
+func TestProjectTrustHonored(t *testing.T) {
+	projDir := t.TempDir()
+	cases := []struct {
+		gate, line string
+		want       string // honored absolute dir, "" = ignored
+	}{
+		{"", "trust node_modules/.bin", ""},
+		{"off", "trust node_modules/.bin", ""},
+		{"under-cwd", "trust node_modules/.bin", filepath.Join(projDir, "node_modules/.bin")},
+		{"under-cwd", "trust ./vendor/bin/", filepath.Join(projDir, "vendor/bin")},
+		{"under-cwd", "trust " + filepath.Join(projDir, ".venv/bin"), filepath.Join(projDir, ".venv/bin")},
+		{"under-cwd", "trust ../escape/bin", ""},
+		{"under-cwd", "trust .", ""}, // the project root itself is too broad
+		{"under-cwd", "trust " + projDir, ""},
+		{"under-cwd", "trust bin/..", ""},
+		{"under-cwd", "trust node_modules/../../escape", ""},
+		{"under-cwd", "trust /tmp/evil", ""},
+		{"under-cwd", "trust " + projDir + "-sibling/bin", ""},
+	}
+	for _, tc := range cases {
+		cfg := projectTrustConfig(t, tc.gate, projDir, tc.line+"\nallow tool ANY\n")
+		if cfg.denyAll {
+			t.Fatalf("%s/%q: denied all: %s", tc.gate, tc.line, cfg.denyReason)
+		}
+		honored := ""
+		if len(cfg.trusted) == 1 {
+			honored = cfg.trusted[0]
+		} else if len(cfg.trusted) > 1 {
+			t.Fatalf("%s/%q: trusted = %v", tc.gate, tc.line, cfg.trusted)
+		}
+		if honored != tc.want {
+			t.Errorf("%s/%q: honored %q, want %q", tc.gate, tc.line, honored, tc.want)
+		}
+		if tc.want == "" && (len(cfg.ignored) != 1 || cfg.ignored[0] != tc.line) {
+			t.Errorf("%s/%q: ignored line not logged: %v", tc.gate, tc.line, cfg.ignored)
+		}
+	}
+}
+
+// Without attestation nothing vets the project tier, so its trust lines are
+// never honored under dangerously-none.
+func TestProjectTrustIgnoredWithoutSandbox(t *testing.T) {
+	dir := t.TempDir()
+	body := "sandbox dangerously-none\nproject-trust under-cwd\n"
+	g := writeFile(t, dir, "rules", body)
+	proj := writeFile(t, t.TempDir(), ".shizo", "trust bin\n")
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	if len(cfg.trusted) != 0 || len(cfg.ignored) != 1 {
+		t.Errorf("project trust must be ignored under dangerously-none: trusted=%v ignored=%v", cfg.trusted, cfg.ignored)
+	}
+}
+
+func TestProjectTrustMalformedDenyAll(t *testing.T) {
+	dir := t.TempDir()
+	body := "sandbox nono\nproject-trust under-cwd\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	for _, line := range []string{"trust", "trust a b", "trust ''"} {
+		proj := writeFile(t, t.TempDir(), ".shizo", line+"\n")
+		if cfg := loadConfig(g, proj, installRoot()); !cfg.denyAll {
+			t.Errorf("%q should deny all", line)
+		}
+	}
+}
+
+func TestProjectTrustDirectiveIgnoredInProject(t *testing.T) {
+	projDir := t.TempDir()
+	cfg := projectTrustConfig(t, "", projDir, "project-trust under-cwd\ntrust bin\n")
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	if cfg.projectTrust != "off" || len(cfg.trusted) != 0 {
+		t.Errorf("project tier must not open its own gate: %+v", cfg)
+	}
+}
+
 func TestReturntype(t *testing.T) {
 	dir := t.TempDir()
 	// valid automode

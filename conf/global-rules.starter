@@ -21,6 +21,14 @@ sandbox nono
 # - deny: deny any allowed command that receives stdin
 # stdin allow
 
+# project-trust: whether a project's attested .shizo may add `trust` dirs.
+# - off: (default) project `trust` lines are ignored
+# - under-cwd: honored when the dir lies inside the project (e.g. node_modules/.bin).
+#   Any binary later dropped into such a dir (a poisoned dependency) becomes
+#   resolvable — it still needs a project allow rule (global allows never reach
+#   project-trusted binaries). See docs/RULES.md.
+# project-trust off
+
 # Trusted directories for executable binary (resolved via the inherited PATH, no realpath).
 trust /opt/homebrew/bin
 trust /bin

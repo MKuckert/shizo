@@ -15,12 +15,21 @@ type config struct {
 	returnMode   string // "decision" (default) or "automode"
 	sandboxMode  string // "nono" or "dangerously-none" — required in the global tier, no default
 	stdinDefault string // "allow" (default), "ask", or "deny"
+	projectTrust string // "off" (default) or "under-cwd" — global-only gate for project `trust`
 	allowRules   []rule
 	denyRules    []rule
 	askRules     []rule
-	ignored      []string // ignored project-tier directive lines (logged)
+	projTrust    []projectTrustLine // project-tier `trust` lines, before the gate is applied
+	projTrusted  []string           // honored project trust dirs (also in trusted); only project allows reach them
+	ignored      []string           // ignored project-tier directive lines (logged)
 	denyAll      bool
 	denyReason   string
+}
+
+// projectTrustLine is one project-tier `trust` line: its raw text and dir as
+// written (relative dirs are resolved against the project dir, RULES.md `trust`).
+type projectTrustLine struct {
+	raw, dir string
 }
 
 func denyAllConfig(reason string) *config {
@@ -60,6 +69,9 @@ func loadConfig(globalPath, projectPath, root string) *config {
 	if reason := rootBlocksNono(euidFn(), cfg.sandboxMode); reason != "" {
 		return denyAllConfig(reason)
 	}
+	if cfg.projectTrust == "" {
+		cfg.projectTrust = "off"
+	}
 
 	var projectData []byte
 	projectPresent := false
@@ -70,6 +82,14 @@ func loadConfig(globalPath, projectPath, root string) *config {
 			projectData = data
 			if reason, ok := parseTier(cfg, string(data), true); !ok {
 				return denyAllConfig(reason)
+			}
+			projectDir, err := filepath.Abs(filepath.Dir(projectPath))
+			if err != nil {
+				return denyAllConfig("project rules path: " + err.Error())
+			}
+			_, rejected := applyProjectTrust(cfg, projectDir)
+			for _, rej := range rejected {
+				cfg.ignored = append(cfg.ignored, rej.raw)
 			}
 		} else if !os.IsNotExist(err) {
 			return denyAllConfig("project rules unreadable (" + projectPath + "): " + err.Error())
@@ -141,13 +161,56 @@ func verifyAttestation(globalData []byte, projectPath string, projectData []byte
 	return checkRecord("project", pNorm, pRecord)
 }
 
+// rejectedTrust is a project `trust` line the gate refused, with the reason.
+type rejectedTrust struct {
+	raw, reason string
+}
+
+// applyProjectTrust folds the project tier's `trust` lines into cfg.trusted
+// under the global project-trust gate (RULES.md `project-trust`). Under
+// under-cwd a dir — a relative one resolved against projectDir — is honored only
+// if it lies strictly inside projectDir (lexically, like resolution: no symlinks
+// followed), and never under dangerously-none, where no attestation vets the
+// project tier. Honored dirs are appended to cfg.trusted and returned with their
+// line; every other line is returned as rejected. No I/O.
+func applyProjectTrust(cfg *config, projectDir string) (honored []projectTrustLine, rejected []rejectedTrust) {
+	for _, pt := range cfg.projTrust {
+		if cfg.projectTrust != "under-cwd" {
+			rejected = append(rejected, rejectedTrust{pt.raw,
+				"project trust ignored: global tier has no `project-trust under-cwd`"})
+			continue
+		}
+		if cfg.sandboxMode == "dangerously-none" {
+			rejected = append(rejected, rejectedTrust{pt.raw,
+				"project trust ignored: sandbox dangerously-none skips attestation"})
+			continue
+		}
+		dir := pt.dir
+		if !filepath.IsAbs(dir) {
+			dir = filepath.Join(projectDir, dir)
+		}
+		dir = filepath.Clean(dir)
+		if dir == filepath.Clean(projectDir) || !within(dir, projectDir) {
+			rejected = append(rejected, rejectedTrust{pt.raw,
+				"project trust ignored: " + dir + " is not strictly inside the project directory " + projectDir})
+			continue
+		}
+		cfg.trusted = append(cfg.trusted, dir)
+		cfg.projTrusted = append(cfg.projTrusted, dir)
+		honored = append(honored, projectTrustLine{pt.raw, dir})
+	}
+	return honored, rejected
+}
+
 // tierState carries the per-file "seen" flags across parseLine calls: rules must
-// follow directives, and returntype/sandbox/stdin may appear at most once.
+// follow directives, and returntype/sandbox/stdin/project-trust may appear at
+// most once.
 type tierState struct {
-	sawRule       bool
-	sawReturntype bool
-	sawSandbox    bool
-	sawStdin      bool
+	sawRule         bool
+	sawReturntype   bool
+	sawSandbox      bool
+	sawStdin        bool
+	sawProjectTrust bool
 }
 
 // parseTier folds one rules file into cfg. Returns (reason, false) on the first
@@ -187,7 +250,13 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState) (string
 	switch head.text {
 	case "trust":
 		if project {
-			cfg.ignored = append(cfg.ignored, trimmed)
+			// Collected, not yet honored: applyProjectTrust gates it on the
+			// global project-trust directive and the project dir. Malformed
+			// lines fail the tier like any other.
+			if len(toks) != 2 || toks[1].kind != tokLiteral || toks[1].text == "" {
+				return "trust needs one directory: " + trimmed, false
+			}
+			cfg.projTrust = append(cfg.projTrust, projectTrustLine{trimmed, toks[1].text})
 			return "", true
 		}
 		if st.sawRule {
@@ -251,11 +320,30 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState) (string
 		cfg.stdinDefault = toks[1].text
 		st.sawStdin = true
 
+	case "project-trust":
+		if project {
+			cfg.ignored = append(cfg.ignored, trimmed)
+			return "", true
+		}
+		if st.sawRule {
+			return "directive after rules: " + trimmed, false
+		}
+		if st.sawProjectTrust {
+			return "duplicate project-trust: " + trimmed, false
+		}
+		if len(toks) != 2 || toks[1].kind != tokLiteral ||
+			(toks[1].text != "off" && toks[1].text != "under-cwd") {
+			return "project-trust must be off or under-cwd: " + trimmed, false
+		}
+		cfg.projectTrust = toks[1].text
+		st.sawProjectTrust = true
+
 	case "allow":
 		r, reason, ok := buildRule("allow", toks[1:], trimmed)
 		if !ok {
 			return reason, false
 		}
+		r.project = project
 		cfg.allowRules = append(cfg.allowRules, r)
 		st.sawRule = true
 

@@ -131,6 +131,42 @@ func TestValidateIgnoredDirectiveProjectTier(t *testing.T) {
 	}
 }
 
+func TestValidateProjectTrust(t *testing.T) {
+	projDir := t.TempDir()
+	file := filepath.Join(projDir, ".shizo")
+	mkExe(t, filepath.Join(projDir, "bin"), "tool")
+
+	// gate off: every project trust line is ignored
+	fs := validateFileWith(file, "trust bin\n", true, "off")
+	if f, ok := findingAtLine(fs, 1); !ok || !strings.Contains(f.msg, "project-trust") {
+		t.Errorf("gate off: expected ignored-trust warning on line 1: %+v", fs)
+	}
+
+	// gate open: inside cwd and present -> clean
+	fs = validateFileWith(file, "trust bin\n", true, "under-cwd")
+	if errs, warns := countLevels(fs); errs != 0 || warns != 0 {
+		t.Errorf("honored existing project trust dir produced findings: %+v", fs)
+	}
+
+	// gate open: escapes cwd -> warning; missing -> stat warning
+	fs = validateFileWith(file, "trust ../escape\ntrust missing/bin\n", true, "under-cwd")
+	if f, ok := findingAtLine(fs, 1); !ok || !strings.Contains(f.msg, "not strictly inside") {
+		t.Errorf("expected escape warning on line 1: %+v", fs)
+	}
+	if f, ok := findingAtLine(fs, 2); !ok || !strings.Contains(f.msg, "does not exist") {
+		t.Errorf("expected missing-dir warning on line 2: %+v", fs)
+	}
+	if errs, _ := countLevels(fs); errs != 0 {
+		t.Errorf("ignored project trust should warn, not error: %+v", fs)
+	}
+
+	// global directive validates clean
+	fs = validateFile("rules", "sandbox nono\nproject-trust under-cwd\n", false)
+	if errs, warns := countLevels(fs); errs != 0 || warns != 0 {
+		t.Errorf("project-trust directive produced findings: %+v", fs)
+	}
+}
+
 func TestValidateMissingTrustDir(t *testing.T) {
 	body := "sandbox nono\ntrust /definitely/not/here/xyz\nallow ls ANY\n"
 	fs := validateFile("rules", body, false)

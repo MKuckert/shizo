@@ -8,7 +8,7 @@ never executed. Shell-style quoting is handled by mvdan's word parser.
 | Tier | Location | Required | Directives |
 | --- | --- | --- | --- |
 | Global | `$SHIZO_DIR/global/rules`, otherwise `$HOME/.shizo/global/rules` | yes | honored |
-| Project | `<cwd>/.shizo` (no ancestor search) | no | ignored and logged |
+| Project | `<cwd>/.shizo` (no ancestor search) | no | ignored and logged, except gated `trust` |
 
 An unreadable or malformed required/present tier denies every command. Project
 allows can change `ask` to `allow`, and project denies can tighten policy, but no
@@ -31,14 +31,39 @@ must precede rules. Any malformed line fails the complete load.
 ## Directives
 
 Directives are global-only because they can loosen policy. In a project tier
-they are ignored and logged.
+they are ignored and logged — the one exception is `trust`, which the global
+`project-trust` gate can open for directories inside the project.
 
-### `trust <absolute-directory>`
+### `trust <directory>`
 
 Adds one directory to the trusted executable set. It is repeatable and does not
 modify `PATH` order: lookup uses inherited `PATH`, then checks whether the
-result's containing directory is trusted. The argument must be one absolute
-path.
+result's containing directory is trusted. In the global tier the argument must
+be one absolute path.
+
+In a project tier, `trust` takes one absolute or project-relative directory
+(`trust node_modules/.bin`); relative paths resolve against the project
+directory. The line is honored only when the global tier declares
+`project-trust under-cwd`, the sandbox is not `dangerously-none` (which skips
+the attestation that vets the project tier), and the cleaned path lies strictly
+inside the project directory — the project root itself is too broad. Otherwise
+it is ignored and logged. The check is lexical, like resolution, so `..`
+cannot escape but symlinks are not followed. A malformed project `trust` line
+fails the tier. A trusted directory only makes its binaries resolvable: each
+still needs a **project-tier** allow rule and loses to any deny or ask. Global
+allows never reach a binary resolved in a project-trusted directory, so a
+`git` planted in `node_modules/.bin` does not inherit `allow git status ANY`.
+
+### `project-trust <off|under-cwd>`
+
+Optional and at most once. `off` is the default and ignores every project
+`trust` line. `under-cwd` honors project `trust` lines whose directory lies
+inside the project, so repositories can resolve their own tools without adding
+them to the machine-wide trust list. This is a supply-chain opt-in: whatever
+lands in such a directory later — a poisoned dependency's binary, say — becomes
+resolvable, because attestation covers rule text, not directory contents, and
+a project allow for its name then applies to it. Leave those binaries without
+project allow rules to keep the `ask` prompt, or keep the gate `off`.
 
 ### `sandbox <nono|dangerously-none>`
 
@@ -81,7 +106,8 @@ hits the same rule. A command token containing a slash must be absolute and
 matches the resolved path exactly, pinning the rule to one binary. A relative
 command path (e.g. `./deploy.sh`) is a load error.
 
-All global and project denies are checked first, then ask rules, then allows.
+All global and project denies are checked first, then ask rules, then allows
+(only project allows for a binary resolved in a project-trusted directory).
 A deny match yields `deny`, an ask match yields `ask`, an allow match yields
 `allow`, and no match yields `ask`. When the result is `allow` and the command
 is stdin-fed, the outcome is downgraded to the `stdin` directive's value.
@@ -232,7 +258,9 @@ skips attestation, so the tier stays unattested and keeps denying everything.
 
 Normalization parses the tier, removes comments and whitespace, sorts rules,
 serializes them canonically, and hashes the result with SHA-256. Cosmetic edits
-therefore do not require approval. Records live under
+therefore do not require approval. A project hash includes every project
+`trust` line, honored or not, so a line added while the gate is `off` still
+needs approval before opening the gate could honor it. Records live under
 `$SHIZO_DIR/attestations/`; the global record also stores trusted entries
 from live `PATH` in search order.
 

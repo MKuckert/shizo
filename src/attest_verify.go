@@ -43,22 +43,39 @@ func normalizeTier(content string, project bool) (tierNorm, string, bool) {
 }
 
 // canonicalizeTier serializes a parsed tier deterministically: directives
-// (global only) then allow/deny rules, each group sorted, so comment/
-// whitespace/rule-order edits don't change the hash. Sound only because
-// evaluation is order-independent (deny > ask > allow, RULES.md §4) — a rule's
-// effect never depends on its position relative to other rules of the same
-// action.
+// (global) or project `trust` lines, then allow/deny rules, each group sorted,
+// so comment/whitespace/rule-order edits don't change the hash. Sound only
+// because evaluation is order-independent (deny > ask > allow, RULES.md §4) — a
+// rule's effect never depends on its position relative to other rules of the
+// same action.
 func canonicalizeTier(cfg *config, project bool) string {
 	var lines []string
 	if !project {
 		lines = append(lines, "returntype "+cfg.returnMode)
 		lines = append(lines, "sandbox "+cfg.sandboxMode)
 		lines = append(lines, "stdin "+cfg.stdinDefault)
+		// Emitted only when open, so records attested before the directive
+		// existed (implicitly off) stay valid.
+		if cfg.projectTrust == "under-cwd" {
+			lines = append(lines, "project-trust under-cwd")
+		}
 		trusted := append([]string{}, cfg.trusted...)
 		sort.Strings(trusted)
 		for _, t := range trusted {
 			lines = append(lines, "trust "+t)
 		}
+	} else {
+		// Every project trust line, honored or not: whether it is honored
+		// depends on the global gate, which can open later without the project
+		// being re-attested. Hashing them all keeps the record covering any
+		// authority the tier could ever claim (RULES.md "Attestation"). Quoted
+		// because, unlike absolute global dirs, a project dir is free-form text.
+		var trusted []string
+		for _, pt := range cfg.projTrust {
+			trusted = append(trusted, "trust "+strconv.Quote(pt.dir))
+		}
+		sort.Strings(trusted)
+		lines = append(lines, trusted...)
 	}
 	lines = append(lines, sortedRuleLines(cfg.allowRules)...)
 	lines = append(lines, sortedRuleLines(cfg.askRules)...)

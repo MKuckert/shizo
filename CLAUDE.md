@@ -96,11 +96,15 @@ embedded `shizo.sh` wrapper, the `pi-shizo.ts` extension, and the
 
 ## Rules DSL (see `docs/RULES.md`)
 
-- Directives (`returntype`, `trust`, `sandbox`) are **global-tier only** and
-  must precede any `allow`/`deny`. In a project file they are ignored and logged.
+- Directives (`returntype`, `trust`, `sandbox`, `stdin`, `project-trust`) are
+  **global-tier only** and must precede any `allow`/`deny`. In a project file they
+  are ignored and logged — except `trust`, honored only under the global
+  `project-trust under-cwd` gate, only for dirs strictly inside the project, and
+  binaries there are reachable only by project allows (never global ones). Every
+  project `trust` line, honored or not, is part of the project attestation hash.
 - Project tier can never **widen a global `deny`**. It may add `deny` rules, and its `allow`
   rules can turn an otherwise-unmatched (`ask`) command into `allow` — but a global `deny`
-  always wins. Loosening directives (`trust`/`sandbox`/`returntype`) are global-only.
+  always wins.
 - `allow git status ANY` — `ANY` matches 0-n tokens (max one per rule).
 - `deny git reset HAS --hard` — `HAS` matches one flag at any position.
 - A literal argument spelled `ANY`/`HAS` must be single-quoted.

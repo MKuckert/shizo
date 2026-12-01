@@ -325,6 +325,85 @@ func TestProjectTighteningApplies(t *testing.T) {
 	}
 }
 
+// A project-trusted dir only makes a binary resolvable: it still needs an allow
+// rule, and a global deny still wins (docs/RULES.md `trust`).
+func TestProjectTrustResolution(t *testing.T) {
+	dir := t.TempDir()
+	body := "sandbox nono\nproject-trust under-cwd\ndeny evil ANY\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	projDir := t.TempDir()
+	bin := filepath.Join(projDir, "node_modules", ".bin")
+	for _, name := range []string{"tool", "other", "evil"} {
+		mkExe(t, bin, name)
+	}
+	projBody := "trust node_modules/.bin\nallow tool ANY\nallow evil ANY\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody)
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+
+	cases := []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{"tool --version", kindAllow},
+		{"./node_modules/.bin/tool x", kindAllow},
+		{"other", kindUndecided}, // resolvable, but no allow rule
+		{"evil", kindDeny},       // global deny beats project allow
+	}
+	for _, tc := range cases {
+		if got, _ := decide(tc.cmd, projDir, cfg, env); got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// A binary planted in a project-trusted dir under a globally-allowed name must
+// not inherit the global allow: only project-tier allows reach it. Global
+// denies and asks still apply.
+func TestProjectTrustIgnoresGlobalAllows(t *testing.T) {
+	sysBin := t.TempDir()
+	mkExe(t, sysBin, "git")
+	dir := t.TempDir()
+	body := "sandbox nono\nproject-trust under-cwd\ntrust " + sysBin + "\n" +
+		"allow git status ANY\nallow ls ANY\nask git log ANY\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	projDir := t.TempDir()
+	bin := filepath.Join(projDir, "node_modules", ".bin")
+	mkExe(t, bin, "git") // planted shadow
+	mkExe(t, bin, "ls")
+	projBody := "trust node_modules/.bin\nallow ls -la\nallow git log ANY\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody)
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	env := environ{path: bin + string(os.PathListSeparator) + sysBin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+
+	cases := []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{"git status", kindUndecided},                     // resolves to the plant; global allow must not reach it
+		{"./node_modules/.bin/git status", kindUndecided}, // same, by path
+		{sysBin + "/git status", kindAllow},               // the real one keeps its global allow
+		{"ls -la", kindAllow},                             // project allow reaches project binaries
+		{"ls", kindUndecided},                             // global `allow ls ANY` does not
+		{"git log", kindAsk},                              // global ask still applies
+	}
+	for _, tc := range cases {
+		if got, _ := decide(tc.cmd, projDir, cfg, env); got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
 // escalate keeps the strongest kind; ties keep the incumbent so the first
 // reason at a given level sticks (§ aggregation).
 func TestEscalate(t *testing.T) {

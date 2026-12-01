@@ -40,7 +40,7 @@ revisited if either behavior changes.
 | Canonical paths        | Do not use `realpath`                                                              | Policies refer to stable lookup paths rather than versioned symlink targets        |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
 | Policy tiers           | Required global tier plus optional cwd project tier                                | Repositories can add policy, but a global deny remains absolute                    |
-| Loosening controls     | `trust`, `sandbox`, and `returntype` are global-only                               | A project cannot alter the execution boundary or output mode                       |
+| Loosening controls     | `sandbox`, `stdin`, `returntype`, and `project-trust` are global-only; project `trust` is honored only behind the global `project-trust under-cwd` gate and only for dirs inside the project | A project cannot alter the sandbox gate or output mode, and can widen the execution boundary only where the operator opted in and only within its own tree |
 | Project integrity      | Hash normalized tiers and verify a read-only attestation store                     | Workspace edits fail closed until approved by an operator                          |
 | Installation           | Engine, rules, and attestations below `$HOME/.shizo`, read-only in the sandbox | The agent cannot replace the gate; its registration is protected by the profile    |
 | Embedded docs          | `docs/*.md` compiled into the binary through a root-level embed package      | `shizo docs` serves the design reference from a bare release install, no source checkout needed |
@@ -87,6 +87,21 @@ trusted-`PATH` snapshot, and that the record store cannot be overwritten,
 extended, or replaced through its parent. Unknown record schema versions fail
 closed.
 
+Project `trust` lines are the one place a project tier can widen the execution
+boundary, so the authority and the specifics are split: the operator opens the
+gate per machine with the global `project-trust under-cwd` directive, and each
+repository names its own dirs, which must lie strictly inside the project
+directory. Because global allows match by basename, a binary resolved in a
+project-trusted dir is reachable only by project allows; otherwise an agent
+that can write the workspace could plant `node_modules/.bin/git` and inherit
+the global `allow git status ANY`. Under `dangerously-none` no attestation
+vets the project tier, so its `trust` lines are never honored there. The
+project hash covers every `trust` line in the file, honored or not, because
+whether a line is honored depends on a global gate that can open later without
+the project being re-attested. Project records carry no `PATH` snapshot: their
+dirs are project-relative and usually absent from `PATH`, so the fence plus the
+hashed `trust` line is the control.
+
 In hook mode, the installation root comes from the password database rather
 than `$HOME` or `$SHIZO_DIR`, preventing an agent-controlled environment
 from selecting forged rules. Operator commands continue to honor those
@@ -116,6 +131,16 @@ that can edit both policy and records makes verification meaningless.
   machine for every present project tier. Root (`euid == 0`) bypasses POSIX
   file permissions, so `sandbox nono` explicitly rejects root to maintain this
   invariant; `dangerously-none` is required for root environments.
+- `project-trust under-cwd` lets a repository authorize binaries that live in
+  its own tree, and attestation hashes rule text, not directory contents: an
+  attested `trust node_modules/.bin` blesses whatever a poisoned dependency
+  later drops there under a name the project allows. The fence is lexical (no
+  symlinks followed, matching resolution), so a project dir that is a symlink
+  can point anywhere the workspace can link to. The gate is an explicit
+  per-machine supply-chain opt-in. A trusted dir still only makes a binary
+  resolvable — it needs a project allow rule and loses to any deny — so
+  operators who leave such binaries unallowed keep the `ask` prompt, and
+  `project-trust off` removes the exposure.
 - Write containment admits any redirect below `cwd`, so an allowed `echo` can
   rewrite `.git/config` or `.claude/settings.json` unless the sandbox keeps them
   read-only. A writable workspace turns auto-allowed `git` subcommands into
@@ -148,7 +173,8 @@ trusted subset of `PATH` in order so such resolution changes fail closed.
 `shizo validate` is an operator-only linter, separate from hook evaluation.
 It reuses the runtime line parser but continues after errors to report all of
 them. Its semantic warnings are deliberately conservative: duplicates, ignored
-project directives, absent trust directories, rules for unconditional-deny or
+project directives, project `trust` lines the resolved global gate or the
+project fence would ignore, absent trust directories, rules for unconditional-deny or
 safe-builtin commands, and allow rules provably covered by a deny. Uncertain
 shadowing is not reported.
 

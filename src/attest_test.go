@@ -111,6 +111,57 @@ func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
 	}
 }
 
+// A project `trust` line is authority the project tier can claim under the
+// global project-trust gate, so adding or changing one must break the project
+// record — whether or not the gate is currently open (a line that slipped in
+// while the gate was off would otherwise be honored the day it opens).
+func TestNormalizeTierProjectTrustAltersHash(t *testing.T) {
+	base, _, _ := normalizeTier("allow tool ANY\n", true)
+	withTrust, r, ok := normalizeTier("trust node_modules/.bin\nallow tool ANY\n", true)
+	if !ok {
+		t.Fatal(r)
+	}
+	other, _, _ := normalizeTier("trust vendor/bin\nallow tool ANY\n", true)
+	if hashCanonical(base.canonical) == hashCanonical(withTrust.canonical) {
+		t.Error("adding a project trust line must change the hash")
+	}
+	if hashCanonical(withTrust.canonical) == hashCanonical(other.canonical) {
+		t.Error("changing a project trust dir must change the hash")
+	}
+	if len(withTrust.trusted) != 0 {
+		t.Error("project trust dirs must not feed the global PATH snapshot")
+	}
+}
+
+// Opening the gate changes the global hash; `off` (explicit or default) does
+// not, so existing global records stay valid.
+func TestNormalizeTierProjectTrustGate(t *testing.T) {
+	none, _, _ := normalizeTier("sandbox nono\n", false)
+	off, _, _ := normalizeTier("sandbox nono\nproject-trust off\n", false)
+	on, _, _ := normalizeTier("sandbox nono\nproject-trust under-cwd\n", false)
+	if none.canonical != off.canonical {
+		t.Errorf("explicit off must hash like the default: %q vs %q", none.canonical, off.canonical)
+	}
+	if hashCanonical(none.canonical) == hashCanonical(on.canonical) {
+		t.Error("project-trust under-cwd must change the global hash")
+	}
+}
+
+func TestLoadConfigProjectTrustAddedAfterAttest(t *testing.T) {
+	dir := t.TempDir()
+	body := "sandbox nono\nproject-trust under-cwd\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	projDir := t.TempDir()
+	projBody := "allow tool ANY\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody)
+	writeFile(t, projDir, ".shizo", "trust node_modules/.bin\n"+projBody)
+	if cfg := loadConfig(g, proj, installRoot()); !cfg.denyAll {
+		t.Error("a project trust line added after attestation must deny all")
+	}
+}
+
 // --- record round-trip ---
 
 func TestAttestRecordRoundTrip(t *testing.T) {

@@ -180,7 +180,9 @@ Also, file changes made through `Bash` tool are not safely reversible by `/rewin
 Rules are inert, line-oriented argv patterns. `ANY` matches zero or more tokens;
 `HAS` finds one flag after a literal prefix. Denies override allows, and an
 unmatched command produces `ask`. Directives that can loosen policy (`trust`,
-`sandbox`, and `returntype`) are global-only. See [`docs/RULES.md`](docs/RULES.md).
+`sandbox`, `stdin`, `returntype`, and `project-trust`) are global-only; a project
+may add `trust` dirs inside its own tree only when the global tier opts in with
+`project-trust under-cwd`. See [`docs/RULES.md`](docs/RULES.md).
 
 ## Operator commands
 

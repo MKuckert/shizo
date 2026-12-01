@@ -24,6 +24,7 @@ type rule struct {
 	tokens    []ruleToken
 	raw       string // original line, for logs and deny reasons
 	stdinOnly bool   // STDIN marker: rule applies only to stdin-fed commands
+	project   bool   // from the project tier: the only allows that reach project-trusted binaries
 }
 
 // matchCmdToken checks the rule's first token against the resolved path (§4.1).

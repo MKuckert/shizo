@@ -81,6 +81,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	gate := resolvedProjectTrustGate()
 	var findings []finding
 	for _, t := range targets {
 		data, err := os.ReadFile(t.file)
@@ -92,15 +93,38 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
 			continue
 		}
-		findings = append(findings, validateFile(t.file, string(data), t.project)...)
+		findings = append(findings, validateFileWith(t.file, string(data), t.project, gate)...)
 	}
 
 	return report(stdout, findings)
 }
 
-// validateFile parses one tier collecting all syntax errors (rather than
-// stopping at the first, as parseTier does), then runs the semantic lint pass.
+// resolvedProjectTrustGate reads the project-trust gate from the resolved
+// global tier, so project `trust` lines are judged as the hook would judge
+// them. An unreadable or malformed global tier counts as "off" (fail-closed).
+func resolvedProjectTrustGate() string {
+	data, err := os.ReadFile(globalRulesPath())
+	if err != nil {
+		return "off"
+	}
+	cfg := &config{}
+	if _, ok := parseTier(cfg, string(data), false); !ok || cfg.projectTrust == "" ||
+		cfg.sandboxMode == "dangerously-none" { // project trust is never honored there
+		return "off"
+	}
+	return cfg.projectTrust
+}
+
+// validateFile validates one tier with the project-trust gate closed.
 func validateFile(file, content string, project bool) []finding {
+	return validateFileWith(file, content, project, "off")
+}
+
+// validateFileWith parses one tier collecting all syntax errors (rather than
+// stopping at the first, as parseTier does), then runs the semantic lint pass.
+// gate is the global project-trust mode applied to a project tier's `trust`
+// lines; the project dir is the file's directory.
+func validateFileWith(file, content string, project bool, gate string) []finding {
 	cfg := &config{returnMode: "decision"}
 	var st tierState
 	var out []finding
@@ -140,6 +164,9 @@ func validateFile(file, content string, project bool) []finding {
 	if !project && !st.sawSandbox {
 		out = append(out, finding{file, 0, levelError,
 			"global tier must declare a sandbox directive (nono or dangerously-none)"})
+	}
+	if project {
+		out = append(out, applyProjectTrustLint(cfg, file, gate, lineByRaw, trustLine)...)
 	}
 	out = append(out, lintDeadRules(cfg, file, lineByRaw)...)
 	out = append(out, lintShadowedRules(cfg, file, lineByRaw)...)
@@ -211,6 +238,26 @@ func lintIgnoredDirectives(cfg *config, file string, lineOf map[string]int) []fi
 	for _, ln := range cfg.ignored {
 		out = append(out, finding{file, lineOf[ln], levelWarn,
 			"directive ignored in project tier (global-tier only): " + ln})
+	}
+	return out
+}
+
+// applyProjectTrustLint applies the project-trust gate exactly as loadConfig
+// does, warning on every rejected `trust` line and recording the line of each
+// honored dir in trustLine so lintTrustDirs can stat it.
+func applyProjectTrustLint(cfg *config, file, gate string, lineOf, trustLine map[string]int) []finding {
+	projectDir, err := filepath.Abs(filepath.Dir(file))
+	if err != nil { // loadConfig denies all here
+		return []finding{{file, 0, levelError, "project rules path: " + err.Error()}}
+	}
+	cfg.projectTrust = gate // the gate lives in the global tier, not this file
+	honored, rejected := applyProjectTrust(cfg, projectDir)
+	var out []finding
+	for _, rej := range rejected {
+		out = append(out, finding{file, lineOf[rej.raw], levelWarn, rej.reason + ": " + rej.raw})
+	}
+	for _, h := range honored {
+		trustLine[h.dir] = lineOf[h.raw]
 	}
 	return out
 }

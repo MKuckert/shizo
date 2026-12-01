@@ -168,7 +168,14 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		*out = escalate(*out, Outcome{kindAsk, "ask rule: " + r.raw})
 		return
 	}
-	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.allowRules); ok {
+	allows := cfg.allowRules
+	if dirTrusted(filepath.Dir(res.path), cfg.projTrusted) {
+		// A project-trusted binary is reachable only by project allows: a
+		// global bare-name allow (`allow git status ANY`) must not bless a
+		// same-named binary planted in the repo (RULES.md `trust`).
+		allows = projectRules(allows)
+	}
+	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, allows); ok {
 		// stdin downgrade: an allowed stdin-fed command is subject to the stdin default
 		if cmd.stdinFed {
 			switch cfg.stdinDefault {
@@ -199,6 +206,16 @@ func matchAny(argv []string, resolved string, stdinFed bool, rules []rule) (rule
 		}
 	}
 	return rule{}, false
+}
+
+func projectRules(rules []rule) []rule {
+	var out []rule
+	for _, r := range rules {
+		if r.project {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func contained(target, cwd string, tmpdirs []string) bool {
