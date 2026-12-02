@@ -4,7 +4,9 @@
 matcher. Register the installed `shizo.sh` wrapper rather than invoking the
 binary directly — `shizo install claude-hook` does this for you, merging the
 entry into an existing settings file; the README contains the resulting
-settings shape.
+settings shape. Claude Code reads agent skills only from `.claude/skills` and
+`~/.claude/skills`, so the companion setup and troubleshooting skill comes
+from `shizo install claude-skill [--global]` rather than `agents-skill`.
 
 ## Input
 

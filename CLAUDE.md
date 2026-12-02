@@ -67,11 +67,13 @@ directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 
 The Go module root is the repo root; the hook ships from `src/` (Go, plus the
 embedded `shizo.sh` wrapper, the `pi-shizo.ts` extension, and the
-`opencode-shizo.js` plugin), and a single root file embeds the docs.
+`opencode-shizo.js` plugin), and a single root file embeds the docs and the
+agent skill.
 
 | File            | Responsibility                                             |
 | --------------- | ---------------------------------------------------------- |
-| `docs.go`       | root-level embed of `docs/*.md`, served by `shizo docs`    |
+| `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
+| `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
 | `main.go`       | CLI dispatch + help; hook I/O driver and logging           |
 | `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
 | `harness_claude.go` | Claude Code adapter — the reference envelope (`hook pretooluse`) |
@@ -85,7 +87,7 @@ embedded `shizo.sh` wrapper, the `pi-shizo.ts` extension, and the
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
 | `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
-| `install.go`    | renders and installs the embedded shizo.sh/pi/opencode assets, idempotently |
+| `install.go`    | renders and installs the embedded shizo.sh/pi/opencode assets and the skill, idempotently |
 | `attest_verify.go` | pure normalize/hash/compare helpers for rule attestation (no I/O) |
 | `attest.go`     | `shizo attest` — operator-only; writes/reads `.attest` records |
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |

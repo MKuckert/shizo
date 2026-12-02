@@ -31,6 +31,11 @@ The extension runs the wrapper path this install materialized next to the
 binary — `$HOME/.shizo/engine/shizo.sh` in a standard layout (`shizo info
 --hook-command`). Set `SHIZO_HOOK` to use another wrapper path.
 
+pi reads agent skills from `.agents/skills` in the project and
+`~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
+installs the shizo setup and troubleshooting skill alongside the extension
+(see the README's *Agent skill* section).
+
 ## Decisions
 
 | Wrapper result | Extension behaviour |

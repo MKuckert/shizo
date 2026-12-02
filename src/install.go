@@ -2,19 +2,24 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+
+	shizo "shizo"
 )
 
 // The `install claude-hook` subcommand registers the shizo.sh wrapper as a
 // PreToolUse/Bash hook in a Claude Code settings file (see
 // docs/CLAUDE_CODE_HOOKS.md). Operator-only: it never touches the hook
 // pipeline. It merges into whatever is already in the file and refuses to
-// write over JSON it cannot parse.
+// write over JSON it cannot parse. The pi-extension/opencode-plugin and
+// claude-skill/agents-skill targets copy embedded assets with an idempotent,
+// never-clobber render.
 
 const installUsage = `shizo install — wire shizo into a coding agent. Operator-only;
 never touches the hook pipeline.
@@ -22,6 +27,8 @@ never touches the hook pipeline.
 usage: shizo install claude-hook [--project | --local | --global]
        shizo install pi-extension [--project | --global]
        shizo install opencode-plugin [--project | --global]
+       shizo install claude-skill [--project | --global]
+       shizo install agents-skill [--project | --global]
 
 claude-hook registers the shizo.sh wrapper as a PreToolUse/Bash hook in a
 Claude Code settings file, merging into whatever is already there; it writes
@@ -32,15 +39,24 @@ shizo.sh next to the binary if missing; a previous render with a stale path
 is updated in place, any other existing file is refused.
 opencode-plugin copies the embedded OpenCode plugin into OpenCode's plugin
 directory with the same idempotent render (docs/OPENCODE.md).
+claude-skill writes the embedded shizo agent skill for Claude Code;
+agents-skill writes it to the shared .agents/skills location read by Codex,
+Copilot CLI, OpenCode, and pi (global: Codex and pi). The file ends in a
+checksum marker: an untouched previous install is updated in place, a
+hand-edited or foreign file is refused.
 
 Flags:
   --project   claude-hook: .claude/settings.json in the cwd (default)
               pi-extension: .pi/extensions/shizo.ts in the cwd (default)
               opencode-plugin: .opencode/plugins/shizo.js in the cwd (default)
+              claude-skill: .claude/skills/shizo/SKILL.md in the cwd (default)
+              agents-skill: .agents/skills/shizo/SKILL.md in the cwd (default)
   --local     claude-hook only: .claude/settings.local.json in the cwd
   --global    claude-hook: $HOME/.claude/settings.json
               pi-extension: $HOME/.pi/agent/extensions/shizo.ts
               opencode-plugin: $HOME/.config/opencode/plugins/shizo.js
+              claude-skill: $HOME/.claude/skills/shizo/SKILL.md
+              agents-skill: $HOME/.agents/skills/shizo/SKILL.md
 
 Exit 0 on success (or if already installed), 1 on an I/O or parse
 problem, 2 on a usage problem.`
@@ -74,17 +90,28 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 			positional = append(positional, a)
 		}
 	}
-	if len(positional) != 1 || (positional[0] != "claude-hook" && positional[0] != "pi-extension" && positional[0] != "opencode-plugin") {
-		return usageErr("expected exactly one target: claude-hook, pi-extension, or opencode-plugin")
+	if len(positional) != 1 {
+		return usageErr("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
 	}
-	if positional[0] == "pi-extension" || positional[0] == "opencode-plugin" {
+	global := targetFlag == "--global"
+	switch positional[0] {
+	case "claude-hook":
+	case "pi-extension", "opencode-plugin", "claude-skill", "agents-skill":
 		if targetFlag == "--local" {
 			return usageErr("%s has no --local scope", positional[0])
 		}
-		if positional[0] == "pi-extension" {
-			return installPiExtension(targetFlag == "--global", stdout, stderr)
+		switch positional[0] {
+		case "pi-extension":
+			return installPiExtension(global, stdout, stderr)
+		case "opencode-plugin":
+			return installOpencodePlugin(global, stdout, stderr)
+		case "claude-skill":
+			return installSkill(skillTarget(".claude", global), stdout, stderr)
+		default:
+			return installSkill(skillTarget(".agents", global), stdout, stderr)
 		}
-		return installOpencodePlugin(targetFlag == "--global", stdout, stderr)
+	default:
+		return usageErr("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
 	}
 
 	switch targetFlag {
@@ -294,38 +321,116 @@ func installExtension(project, global string, src []byte, kind string, useGlobal
 	}
 	// A broken symlink also reaches here (ReadFile saw IsNotExist); the
 	// rename below replaces it, since rename does not follow symlinks.
-	dir := filepath.Dir(target)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := atomicWrite(target, rendered); err != nil {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return 1
+	}
+	fmt.Fprintf(stdout, "installed %s -> %s\n", kind, target)
+	return 0
+}
+
+// atomicWrite writes b to target (0644, parent dirs created) via a temp file
+// renamed into place, so an existing file is never missing or partially
+// written. rename does not follow symlinks: a link at target is replaced.
+func atomicWrite(target string, b []byte) error {
+	dir := filepath.Dir(target)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(dir, ".shizo-*.tmp")
 	if err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(rendered); err != nil {
+	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+		return err
 	}
 	if err := tmp.Close(); err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+		return err
 	}
 	// CreateTemp makes the file 0600; widen to the usual mode before the
 	// rename, which lands in the same directory and preserves it
 	// (writeSettings pattern).
 	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), target)
+}
+
+// skillMarkerFmt is the trailing line renderSkill appends: the sha256 of every
+// byte before it. SKILL.md must open with YAML frontmatter, so the marker
+// goes at the end, as an HTML comment markdown renderers hide.
+const skillMarkerFmt = "<!-- shizo install: sha256=%x -->\n"
+
+// renderSkill returns src (newline-terminated) followed by its checksum
+// marker. Pure.
+func renderSkill(src []byte) []byte {
+	body := append([]byte{}, src...)
+	if len(body) > 0 && body[len(body)-1] != '\n' {
+		body = append(body, '\n')
+	}
+	return fmt.Appendf(body, skillMarkerFmt, sha256.Sum256(body))
+}
+
+// isSkillRender reports whether b is an untouched render from any shizo
+// version: its last line is a marker whose hash matches everything before
+// it. A hand edit anywhere, a missing marker, or a foreign file is not. Pure.
+func isSkillRender(b []byte) bool {
+	if len(b) == 0 || b[len(b)-1] != '\n' {
+		return false
+	}
+	body := b[:bytes.LastIndexByte(b[:len(b)-1], '\n')+1]
+	return bytes.Equal(b[len(body):], fmt.Appendf(nil, skillMarkerFmt, sha256.Sum256(body)))
+}
+
+// skillTarget is <root>/skills/shizo/SKILL.md, root (.claude or .agents)
+// relative to the cwd or, with global, under $HOME.
+func skillTarget(root string, global bool) string {
+	p := filepath.Join(root, "skills", "shizo", "SKILL.md")
+	if global {
+		return filepath.Join(os.Getenv("HOME"), p)
+	}
+	return p
+}
+
+// installSkill writes the embedded agent skill to target. Idempotent and
+// never-clobber: an identical file is left alone, an untouched previous render
+// (isSkillRender) is updated, anything else — a hand edit, a foreign file, a
+// symlink or other non-regular file (Lstat, never followed) — is refused.
+func installSkill(target string, stdout, stderr io.Writer) int {
+	rendered := renderSkill(shizo.Skill)
+	verb := "installed"
+	fi, err := os.Lstat(target)
+	switch {
+	case os.IsNotExist(err):
+	case err != nil:
+		fmt.Fprintf(stderr, "install: %v\n", err)
+		return 1
+	case !fi.Mode().IsRegular():
+		fmt.Fprintf(stderr, "install: %s already exists and is not a regular file — remove or move it first\n", target)
+		return 1
+	default:
+		cur, err := os.ReadFile(target)
+		if err != nil {
+			fmt.Fprintf(stderr, "install: %v\n", err)
+			return 1
+		}
+		if bytes.Equal(cur, rendered) {
+			fmt.Fprintf(stdout, "already installed -> %s\n", target)
+			return 0
+		}
+		if !isSkillRender(cur) {
+			fmt.Fprintf(stderr, "install: %s already exists with different content — remove or move it first\n", target)
+			return 1
+		}
+		verb = "updated"
+	}
+	if err := atomicWrite(target, rendered); err != nil {
 		fmt.Fprintf(stderr, "install: %v\n", err)
 		return 1
 	}
-	if err := os.Rename(tmp.Name(), target); err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "installed %s -> %s\n", kind, target)
+	fmt.Fprintf(stdout, "%s skill -> %s\n", verb, target)
 	return 0
 }
 

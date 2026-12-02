@@ -31,6 +31,13 @@ native camelCase (`toolName`/`toolArgs`) and the PascalCase `PreToolUse`
 snake_case (`tool_name`/`tool_input`, the VS Code and Claude-compatible
 format), so it also works when registered through a Claude-format plugin.
 
+Copilot reads agent skills from `.agents/skills` in the project, so `shizo
+install agents-skill` installs the shizo setup and troubleshooting skill there
+(see the README's *Agent skill* section). Its user-level directory is
+`~/.copilot/skills` rather than `~/.agents/skills`, so for a global install copy
+the rendered `SKILL.md` into `~/.copilot/skills/shizo/` or use `npx skills add
+MKuckert/shizo --skill shizo -g`.
+
 ## Decisions
 
 Copilot's `permissionDecision` supports `"ask"`, but since v1.0.53 the TUI

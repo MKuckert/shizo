@@ -56,8 +56,9 @@ Together, the sandbox and the static rule layer produce three outcomes:
 
 ## Install
 
-The `/shizo` Claude Code skill walks through each step below interactively,
-including rule authoring, sandbox configuration, and troubleshooting.
+The `shizo` agent skill walks through each step below interactively,
+including rule authoring, sandbox configuration, and troubleshooting; see
+[Agent skill](#agent-skill) for getting it into your harness.
 
 ```sh
 brew install mkuckert/tap/shizo   # binary + wrapper in the brew prefix
@@ -111,6 +112,27 @@ OpenCode install a small plugin that routes each shell call through the same
 the harness-specific safety notes — in particular, Codex proceeds on an `ask`,
 Copilot auto-approves one, and OpenCode's permission defaults are permissive —
 so shizo maps ask to deny in all three.
+
+### Agent skill
+
+The skill in [`skills/shizo/SKILL.md`](skills/shizo/SKILL.md) is embedded in
+the binary as well, so the installed copy always matches the installed release:
+
+```sh
+shizo install claude-skill [--global]   # .claude/skills/shizo/SKILL.md (cwd) or ~/.claude/skills/...
+shizo install agents-skill [--global]   # .agents/skills/shizo/SKILL.md (cwd) or ~/.agents/skills/...
+```
+
+Claude Code reads only `.claude/skills`. The project-level `.agents/skills` is
+read by Codex, Copilot CLI, OpenCode, and pi; globally, `~/.agents/skills` is
+read only by Codex and pi — for Copilot CLI (`~/.copilot/skills`) and OpenCode
+(`~/.config/opencode/skills`) copy the file there. Install one target per
+project, not both, when a harness reads both directories. Rerun after upgrading
+shizo: a file left as rendered is refreshed in place, while a hand-edited one is
+refused. Alternatively, `npx skills add MKuckert/shizo --skill shizo` (`-g` for
+global) installs it with the [`skills`](https://github.com/vercel-labs/skills)
+CLI, but that tracks this repository's default branch rather than your
+installed release.
 
 The sandbox must grant read-only access to `$HOME/.shizo` and the engine
 directory, and write access to the `logs` directory. Without these grants, the

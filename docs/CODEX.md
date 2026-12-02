@@ -32,6 +32,11 @@ on that PATH or use an absolute path. Codex requires you to review and trust
 each hook definition before it runs (`/hooks` in the CLI); a changed command
 is re-marked for review.
 
+Codex reads agent skills from `.agents/skills` in the project and
+`~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
+installs the shizo setup and troubleshooting skill where it finds it (see the
+README's *Agent skill* section).
+
 ## Decisions
 
 Codex's `permissionDecision` has no working `"ask"`: the value is parsed but

@@ -67,6 +67,12 @@ paths instead of hardcoding `~/.shizo`.
    Copilot, and OpenCode cannot honor `ask` safely, so shizo maps `ask` → `deny`
    there — expect more denials than under Claude Code.
 
+   This skill is embedded too: `shizo install claude-skill [--global]` writes `.claude/skills/shizo/SKILL.md` (Claude Code), and
+   `agents-skill` writes `.agents/skills/shizo/SKILL.md` (Codex, Copilot CLI,
+   OpenCode, pi; globally only Codex and pi read `~/.agents/skills`). Install
+   one, not both, when a harness reads both dirs. Rerun after upgrading shizo
+   to refresh an untouched copy; a hand-edited one is refused.
+
 3. Set up the sandbox (next task), then verify:
 
    ```sh
