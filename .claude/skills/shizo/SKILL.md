@@ -1,183 +1,260 @@
 ---
 name: shizo
 description: >
-  Install, configure, and troubleshoot shizo — the fail-closed PreToolUse
-  hook for Claude Code's Bash tool. Use when setting up the hook, authoring or
-  editing global/project rules, configuring the nono sandbox profile, attesting
-  rules, validating rule files, debugging a denied command, or running selfcheck.
-  Triggers: "shizo", "install shizo", "rules", "sandbox", "nono",
-  "denied", "command blocked", "attest", "validate rules", "selfcheck",
-  "trust directory".
+  Install, configure, and troubleshoot shizo — the fail-closed gate for the
+  Bash/shell tool of Claude Code, Codex, Copilot CLI, pi, and OpenCode. Use when
+  installing shizo (brew or source) or registering its hook/extension/plugin,
+  writing or reviewing global/project rule files (allow/ask/deny, ANY, HAS,
+  STDIN, trust, sandbox, stdin, returntype), configuring the nono sandbox
+  profile, attesting or validating rules, debugging a denied or asked command,
+  or running selfcheck. Triggers: "shizo", "install shizo", ".shizo", "rules",
+  "allow rule", "deny rule", "sandbox", "nono", "denied", "command blocked",
+  "attest", "validate rules", "selfcheck", "trust directory".
 ---
 
-You are guiding the operator through shizo setup and troubleshooting.
-shizo is a fail-closed PreToolUse hook that parses Bash syntax, resolves
-executables through PATH, and matches argv tokens against a rule DSL.
+You are guiding the operator through shizo setup, rule authoring, and
+troubleshooting. shizo parses each shell command, splits pipes and `&&`/`||`/`;`
+chains, resolves every executable through `PATH` against trusted directories,
+and matches argv tokens against a rule DSL. It is **fail-closed**: anything it
+cannot verify statically is denied. Never suggest widening behavior just to
+make a command "work" — prefer a narrow rule or leave it at `ask`.
 
-Reference docs live in `docs/` — link to them, don't duplicate semantics.
+The authoritative reference is `docs/` in a source checkout, or the same docs
+embedded in the binary: `shizo docs` lists them, `shizo docs rules` (slugs:
+`rules`, `evaluation`, `architecture`, `claude_code_hooks`, `codex`,
+`copilot`, `pi`, `opencode`) prints one. Link to them; don't restate them.
+
+**You usually run inside the sandbox.** `~/.shizo`, `<cwd>/.shizo`,
+`.claude/settings.json`, and `.git` are read-only to you by design, and
+`attest`/`edit` must run outside the sandbox. So for anything that changes
+policy or registration: draft the exact text or command, then hand it to the
+operator to apply in a terminal outside the sandbox. Use `shizo info` to find
+paths instead of hardcoding `~/.shizo`.
 
 ---
 
-## Task: Install the engine
+## Task: Install
 
-1. Build and install:
+1. Install the engine:
 
    ```sh
-   make test
-   make install                 # -> $HOME/.shizo
-   make install PREFIX=/path    # alternate root
+   brew install mkuckert/tap/shizo   # binary + shizo.sh in the brew prefix
+   make test && make install         # from source -> $HOME/.shizo/engine
+   make install PREFIX=/tmp/x        # alternate root (verification)
    ```
 
-2. Register the hook in `~/.claude/settings.json` (register the wrapper, not
-   the binary):
+   Policy always lives below `$HOME/.shizo` (`global/rules`, `attestations/`,
+   `logs/`); only the engine location differs (brew:
+   `<prefix>/opt/shizo/bin/`, stable across `brew upgrade`). `make install`
+   never clobbers existing rules and attests a fresh starter global tier.
 
-   ```json
-   {
-     "hooks": {
-       "PreToolUse": [
-         {
-           "matcher": "Bash",
-           "hooks": [
-             { "type": "command", "command": "$HOME/.shizo/engine/shizo.sh" }
-           ]
-         }
-       ]
-     }
-   }
+2. Register with the harness. The wrapper, pi extension, and OpenCode plugin
+   are embedded in the binary, so this works without a source checkout. All
+   `install` targets are idempotent and refuse to overwrite invalid JSON or
+   foreign files.
+
+   | Harness | Command / registration | Doc |
+   | --- | --- | --- |
+   | Claude Code | `shizo install claude-hook [--project \| --local \| --global]` | `claude_code_hooks` |
+   | pi | `shizo install pi-extension [--project \| --global]` | `pi` |
+   | OpenCode | `shizo install opencode-plugin [--project \| --global]` | `opencode` |
+   | Codex | `PreToolUse`/`Bash` hook in `~/.codex/hooks.json` running `shizo hook codex`; approve it via `/hooks` | `codex` |
+   | Copilot CLI | `preToolUse` entry in `.github/hooks/shizo.json` or `~/.copilot/hooks/shizo.json` running `shizo hook copilot` | `copilot` |
+
+   `claude-hook` targets: `--project` (default) = `<cwd>/.claude/settings.json`,
+   `--local` = `settings.local.json`, `--global` = `~/.claude/settings.json`.
+   Claude Code registers the `shizo.sh` wrapper, never the binary. Codex,
+   Copilot, and OpenCode cannot honor `ask` safely, so shizo maps `ask` → `deny`
+   there — expect more denials than under Claude Code.
+
+3. Set up the sandbox (next task), then verify:
+
+   ```sh
+   shizo info                                     # resolved paths + hook command
+   shizo test --assume-sandboxed 'echo hello'     # allow (safe builtin)
+   shizo test --assume-sandboxed 'eval foo'       # deny (unconditional)
+   shizo selfcheck                                # from inside the sandbox
    ```
-
-   See `conf/claude-settings.json` for a ready-made example.
-
-3. Verify: run `shizo test --assume-sandboxed 'echo hello'` — it should
-   allow (safe builtin). Then `shizo test --assume-sandboxed 'eval foo'`
-   — it should deny (unconditional deny).
-
-Installed layout:
-
-| Path                             | Access    | Purpose                    |
-| -------------------------------- | --------- | -------------------------- |
-| `$HOME/.shizo/engine/`       | read-only | binary + `shizo.sh` wrapper |
-| `$HOME/.shizo/global/rules`  | read-only | required global policy     |
-| `$HOME/.shizo/attestations/` | read-only | approved rule hashes       |
-| `$HOME/.shizo/logs/`         | writable  | daily decision logs        |
-| `<cwd>/.shizo`               | workspace | optional project policy    |
-
-Details: `docs/CLAUDE_CODE_HOOKS.md` (hook I/O), `README.md` (full install).
-
----
-
-## Task: Author rules
-
-The global tier (`$HOME/.shizo/global/rules`) is required. The project
-tier (`<cwd>/.shizo`) is optional and cannot override global denies.
-
-### Directives (global-only, must precede rules)
-
-- `sandbox <nono|dangerously-none>` — required; missing = deny everything. `nono`
-  is default for a [nono OS sandbox](https://nono.sh/).
-- `trust <absolute-directory>` — repeatable; executable's directory must match.
-- `returntype <decision|automode>` — optional; `decision` is default.
-
-### Rule syntax
-
-```text
-allow <command> [tokens...] [ANY | HAS <flag>]
-deny  <command> [tokens...] [ANY | HAS <flag>]
-```
-
-- `ANY` matches 0+ tokens at one position (max one per rule).
-- `HAS <flag>` finds one flag anywhere after the literal prefix (max one, must be last).
-- `ANY` and `HAS` cannot share a rule.
-- Literal `ANY`/`HAS` as an argument: single-quote it.
-- Denies always beat allows. No match = `ask`.
-
-### Starter rules
-
-`conf/global-rules.starter` is installed as the initial global tier. Review it,
-adjust trust directories to match the machine's PATH, and edit rules to fit.
-
-### Project tier
-
-A `<cwd>/.shizo` file can add `allow` rules (turns `ask` into `allow`) and
-`deny` rules. It cannot contain directives or override a global deny.
-
-### Validate
-
-```sh
-shizo validate                        # resolved global + project tiers
-shizo validate FILE...                # files as global tier
-shizo validate --project FILE         # file as project tier
-```
-
-Reports all syntax errors and semantic warnings (dead rules, missing trust dirs,
-shadowed allows, ignored project directives). Exit 0 = no errors, 1 = errors.
-
-### Attest
-
-Under `sandbox nono`, every present tier needs attestation:
-
-```sh
-shizo attest --global    # global tier + trusted PATH snapshot
-shizo attest [FILE]      # project tier; defaults to <cwd>/.shizo
-```
-
-Run outside the sandbox after reviewing and validating the tier. A fresh
-`make install` attests the starter global rules automatically.
-
-### Verify with test
-
-```sh
-shizo test --assume-sandboxed 'git status'     # allow/deny/ask?
-shizo test --assume-sandboxed --json 'git push' # log-record shape
-shizo test --cwd /path 'command'                # pick a project tier
-```
-
-Workflow: validate → attest → test representative commands.
-
-Details: `docs/RULES.md`.
 
 ---
 
 ## Task: Sandbox setup (nono)
 
-1. Copy `conf/nono-profile.example.json` to your nono profile location.
-2. Replace `<AGENT_WORKDIR>` with the agent working directory, and the
-   example's writable `src`, `docs`, and `README.md` with your project's
-   source directories and top-level files.
-3. The profile grants:
-   - read: `~/.shizo` (engine, rules, attestations), `<AGENT_WORKDIR>`
-   - read/write: `~/.shizo/logs`, the named source directories and files only.
-     Keep `.git`, `.claude`, and `.shizo` read-only: allowed redirects into
-     them can run arbitrary commands or unregister the hook
-     (`README.md#example-sandbox-profile`).
-4. Verify from inside the sandbox:
+1. Start from `conf/nono-profile.example.json`. Replace `<AGENT_WORKDIR>` and
+   the example's writable `src`, `docs`, `README.md` with the project's own
+   source directories (`allow`) and top-level files (`allow_file`).
+2. Grants: read on `~/.shizo`, the engine dir, and the workspace; read/write
+   only on `~/.shizo/logs` and the named source paths. The workspace root
+   stays read-only: `.git/config`, `.claude/settings.json`, and `.shizo` must
+   not be writable, because allowed redirects below `cwd` could otherwise
+   inject commands or unregister the hook. nono cannot carve read-only out of
+   a read/write grant — hence per-directory grants.
+3. Verify from inside the sandbox:
 
    ```sh
-   shizo selfcheck         # text output
-   shizo selfcheck --json  # structured output
+   nono why --self --path .git/config --op write   # DENIED
+   shizo selfcheck [--strict] [--json] [--workspace DIR]
    ```
 
-   `selfcheck` probes that engine/rules/attestations are not writable and logs
-   are writable. If anything fails, fix the profile grants.
+   Failures mean the profile grants are wrong; workspace warnings become
+   failures with `--strict`.
 
-Details: `docs/ARCHITECTURE.md` (sandbox assumptions), `README.md#install`.
+Details: `README.md#example-sandbox-profile`, `docs/ARCHITECTURE.md`.
 
 ---
 
-## Task: Command unexpectedly denied
+## Task: Write or review rules
 
-When a command is denied and shouldn't be:
+### Tiers
 
-1. Reproduce with `shizo test --json '<command>'` to see the full decision.
-2. Read the `reason` field — it maps to a step in `docs/EVALUATION.md`:
-   - "unconditional deny" → the command name is in the hardcoded deny set
-     (`eval`, `exec`, `source`, `env`, `sudo`, `xargs`, …). No rule can allow it.
-   - "untrusted directory" → the resolved executable is not in a `trust` dir.
-     Add a `trust` directive to the global tier if appropriate.
-   - "denied by rule" → a deny rule matched. Check global and project denies.
-   - "unmatched" → no rule matched; result is `ask`. Add an `allow` rule.
-   - "parse error" → the shell syntax itself failed to parse.
-   - "dynamic argv" / "assignment" / "function declaration" / "redirect" →
-     structural denial; see `docs/EVALUATION.md` steps 7–12.
-3. After fixing rules: `shizo validate`, then `shizo attest`, then
-   re-test.
+| Tier | Location | Directives |
+| --- | --- | --- |
+| Global (required) | `$HOME/.shizo/global/rules` (`shizo info --global-rules-path`) | honored, must precede all rules |
+| Project (optional) | `<cwd>/.shizo` — no ancestor search | ignored and logged |
+
+A malformed line anywhere fails the **whole** tier → every command denied.
+A project tier can add denies and asks, and its allows can turn an unmatched
+command into `allow`, but nothing in it overrides a global `deny`.
+
+### Directives (global only)
+
+```text
+sandbox nono              # required, exactly once; or dangerously-none (no gate, allows root)
+trust /opt/homebrew/bin   # repeatable, one absolute dir; resolved binary's dir must match exactly
+stdin ask                 # allow (default) | ask | deny — downgrade allowed commands fed by pipe/redirect
+returntype decision       # decision (default) | automode — unmatched defers to Claude Code's classifier
+```
+
+`trust` does not reorder `PATH` and does not follow symlinks: trust the
+directory the `PATH` lookup actually lands in (`command -v tool` outside the
+sandbox).
+
+### Rule lines
+
+```text
+# comment — only when '#' is the first non-blank character
+allow [STDIN] <command> [token ...] [ANY | HAS <flag>]
+ask   [STDIN] <command> [token ...] [ANY | HAS <flag>]
+deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
+```
+
+- **Precedence:** any deny (global or project) → `deny`; else any ask →
+  `ask`; else any allow → `allow`; no match → `ask`. Rule order is irrelevant.
+- **Command token:** a bare name (`git`) matches the resolved binary's
+  basename, whatever spelling was used. An absolute path (`/usr/bin/git`)
+  pins one binary. A relative path (`./x.sh`) is a load error.
+- **Exact by default:** `allow git status` matches only `git status`, not
+  `git status -sb`. Matching is case-sensitive.
+- **`ANY`** — 0..n tokens at one position, max one per rule:
+  `allow git log ANY`, `allow ddev ANY phpunit`.
+- **`HAS <flag>`** — one flag anywhere after the literal prefix; must be last,
+  max one. `--opt` also matches `--opt=val`; a two-char short flag matches
+  bundles (`HAS -f` hits `-rf`); `HAS --x=exec` pins the value;
+  `HAS --output=` accepts any value.
+- `ANY` and `HAS` never share a rule.
+- **`STDIN`** — first token after the verb; the rule matches only stdin-fed
+  commands (pipe RHS, `<`, `<<`, `<<<`): `deny STDIN python3 ANY` blocks
+  `curl … | python3` but not `python3 script.py`.
+- Single-quote a literal `'ANY'`, `'HAS'`, `'STDIN'`. Other quoting follows
+  shell word rules.
+
+### Authoring recipes
+
+- **Read-only subcommand:** `allow git status ANY`.
+- **Broad allow, dangerous flags denied:** pair the allow with `deny … HAS`
+  for every flag that runs code or writes elsewhere — e.g. `deny git HAS -c`,
+  `deny git HAS --ext-diff`, `deny find HAS -exec`, `deny rg HAS --pre`.
+  Before allowing a tool with `ANY`, check its man page for flags that spawn a
+  program (`--pre`, `-exec`, `--compress-program`, `--checkpoint-action`, …).
+- **Human-in-the-loop:** `ask git commit ANY` forces a prompt even if a
+  broader allow exists.
+- **Interpreters/shells** (`python3`, `bash`, `node`, `make`, `npm`, …) run
+  arbitrary code; keep them denied or `ask`. If they must run, prefer exact
+  argv (`allow make test`) over `ANY`, and add `deny STDIN <interp> ANY`.
+- **Command substitution** (`$(…)`, `<(…)`) shows up as `<subst>` in argv;
+  only `ANY`/`HAS` can span it, and the inner command needs its own verdict.
+  Allowing both sides means trusting the inner output as input to the outer.
+
+### Things no rule can change
+
+- Unconditional deny: `eval exec source . command builtin enable trap xargs
+  env sudo su doas nohup setsid`.
+- Always-allowed builtins: `cd echo printf pwd true false test [ :`.
+- Structural denials: `$VAR`/`$((…))` in argv, assignments (`FOO=1 cmd`),
+  function declarations, non-literal write redirects, writes outside
+  `cwd`/`$TMPDIR`/`/tmp` (except `/dev/null|stdout|stderr`), any write
+  redirect in a list containing `cd`, stdin into a compound command.
+
+If a desired workflow hits one of these, the answer is to rewrite the command
+(e.g. drop the `FOO=1` prefix, use an absolute path instead of `$HOME`), not a
+rule.
+
+### Common mistakes
+
+- Trailing comments: `allow ls ANY # read` adds tokens `#` and `read`.
+- Directive after the first rule, or any directive missing/duplicated →
+  whole tier fails.
+- `HAS` not last, two `ANY`s, or `ANY` + `HAS` in one rule → load error.
+- `deny rm HAS -rf` misses `rm -r -f` and `rm -fr`; add `HAS -r` / `HAS
+  --recursive` denies (or deny `rm ANY`) when it matters.
+- Expecting a project `allow` to beat a global `deny` — it never does.
+- `allow STDIN …` under `stdin ask` or `stdin deny`: the directive still
+  downgrades it, so the rule is dead (`validate` warns). `STDIN` is useful on
+  `deny`/`ask` rules, or on `allow` rules only under `stdin allow`.
+- Forgetting to re-attest after editing → every command denied.
+
+### Workflow: edit → validate → attest → test
+
+```sh
+shizo edit [--global]                 # $EDITOR, then attests on clean exit (outside sandbox)
+shizo validate                        # global + cwd project tier
+shizo validate FILE...                # FILE as a global tier
+shizo validate --project FILE         # FILE as a project tier
+shizo attest --global                 # global tier + trusted PATH snapshot (outside sandbox)
+shizo attest [FILE]                   # project tier; default <cwd>/.shizo
+shizo test --assume-sandboxed 'git status -sb'
+shizo test --cwd /repo --json 'git push'       # with that repo's project tier
+```
+
+`validate` reports every error and warning (`file:line: …`; exit 0/1/2):
+dead, duplicate, or shadowed rules, missing trust dirs, ignored project
+directives. Attestation hashes the normalized tier, so comments, whitespace,
+and order don't need re-attesting — any rule change does, and so does a change
+to the trusted part of `PATH`. `test` never logs; it exits 2 on deny.
+
+When proposing rules, always include 2–3 `shizo test` lines with the expected
+verdict (one allow, one that must stay denied/asked) so the operator can
+confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
+
+---
+
+## Task: Command unexpectedly denied or asked
+
+1. Reproduce: `shizo test --json '<command>'` (add `--cwd` for the project
+   tier, `--assume-sandboxed` outside the sandbox). Decision logs:
+   `$HOME/.shizo/logs/YYYY-MM-DD.jsonl`.
+2. Map the `reason` (pipeline order: `docs/EVALUATION.md`):
+
+   | Reason starts with | Fix |
+   | --- | --- |
+   | `sandbox gate:` | run inside nono, or global `sandbox dangerously-none` (trusted envs only) |
+   | `global rules not attested` / `project rules not attested` | `shizo attest [--global]` outside the sandbox |
+   | `PATH (trust-dir subset) changed` | `shizo attest --global` |
+   | `malformed rule line` / `directive after rules` / `duplicate …` | `shizo validate`, fix, re-attest |
+   | `attestation store is writable in-sandbox` | sandbox profile grants too much |
+   | `command '…' is unconditionally denied` | by design; rewrite the command |
+   | `command resolves outside trusted directories` | add `trust <dir>` if that dir is safe |
+   | `command not found` | not in `PATH` |
+   | `denied by rule:` | a global or project deny matched — the rule is printed |
+   | `ask rule:` | an `ask` rule matched |
+   | `no rule matches:` | unmatched → ask; add a narrow `allow` |
+   | `stdin-fed command downgraded` | `stdin ask\|deny` downgrades every allowed stdin-fed command, `allow STDIN` included; pass the input as a file argument instead of piping, or switch to `stdin allow` plus targeted `deny STDIN` rules |
+   | `unresolvable word`, `assignment prefix`, `function declarations`, `write redirect …`, `stdin feeds a compound command`, `parse error` | structural — rewrite the command |
+
+3. Under Codex, Copilot, or OpenCode an `ask` arrives as a deny; the fix is
+   the same (add an allow, or accept the prompt-less deny).
+4. After changing rules: validate → attest → re-test.
+
+To disable a broken deployment, remove the hook registration outside the
+sandbox. `SHIZO_DEBUG` mirrors raw hook JSON (may contain secrets) to
+`logs/stdin.log` — enable only briefly and never commit it.

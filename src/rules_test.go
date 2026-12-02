@@ -226,6 +226,34 @@ func TestQuotedStdinLiteral(t *testing.T) {
 	}
 }
 
+// A blank-preceded unquoted '#' ends the rule (shell comment); inside a word
+// or quoted it stays literal (docs/RULES.md §Syntax).
+func TestTrailingComment(t *testing.T) {
+	cases := []struct {
+		line string
+		want []string // literal texts; "" marks a keyword token
+	}{
+		{"allow ls ANY # read", []string{"allow", "ls", ""}},
+		{"allow git status # note", []string{"allow", "git", "status"}},
+		{"allow tool a#b", []string{"allow", "tool", "a#b"}},
+		{"allow tool '#'", []string{"allow", "tool", "#"}},
+	}
+	for _, c := range cases {
+		toks, err := parseRuleWords(c.line)
+		if err != nil {
+			t.Fatalf("%q: %v", c.line, err)
+		}
+		if len(toks) != len(c.want) {
+			t.Fatalf("%q: got %d tokens %+v, want %v", c.line, len(toks), toks, c.want)
+		}
+		for i, w := range c.want {
+			if toks[i].text != w {
+				t.Errorf("%q: token %d = %q, want %q", c.line, i, toks[i].text, w)
+			}
+		}
+	}
+}
+
 func TestAskVerb(t *testing.T) {
 	dir := t.TempDir()
 	body := "sandbox nono\nask rm HAS -rf\n"

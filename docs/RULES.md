@@ -24,9 +24,11 @@ ask   [STDIN] <command> [arguments...]
 deny  [STDIN] <command> [arguments...]
 ```
 
-Blank lines are ignored. `#` starts a comment only as the first non-whitespace
-character; trailing comments are tokens. In the global tier, all directives
-must precede rules. Any malformed line fails the complete load.
+Blank lines are ignored. As in the shell, an unquoted `#` at the start of a
+word begins a comment that runs to the end of the line, so `allow ls ANY #
+read` is the rule `allow ls ANY`; inside a word (`a#b`) or quoted (`'#'`) it
+is a literal. In the global tier, all directives must precede rules. Any
+malformed line fails the complete load.
 
 ## Directives
 
