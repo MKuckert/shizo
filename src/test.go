@@ -99,6 +99,7 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 		b, _ := json.MarshalIndent(logLine{
 			Ts:       time.Now().Format(time.RFC3339),
+			Cwd:      *cwd,
 			Command:  command,
 			Commands: logs,
 			Decision: outcome.Kind.String(),

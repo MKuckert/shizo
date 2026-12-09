@@ -90,7 +90,7 @@ func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
 
 func TestTestJSONShape(t *testing.T) {
 	setupTest(t, "allow git status ANY\n")
-	rc, out, _ := test(t, "", "--assume-sandboxed", "--json", "git", "status")
+	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", "/work/proj", "--json", "git", "status")
 	if rc != 0 {
 		t.Fatalf("rc=%d out=%q", rc, out)
 	}
@@ -98,7 +98,7 @@ func TestTestJSONShape(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &ll); err != nil {
 		t.Fatalf("bad JSON %q: %v", out, err)
 	}
-	if ll.Decision != "allow" || ll.Command != "git status" || len(ll.Commands) != 1 {
+	if ll.Decision != "allow" || ll.Command != "git status" || len(ll.Commands) != 1 || ll.Cwd != "/work/proj" {
 		t.Errorf("unexpected log line: %+v", ll)
 	}
 }

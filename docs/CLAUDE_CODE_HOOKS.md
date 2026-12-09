@@ -15,7 +15,7 @@ The hook reads one JSON object from stdin:
 | Field | Purpose |
 | --- | --- |
 | `tool_input.command` | raw Bash source to evaluate |
-| `cwd` | base for relative commands and redirect containment |
+| `cwd` | base for relative commands, redirect containment, and project-tier lookup; recorded in the decision log |
 | `session_id` | decision-log correlation |
 | `tool_name` | sanity check after matcher selection |
 
