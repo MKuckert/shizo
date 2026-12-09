@@ -77,6 +77,7 @@ Hook mode appends one object per invocation to
 {
   "ts": "<RFC3339>",
   "session_id": "...",
+  "cwd": "/path/to/project",
   "command": "<raw>",
   "commands": [
     { "argv": ["git", "status"], "resolved": "/opt/homebrew/bin/git", "decision": "allow", "rule": "allow git status ANY" }
@@ -85,6 +86,12 @@ Hook mode appends one object per invocation to
   "reason": "..."
 }
 ```
+
+`cwd` is the hook's working directory — the same one that selects the project
+tier — so decisions can be grouped per project, e.g.
+`jq 'select(.cwd|startswith("/path/to/project"))'`. It is omitted when the
+harness sends none. `shizo test --json` prints the same shape for the cwd it
+evaluated against, with an empty `session_id`.
 
 The wrapper refuses to start if the log directory is not writable; the direct
 entrypoints (`shizo hook codex`/`copilot`) run the same preflight in-process

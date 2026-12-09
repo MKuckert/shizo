@@ -235,6 +235,7 @@ type cmdLog struct {
 type logLine struct {
 	Ts        string   `json:"ts"`
 	SessionID string   `json:"session_id"`
+	Cwd       string   `json:"cwd,omitempty"`
 	Command   string   `json:"command"`
 	Commands  []cmdLog `json:"commands"`
 	Decision  string   `json:"decision"`
@@ -252,6 +253,7 @@ func logDecision(in hookInput, outcome Outcome, cmds []cmdLog) {
 	ll := logLine{
 		Ts:        time.Now().Format(time.RFC3339),
 		SessionID: in.SessionID,
+		Cwd:       in.Cwd,
 		Command:   in.ToolInput.Command,
 		Commands:  cmds,
 		Decision:  outcome.Kind.String(),
