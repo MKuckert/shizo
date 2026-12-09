@@ -130,3 +130,17 @@ agent skill.
   update and tests.
 - Prefer builtin tools `Read`, `Edit`, `Grep`, `Glob` over `Bash` calls.
 - You're running inside a `nono` sandbox with restricted file access. Don't assume you can read/write arbitrary files or  directories.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on `MKuckert/shizo` (use the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, each named after its role (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
