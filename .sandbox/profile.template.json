@@ -3,7 +3,7 @@
   "extends": ["nolabs-ai/claude", "nolabs-ai/opencode-v1", "nolabs-ai/pi"],
   "meta": {
     "name": "shizo",
-    "version": "21"
+    "version": "23"
   },
   "groups": {
     "include": ["go_runtime", "go_runtime_macos"]
@@ -45,6 +45,7 @@
       "$WORKDIR/.mcp.json"
     ],
     "read": [
+      "~/.config/gh",
       "~/.npm",
       "~/repos/shizo",
       "~/.CFUserTextEncoding",
@@ -54,15 +55,6 @@
       "~/.shizo/global"
     ],
     "bypass_protection": ["~/.bashrc", "~/.bashprofile"]
-  },
-  "network": {
-    "allow_domain": [
-      "localhost",
-      "proxy.golang.org",
-      "sum.golang.org",
-      "github.com"
-    ],
-    "open_port_range": [[11400, 11500]]
   },
   "environment": {
     "allow_vars": [

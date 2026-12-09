@@ -32,8 +32,11 @@ Then plan the backlog item described in `$ARGUMENT`:
    to add. Each step is one sentence. The plan is the shortest path that satisfies
    the item. No scaffolding for later, no speculative abstractions.
 
-5. **Link the plan.** Update the corresponding task in the kanzo shizo project so
-   its description links the new plan file. If no task exists yet, create one.
+5. **Link the plan.** Append a `Plan: plans/drafts/PLAN-<slug>.md` line to the
+   body of the corresponding GitHub issue (read it with
+   `gh issue view <n> --json body`, write it back with
+   `gh issue edit <n> --body-file <file>`). If no issue exists yet, create one
+   with `gh issue create`.
 
 6. **Call out what you're skipping** and when it would matter, in one line at
    the end.

@@ -138,7 +138,7 @@ cd "$WORKSPACE"
 run_hook before
 trap 'run_hook after' EXIT
 
-nono wrap \
+nono run \
   --profile "$PROFILE_JSON" \
   --workdir "$WORKSPACE" \
   --allow-cwd \

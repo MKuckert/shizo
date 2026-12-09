@@ -1,7 +1,7 @@
 ---
 name: finish-featurework
 description: >
-  Finish feature work: archive the plan, move the kanzo task to review, and stage
+  Finish feature work: archive the plan, report on the GitHub issue, and stage
   the changes. Use when the user says "finish", "done", "ship it", or wants
   to wrap up a completed feature.
 user_invocable_only: true
@@ -20,12 +20,12 @@ Close out the feature you're currently working on.
    the part after `PLAN-` in the original filename (minus `.md`). Use
    `git mv` so git tracks the rename.
 
-3. **Update the kanzo task.** Find the task in the kanzo `shizo` project
-   whose description links the plan file (look for the
-   `plans/drafts/PLAN-<slug>.md` path, or match the title if no link exists).
-   Add a comment summarizing what was done and noting the archived plan path,
-   then move the task to `review`. Never move it to `done` — that's the
-   user's call. If no matching task is found, warn the user but continue.
+3. **Update the GitHub issue.** Find the open issue whose body links the plan
+   file (`gh issue list --search "PLAN-<slug>.md in:body"`, or match the title
+   if no link exists). Comment a summary of what was done plus the archived
+   plan path (`gh issue comment <n> --body-file <file>`). Never close the
+   issue — that's the user's call. If no matching issue is found, warn the
+   user but continue.
 
 4. **Stage everything.** Run `git add -A` to stage the plan move and any other
    local changes the user made as part of this feature.
@@ -33,9 +33,10 @@ Close out the feature you're currently working on.
 5. **Report.** Print what was done:
    - A short summary of the changes made (e.g., "Added feature X, updated docs, fixed bug Y").
    - Plan archived to: `<new path>`
-   - Kanzo task moved to review: shizo#<n> (or "no matching task found")
+   - Commented on issue: #<n> with its URL (or "no matching issue found")
    - Changes staged (show `git status --short` output)
-   - Propose a commit message summarizing the changes (e.g., "feat: adds feature X")
+   - Propose a commit message summarizing the changes (e.g., "feat: adds feature X"),
+     ending with `Closes #<n>` when an issue was found
    - A reminder that the user should review the changes, commit them when ready and then do the following (quote literally):
       - merge the feature branch into main
       - remove the git worktree (`git worktree remove ../<feature-path>`)
