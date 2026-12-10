@@ -42,8 +42,8 @@ README's *Agent skill* section).
 Codex's `permissionDecision` has no working `"ask"`: the value is parsed but
 unsupported, the hook run is marked failed, and **the tool call proceeds**.
 Exit 0 with empty output also proceeds. shizo therefore maps both `ask` and
-the unmatched fallthrough to `deny`, with a reason that says so — fail-closed
-over fail-open.
+the unmatched fallthrough to `deny`, with a reason that says so and still lists
+every command that needed confirmation — fail-closed over fail-open.
 
 | shizo outcome | Codex envelope | effect |
 | --- | --- | --- |

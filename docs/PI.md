@@ -42,7 +42,7 @@ installs the shizo setup and troubleshooting skill alongside the extension
 | --- | --- |
 | deny (exit 2) | block; the model receives the reason as the tool result |
 | allow | run the command |
-| ask | `ctx.ui.confirm`; decline blocks |
+| ask | `ctx.ui.confirm` showing the reason (every segment that needs approval) above the command; decline blocks |
 | defer (empty stdout, `automode`) | treated like ask |
 
 Fail-closed: a wrapper that fails to start, exits unexpectedly, or emits

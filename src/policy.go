@@ -116,7 +116,26 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		}
 	}
 
+	// An ask must name every segment that needs confirmation, not just the
+	// first — in a chain the operator otherwise hunts for the culprit (§2.1).
+	if out.Kind == kindAsk || out.Kind == kindUndecided {
+		out.Reason = askReason(logs)
+	}
 	return out, logs
+}
+
+// askReason lists each ask-level segment's reason, deduplicated, in command order.
+func askReason(logs []cmdLog) string {
+	var parts []string
+	seen := map[string]bool{}
+	for _, cl := range logs {
+		if cl.askReason == "" || seen[cl.askReason] {
+			continue
+		}
+		seen[cl.askReason] = true
+		parts = append(parts, cl.askReason)
+	}
+	return strings.Join(parts, "; ")
 }
 
 func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
@@ -165,7 +184,8 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.askRules); ok {
 		cl.Decision = kindAsk.String()
 		cl.Rule = r.raw
-		*out = escalate(*out, Outcome{kindAsk, "ask rule: " + r.raw})
+		cl.askReason = "ask rule: " + r.raw
+		*out = escalate(*out, Outcome{kindAsk, cl.askReason})
 		return
 	}
 	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.allowRules); ok {
@@ -180,7 +200,8 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 			case "ask":
 				cl.Decision = kindAsk.String()
 				cl.Rule = r.raw
-				*out = escalate(*out, Outcome{kindAsk, "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})
+				cl.askReason = "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")
+				*out = escalate(*out, Outcome{kindAsk, cl.askReason})
 				return
 			}
 		}
@@ -189,7 +210,8 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		return
 	}
 	cl.Decision = kindUndecided.String()
-	*out = escalate(*out, Outcome{kindUndecided, "no rule matches: " + strings.Join(cl.Argv, " ")})
+	cl.askReason = "no rule matches: " + strings.Join(cl.Argv, " ")
+	*out = escalate(*out, Outcome{kindUndecided, cl.askReason})
 }
 
 func matchAny(argv []string, resolved string, stdinFed bool, rules []rule) (rule, bool) {

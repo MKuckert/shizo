@@ -230,6 +230,8 @@ type cmdLog struct {
 	Decision string   `json:"decision"`
 	Rule     string   `json:"rule,omitempty"`
 	StdinFed bool     `json:"stdin_fed,omitempty"`
+
+	askReason string // ask-level reason for this segment; aggregated by decide (not logged)
 }
 
 type logLine struct {

@@ -63,6 +63,29 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
+// An ask names every segment needing confirmation, deduplicated, in order.
+func TestPolicyAskReasonListsAllSegments(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "ask rm ANY\n")
+	cwd := t.TempDir()
+
+	cases := []struct{ cmd, want string }{
+		{"git status && git commit -m x", "no rule matches: git commit -m x"},
+		{"git commit -m x\nls\nrm -f y\ncurl z",
+			"no rule matches: git commit -m x; ask rule: ask rm ANY; no rule matches: curl z"},
+		{"curl z; curl z", "no rule matches: curl z"},
+	}
+	for _, tc := range cases {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Reason != tc.want {
+			t.Errorf("%q: reason %q, want %q", tc.cmd, got.Reason, tc.want)
+		}
+	}
+	// a deny still reports the denying segment only
+	if got, _ := decide("curl z && git push", cwd, cfg, env); got.Kind != kindDeny || got.Reason != "denied by rule: deny git push ANY" {
+		t.Errorf("deny: got %s (%s)", got.Kind, got.Reason)
+	}
+}
+
 func TestPolicySandboxGate(t *testing.T) {
 	// explicit `sandbox nono` denies when not sandboxed
 	cfg, env, _ := policyFixture(t, "")
