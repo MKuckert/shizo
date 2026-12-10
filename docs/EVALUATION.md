@@ -68,6 +68,11 @@ middle levels both report `ask` on the wire and in the log; they differ only in
 automode, where an invocation that is merely unmatched defers while one matched
 by an explicit `ask` rule always asks.
 
+A `deny` reason names the first denying command. An `ask` reason names every
+command that needs confirmation, in order and separated by `; ` — e.g.
+`no rule matches: curl z; ask rule: ask rm ANY` — so the operator approving a
+multi-line chain sees each culprit without reading the whole script.
+
 ## Logging
 
 Hook mode appends one object per invocation to

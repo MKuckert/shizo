@@ -45,7 +45,7 @@ auto-approves a hook `"ask"` — the permission dialog flashes for milliseconds
 and resolves without user input (github/copilot-cli#3590, open). shizo is
 fail-closed, so in the default `decision` mode it never emits `"ask"`: ask
 rules and the unmatched fallthrough both map to `deny`, with a reason that
-says so. With `returntype automode` the unmatched fallthrough defers instead
+says so and still lists every command that needed confirmation. With `returntype automode` the unmatched fallthrough defers instead
 (empty output, Copilot's own permission flow); an explicit ask rule still
 denies, because Copilot cannot reliably prompt.
 

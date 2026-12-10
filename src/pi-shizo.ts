@@ -55,9 +55,11 @@ export default function (pi: ExtensionAPI) {
 
     // ask / no decision → user confirm; headless has nobody to ask.
     if (!ctx.hasUI) return { block: true, reason: `shizo: needs confirmation (${v.reason}); no UI` };
+    // Reason first: in a long chain it names the segments that need approval,
+    // which would otherwise sit below (or be cut off after) the full command.
     const ok = await ctx.ui.confirm(
       "shizo: allow this command?",
-      `${event.input.command}\n\n${v.reason}`,
+      `Needs approval — ${v.reason}\n\n${event.input.command}`,
     );
     if (!ok) return { block: true, reason: "shizo: declined by user" };
   });
