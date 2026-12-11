@@ -1,5 +1,5 @@
 module shizo
 
-go 1.27.0
+go 1.27.5
 
 require mvdan.cc/sh/v3 v3.13.1
