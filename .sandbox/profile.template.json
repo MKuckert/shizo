@@ -3,7 +3,7 @@
   "extends": ["nolabs-ai/claude", "nolabs-ai/opencode-v1", "nolabs-ai/pi"],
   "meta": {
     "name": "shizo",
-    "version": "24"
+    "version": "25"
   },
   "groups": {
     "include": ["go_runtime", "go_runtime_macos"]
@@ -14,6 +14,7 @@
   "filesystem": {
     "allow": [
       "~/.go",
+      "~/.claude-swap-backup",
       "~/.shizo/logs",
       "$WORKDIR/cmd",
       "$WORKDIR/conf",
