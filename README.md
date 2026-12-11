@@ -248,8 +248,10 @@ shizo test --stdin-json < hook.json
 ```
 
 `test` runs the hook policy without logging or hook JSON. It exits 2 for deny
-and 0 for allow/ask. Outside the sandbox, use `--assume-sandboxed` to bypass only
-the sandbox-presence check. `--json` prints the log-record shape.
+and 0 for allow/ask. Outside the sandbox the sandbox-presence check denies, and
+`test` prints that deny followed by the verdict the rules alone would give;
+`--assume-sandboxed` bypasses only that check and prints just the rules verdict.
+`--json` prints the log-record shape of the real decision.
 
 ### Verify deployment
 

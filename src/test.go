@@ -19,7 +19,8 @@ import (
 // The one wrinkle is the sandbox gate (§2 step 3): operators run `test` outside
 // the sandbox, where decide() denies everything. --assume-sandboxed sets
 // env.sandboxed=true so the rest of the pipeline is exercised faithfully; when a
-// deny is sandbox-gate-only, we hint at that flag.
+// deny is sandbox-gate-only, we hint at that flag and still print the
+// rules-only verdict below the gate deny (table view only; exit stays 2).
 
 const testUsage = `usage: shizo test [flags] [COMMAND]
 
@@ -110,9 +111,18 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		renderTest(stdout, outcome, logs)
 	}
 
-	// Sandbox-gate-only denies are an operator footgun, not a real policy result.
+	// Sandbox-gate-only denies are an operator footgun, not a real policy result:
+	// hint at the flag and, for the table view, append the rules-only verdict.
+	// Exit code still reflects the real (gate) decision.
 	if outcome.Kind == kindDeny && !env.sandboxed && strings.HasPrefix(outcome.Reason, "sandbox gate:") {
-		fmt.Fprintln(stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to exercise the rules")
+		fmt.Fprintln(stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to acknowledge this reason")
+		if !*asJSON {
+			fmt.Fprintln(stderr, "      rule matches are evaluated now even if no sandbox is open")
+			env.sandboxed = true
+			ruled, ruledLogs := decide(command, *cwd, cfg, env)
+			fmt.Fprintln(stdout)
+			renderTest(stdout, ruled, ruledLogs)
+		}
 	}
 
 	if outcome.Kind == kindDeny {
