@@ -81,6 +81,16 @@ func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
 	if !strings.Contains(errb, "--assume-sandboxed") {
 		t.Errorf("missing sandbox-gate hint: %q", errb)
 	}
+	// The rules are still evaluated and printed below the gate deny.
+	if !strings.Contains(out, "decision: allow") || !strings.Contains(out, "[allow git status ANY]") {
+		t.Errorf("gate deny should be followed by rules verdict: out=%q", out)
+	}
+
+	// --json keeps a single object: the gate decision only.
+	rc, out, _ = test(t, "", "--json", "git", "status")
+	if rc != 2 || strings.Count(out, `"decision"`) != 1 || !strings.Contains(out, `"decision": "deny"`) {
+		t.Errorf("--json gate deny should stay a single deny object: rc=%d out=%q", rc, out)
+	}
 
 	rc, out, _ = test(t, "", "--assume-sandboxed", "git", "status")
 	if rc != 0 || !strings.Contains(out, "decision: allow") {
