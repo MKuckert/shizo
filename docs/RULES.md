@@ -206,7 +206,8 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - non-literal write redirects
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,
   and `/dev/stderr`
-- any write redirect in a command list containing `cd`
+- any write redirect or relative command path (`./tool`, `bin/tool`) in a
+  command list containing `cd`, wherever the `cd` appears
 - stdin piped or redirected into a compound command (block, subshell, loop, conditional)
 
 Command and process substitutions are allowed only structurally: their inner

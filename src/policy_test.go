@@ -129,19 +129,55 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		cmd  string
 		want OutcomeKind
 	}{
-		{`git status > out.txt`, kindAllow},         // in cwd
-		{`git status > ` + tmp + `/x`, kindAllow},   // in a tmpdir
-		{`git status > /dev/null`, kindAllow},       // whitelisted device
-		{`git status > /dev/stdout`, kindAllow},     // whitelisted device
-		{`git status 2> /dev/stderr`, kindAllow},    // whitelisted device
-		{`git status > //dev/null`, kindDeny},       // double-slash spelling is not the device
-		{`git status > /dev/null2`, kindDeny},       // unknown device fails containment
-		{`git status > /etc/passwd`, kindDeny},      // absolute escape
-		{`git status > ../../etc/passwd`, kindDeny}, // .. escape out of cwd and tmp
-		{`git status > sub/x`, kindAllow},           // nested in cwd
-		{`git status >> out.txt`, kindAllow},        // append
-		{`git status > $DEST`, kindDeny},            // ParamExp target
-		{`cd sub && ls > out.txt`, kindDeny},        // cd moves the base
+		{`git status > out.txt`, kindAllow},                       // in cwd
+		{`git status > ` + tmp + `/x`, kindAllow},                 // in a tmpdir
+		{`git status > /dev/null`, kindAllow},                     // whitelisted device
+		{`git status > /dev/stdout`, kindAllow},                   // whitelisted device
+		{`git status 2> /dev/stderr`, kindAllow},                  // whitelisted device
+		{`git status > //dev/null`, kindDeny},                     // double-slash spelling is not the device
+		{`git status > /dev/null2`, kindDeny},                     // unknown device fails containment
+		{`git status > /etc/passwd`, kindDeny},                    // absolute escape
+		{`git status > ../../etc/passwd`, kindDeny},               // .. escape out of cwd and tmp
+		{`git status > sub/x`, kindAllow},                         // nested in cwd
+		{`git status >> out.txt`, kindAllow},                      // append
+		{`git status > $DEST`, kindDeny},                          // ParamExp target
+		{`cd sub && ls > out.txt`, kindDeny},                      // cd moves the base
+		{`ls > out.txt; cd sub`, kindDeny},                        // cd after the write
+		{`for i in 1 2; do ls > out.txt; cd sub; done`, kindDeny}, // later iterations write from sub
+	}
+	for _, tc := range cases {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// A `cd` anywhere in the command denies every relative executable path: the
+// shell resolves `./x` against a directory the hook cannot track (loops re-run
+// the exec after the cd), so position and nesting must not matter.
+func TestPolicyRelativeExecWithCd(t *testing.T) {
+	cfg, env, bin := policyFixture(t, "")
+	cwd := bin // relative `./ls` resolves into the trusted dir
+
+	cases := []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`cd /tmp && ./ls`, kindDeny},
+		{`./ls; cd /tmp`, kindDeny},
+		{`for i in 1 2; do ./ls -la; cd /tmp; done`, kindDeny},
+		{`while true; do ./ls -la; cd /tmp; done`, kindDeny},
+		{`until false; do ./ls -la; cd /tmp; done`, kindDeny},
+		{`if true; then ./ls -la; cd /tmp; fi`, kindDeny},
+		{`while cd /tmp; do ./ls; done`, kindDeny},                            // cd in loop condition
+		{`case x in x) cd /tmp;; esac; ./ls`, kindDeny},                       // cd in a case branch
+		{`for i in 1; do for j in 2; do ./ls; done; cd /tmp; done`, kindDeny}, // nested loops
+		{`(cd /tmp); ./ls`, kindDeny},                                         // accepted false positive
+		// unaffected
+		{`cd /tmp && ls`, kindAllow},
+		{`cd /tmp && ` + bin + `/ls`, kindAllow},
+		{`./ls`, kindAllow},
 	}
 	for _, tc := range cases {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
