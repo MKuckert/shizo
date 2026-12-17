@@ -159,8 +159,8 @@ func TestPolicyFuncDeclDenied(t *testing.T) {
 	}
 }
 
-// Non-CallExpr nodes that can mutate the environment of later, allowed
-// segments deny (#25). Every case chains into an allowed `git status`.
+// Syntax that can mutate the environment of later, allowed segments denies
+// (RULES.md "Structural denials"). Every case chains into an allowed `git status`.
 func TestPolicyEnvMutationDenied(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -188,6 +188,16 @@ func TestPolicyEnvMutationDenied(t *testing.T) {
 		`[[ GIT_TRACE=1 -eq 1 ]]; git status`,
 		`[[ 1 -lt GIT_TRACE=1 ]]; git status`,
 		`[[ -v GROUPS[GIT_TRACE=1] ]]; git status`,
+		// safe builtins that assign: printf -v, test/[ -v/-R subscripts
+		`printf -v PATH /tmp/evil; git status`,
+		`printf -vPATH /tmp/evil; git status`,
+		`printf "$(echo -v)" PATH /tmp/evil; git status`,
+		`test -v 'GROUPS[GIT_TRACE=1]'; git status`,
+		`[ -R x ] || git status`,
+		`[ "$(echo -v)" 'GROUPS[GIT_TRACE=1]' ]; git status`,
+		// {varname} redirects and coproc assign a variable
+		`: {PATH}>/dev/null; git status`,
+		`coproc PATH { :; }; git status`,
 	} {
 		got, _ := decide(cmd, cwd, cfg, env)
 		if got.Kind != kindDeny {
@@ -205,6 +215,10 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`[[ -f go.mod ]] && git status`,
 		`[[ a == b ]] || git status`,
 		`case x in y) git status;; esac`,
+		`printf -- -v; git status`,
+		`printf '%s\n' x; git status`,
+		`[ -f go.mod ] && git status`,
+		`: 2>/dev/null; git status`,
 		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
 	} {
 		got, _ := decide(cmd, cwd, cfg, env)

@@ -16,10 +16,7 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 5. **Walk the complete AST.** Commands and redirects are collected from lists,
    pipelines, substitutions, subshells, loops, conditionals, cases, and function
    bodies. Any function declaration denies because it can shadow a trusted name.
-   Constructs that can change the environment of later segments outside any
-   command's argv also deny: declaration builtins (`export`, `declare`, …),
-   `let`, `(( … ))`, `for`/`select` loops, and `[[ ]]` arithmetic comparisons
-   and `-v`/`-R` tests. Stdin-fed commands are identified: the right-hand side of a pipe and commands
+   Stdin-fed commands are identified: the right-hand side of a pipe and commands
    with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a
    simple `CallExpr`, the entire invocation is denied because the receiving
@@ -37,7 +34,13 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    targets, unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop
    lists.
 8. **Reject assignments.** Assignment prefixes and bare assignments deny; they
-   can alter execution without appearing in the matched argv.
+   can alter execution without appearing in the matched argv. So does every
+   other form that assigns a variable a later segment inherits — `export
+   PATH=/tmp/evil; git status` would run an attacker's `git`: declaration
+   builtins (`export`, `declare`, …), `let`, `(( … ))`, `for`/`select` loops,
+   `coproc`, `{varname}` redirects, `[[ ]]` arithmetic comparisons and
+   `-v`/`-R` tests, and the safe builtins `printf -v` and `test`/`[` with
+   `-v`, `-R`, or a `<subst>` argument.
 9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,
    `env`, and `sudo` deny on the raw basename before resolution and cannot be
    re-allowed. This fires before step 10 so an unresolvable or untrusted

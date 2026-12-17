@@ -14,6 +14,24 @@ var safeBuiltins = map[string]bool{
 	"false": true, "test": true, "[": true, ":": true,
 }
 
+// builtinAssigns reports whether a safe-builtin argv can assign a shell
+// variable a later segment inherits (§3): `printf -v NAME`, and `test`/`[`
+// `-v`/`-R`, whose array subscripts are arithmetic. An opaque `<subst>` token
+// may expand to either flag, so it counts too.
+func builtinAssigns(argv []string) bool {
+	switch argv[0] {
+	case "printf":
+		return len(argv) > 1 && (argv[1] == substToken || strings.HasPrefix(argv[1], "-v"))
+	case "test", "[":
+		for _, a := range argv[1:] {
+			if a == "-v" || a == "-R" || a == substToken {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // §2 step 9 — execution-hiding names denied regardless of any allow rule.
 var uncondDeny = map[string]bool{
 	"eval": true, "exec": true, "source": true, ".": true, "command": true,

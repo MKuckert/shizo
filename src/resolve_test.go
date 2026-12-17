@@ -6,6 +6,30 @@ import (
 	"testing"
 )
 
+func TestBuiltinAssigns(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"printf", "-v", "X", "y"}, true},
+		{[]string{"printf", "-vX", "y"}, true},
+		{[]string{"printf", substToken, "X"}, true},
+		{[]string{"printf", "--", "-v"}, false},
+		{[]string{"printf", "%s", "-v"}, false},
+		{[]string{"printf"}, false},
+		{[]string{"test", "-v", "X"}, true},
+		{[]string{"[", "-R", "X", "]"}, true},
+		{[]string{"[", "-f", substToken, "]"}, true},
+		{[]string{"test", "-f", "go.mod"}, false},
+		{[]string{"echo", "-v"}, false},
+	}
+	for _, tc := range cases {
+		if got := builtinAssigns(tc.argv); got != tc.want {
+			t.Errorf("%v: got %v want %v", displayArgv(tc.argv), got, tc.want)
+		}
+	}
+}
+
 func mkExe(t *testing.T, dir, name string) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o755); err != nil {

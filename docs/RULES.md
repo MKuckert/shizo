@@ -156,6 +156,9 @@ Resolution happens before matching:
    cd echo printf pwd true false test [ :
    ```
 
+   Their assigning forms (`printf -v`, `test -v`, …) are structural denials
+   instead (below).
+
 3. A bare name uses the first executable found in inherited `PATH`; empty
    entries are skipped. An absolute path is used directly, and a relative path
    containing `/` is resolved from hook `cwd`. In every case, the executable's
@@ -181,6 +184,9 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
   `nameref`), `let`, and `(( … ))`
 - `for` and `select` loops, which assign their loop variable; C-style
   `for (( … ))` headers are arithmetic
+- `coproc`, and `{varname}` redirects, which store an fd number in a variable
+- `printf -v`, and `test`/`[` with `-v`, `-R`, or a `<subst>` argument that
+  could expand to either — the safe builtins' only assigning forms
 - `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
   `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST

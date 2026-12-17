@@ -109,7 +109,7 @@ func TestFuncDecl(t *testing.T) {
 	}
 }
 
-// #25: constructs outside CallExpr that may mutate the environment.
+// §2 steps 7-8: syntax outside argv that may assign a variable.
 func TestEnvMutation(t *testing.T) {
 	cases := []struct {
 		src       string
@@ -122,6 +122,9 @@ func TestEnvMutation(t *testing.T) {
 		{`(( A=1 ))`, []string{"((…))"}, false},
 		{`for A in x; do :; done`, []string{"for"}, false},
 		{`select A in x; do :; done`, []string{"select"}, false},
+		{`coproc A { :; }`, []string{"coproc"}, false},
+		{`: {A}>/dev/null`, []string{"{varname} redirect"}, false},
+		{`: 2>/dev/null`, nil, false},
 		{`[[ A=1 -eq 1 ]]`, []string{"[[ -eq ]]"}, false},
 		{`[[ -v A ]]`, []string{"[[ -v ]]"}, false},
 		{`[[ ${A:=1} ]]`, nil, true},

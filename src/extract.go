@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -52,8 +53,8 @@ type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
-	// §2 step 5: non-CallExpr constructs that can mutate the shell environment
-	// of later segments (export, let, ((…)), …), by display name -> deny
+	// §2 step 8: syntax that assigns a variable later segments inherit
+	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
 	envMutation []string
 	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
 	// subject/pattern, loop word list, redirect target, heredoc body -> deny
@@ -94,22 +95,32 @@ func extract(f *syntax.File) extraction {
 			ex.envMutation = append(ex.envMutation, "let")
 		case *syntax.ArithmCmd:
 			ex.envMutation = append(ex.envMutation, "((…))")
+		case *syntax.CoprocClause:
+			ex.envMutation = append(ex.envMutation, "coproc")
 		case *syntax.ForClause:
 			// `for`/`select` assign the loop variable; a C-style header is arithmetic.
-			ex.envMutation = append(ex.envMutation, loopName(x))
+			name := "for"
+			if x.Select {
+				name = "select"
+			}
+			ex.envMutation = append(ex.envMutation, name)
 		case *syntax.BinaryTest:
 			if isArithmTestOp(x.Op) {
-				ex.envMutation = append(ex.envMutation, "[[ "+x.Op.String()+" ]]")
+				ex.envMutation = append(ex.envMutation, testLabel(x.Op))
 			}
 		case *syntax.UnaryTest:
 			if x.Op == syntax.TsVarSet || x.Op == syntax.TsRefVar {
-				ex.envMutation = append(ex.envMutation, "[[ "+x.Op.String()+" ]]")
+				ex.envMutation = append(ex.envMutation, testLabel(x.Op))
 			}
 		case *syntax.ParamExp, *syntax.ArithmExp:
 			ex.hasExpansion = true
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
+			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
+				// `{NAME}>file` stores the allocated fd number in NAME
+				ex.envMutation = append(ex.envMutation, "{varname} redirect")
+			}
 			if w, ok := classifyRedirect(x); ok {
 				ex.writes = append(ex.writes, w)
 			}
@@ -119,12 +130,7 @@ func extract(f *syntax.File) extraction {
 	return ex
 }
 
-func loopName(f *syntax.ForClause) string {
-	if f.Select {
-		return "select"
-	}
-	return "for"
-}
+func testLabel(op fmt.Stringer) string { return "[[ " + op.String() + " ]]" }
 
 // isArithmTestOp reports whether a [[ ]] binary operator evaluates both
 // operands as arithmetic expressions (which may assign: `[[ X=1 -eq 1 ]]`).

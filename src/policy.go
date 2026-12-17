@@ -119,8 +119,8 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		}
 	}
 
-	// step 7 for words outside argv. Checked last so an argv or redirect
-	// reason, when one applies, stays the reported one.
+	// step 7 over every word in the AST. Argv expansions already denied above
+	// with a more specific reason, which escalate keeps; this catches the rest.
 	if ex.hasExpansion {
 		out = escalate(out, Outcome{kindDeny, "unresolvable word (ParamExp/ArithmExp) outside a command's arguments; `${X:=v}`/`$((X=v))` may assign"})
 	}
@@ -168,6 +168,11 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 
 	res := resolveCommand(name, cfg.trusted, cwd, env.path) // step 10
 	if res.builtin {
+		if builtinAssigns(cmd.argv) {
+			cl.Decision = kindDeny.String()
+			*out = escalate(*out, Outcome{kindDeny, "builtin may assign a variable later commands inherit: " + strings.Join(cl.Argv, " ")})
+			return
+		}
 		if base == "cd" {
 			*cdPresent = true
 		}
