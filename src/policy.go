@@ -78,7 +78,16 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	out := Outcome{kindAllow, "all commands allowed"}
 
 	var logs []cmdLog
+
+	// steps 10/12 — a `cd` anywhere (any position, nesting, or construct) moves
+	// the base for relative exec paths and write redirects; a loop re-runs an
+	// earlier `./x` after a later `cd`, so this is computed up front.
 	cdPresent := false
+	for _, cmd := range ex.commands {
+		if len(cmd.argv) > 0 && cmd.argv[0] == "cd" {
+			cdPresent = true
+		}
+	}
 
 	for _, cmd := range ex.commands {
 		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed}
@@ -97,7 +106,7 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		case len(cmd.argv) == 0:
 			// empty CallExpr (bare assignment already handled above)
 		default:
-			decideCommand(cmd, cfg, cwd, env, &cl, &cdPresent, &out)
+			decideCommand(cmd, cfg, cwd, env, &cl, cdPresent, &out)
 		}
 		if cl.Decision != "" || len(cmd.argv) > 0 {
 			logs = append(logs, cl)
@@ -139,7 +148,7 @@ func askReason(logs []cmdLog) string {
 }
 
 func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
-	cl *cmdLog, cdPresent *bool, out *Outcome) {
+	cl *cmdLog, cdPresent bool, out *Outcome) {
 
 	name := cmd.argv[0]
 	if name == substToken || name == varToken {
@@ -157,11 +166,16 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		return
 	}
 
-	res := resolveCommand(name, cfg.trusted, cwd, env.path) // step 10
+	// step 10 — a relative exec path resolves against cwd, which a `cd` in the
+	// same command invalidates; the trusted-dir check would verify the wrong file.
+	if cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name) {
+		cl.Decision = kindDeny.String()
+		*out = escalate(*out, Outcome{kindDeny, "relative command path denied because 'cd' changes the resolution base: " + name})
+		return
+	}
+
+	res := resolveCommand(name, cfg.trusted, cwd, env.path)
 	if res.builtin {
-		if base == "cd" {
-			*cdPresent = true
-		}
 		cl.Decision = kindAllow.String()
 		cl.Resolved = "builtin"
 		return

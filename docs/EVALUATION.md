@@ -38,7 +38,10 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    spelling still denies.
 10. **Resolve commands.** Safe builtins are accepted directly. Other commands
     must resolve through inherited `PATH` or from `cwd` to an executable in a
-    trusted directory. The resolved absolute path is carried into step 11.
+    trusted directory. If the command list contains `cd` anywhere — in any
+    position, loop, conditional, or subshell — every relative path containing
+    `/` denies, since the shell would resolve it against a directory other than
+    `cwd`. The resolved absolute path is carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
