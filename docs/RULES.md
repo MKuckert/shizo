@@ -162,7 +162,7 @@ Resolution happens before matching:
    cd echo printf pwd true false test [ :
    ```
 
-   Their assigning forms (`printf -v`, `test -v`, …) are structural denials
+   Their assigning forms (`printf -v`, `printf %n`, `test -v`, …) are structural denials
    instead (below).
 
 3. A bare name uses the first executable found in inherited `PATH`; empty
@@ -195,9 +195,11 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `for` and `select` loops, which assign their loop variable; C-style
   `for (( … ))` headers are arithmetic
 - `coproc`, and `{varname}` redirects, which store an fd number in a variable
-- the safe builtins' assigning forms: `printf -v`, and `test`/`[` with `-v` or
-  `-R`, including a `<subst>` or unquoted glob argument (`-[v]`) that could
-  expand to either; other assigning builtins are unconditionally denied (above)
+- the safe builtins' assigning forms: `printf -v`, a `printf` format with a
+  `%n` conversion (which stores a byte count in the named variable), and
+  `test`/`[` with `-v` or `-R`, including a `<subst>` or unquoted glob argument
+  (`-[v]`) that could expand to any of these; other assigning builtins are
+  unconditionally denied (above)
 - `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
   `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST

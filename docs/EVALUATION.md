@@ -45,9 +45,10 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    PATH=/tmp/evil; git status` would run an attacker's `git`: declaration
    builtins (`export`, `declare`, …), `let`, `(( … ))`, `for`/`select` loops,
    `coproc`, `{varname}` redirects, `[[ ]]` arithmetic comparisons and
-   `-v`/`-R` tests, and the safe builtins `printf -v` and `test`/`[` with
-   `-v`, `-R`, or a `<subst>` or unquoted-glob argument that could expand to
-   either (for `printf`, only the first argument).
+   `-v`/`-R` tests, and the safe builtins `printf -v`, a `printf` format with
+   a `%n` conversion, and `test`/`[` with `-v` or `-R`. A `<subst>` or
+   unquoted-glob argument that could expand to one of these counts too (for
+   `printf`, only the first argument and the format after `--`).
 9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,
    `env`, and `sudo`, and bash builtins that assign or change later lookup or
    process state such as `read`, `hash`, and `set`, deny on the raw basename

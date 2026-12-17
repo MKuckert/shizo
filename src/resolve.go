@@ -16,19 +16,54 @@ var safeBuiltins = map[string]bool{
 
 // builtinAssigns reports whether a safe-builtin argv can assign a shell
 // variable a later segment inherits (EVALUATION.md step 8, RULES.md
-// "Structural denials"): `printf -v NAME`, and `test`/`[` `-v`/`-R`, whose
-// array subscripts are arithmetic. A `<subst>` token or an unquoted glob
-// (globbed, parallel to argv) may expand to either flag, so it counts too.
+// "Structural denials"): `printf -v NAME`, a printf format with a `%n`
+// conversion (stores the byte count in the next argument's NAME), and
+// `test`/`[` `-v`/`-R`, whose array subscripts are arithmetic. A `<subst>`
+// token or an unquoted glob (globbed, parallel to argv) may expand to any of
+// these, so it counts too.
 func builtinAssigns(argv []string, globbed []bool) bool {
 	switch argv[0] {
 	case "printf":
-		return len(argv) > 1 && (argv[1] == substToken || globbed[1] || strings.HasPrefix(argv[1], "-v"))
+		if len(argv) < 2 {
+			return false
+		}
+		if argv[1] == substToken || globbed[1] || strings.HasPrefix(argv[1], "-v") {
+			return true
+		}
+		f := 1 // format index; `--` ends options
+		if argv[1] == "--" {
+			f = 2
+		}
+		return f < len(argv) && (argv[f] == substToken || globbed[f] || formatAssigns(argv[f]))
 	case "test", "[":
 		for i, a := range argv[1:] {
 			if isVarTestFlag(a) || a == substToken || globbed[i+1] {
 				return true
 			}
 		}
+	}
+	return false
+}
+
+// formatAssigns reports whether a printf format holds a `%n` conversion,
+// skipping flags, width, precision, and length modifiers (`%-5ln`). `%%` is a
+// literal percent. Over-approximates bash's grammar, the fail-closed side.
+func formatAssigns(format string) bool {
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			continue
+		}
+		i++
+		if i < len(format) && format[i] == '%' {
+			continue
+		}
+		for i < len(format) && strings.IndexByte("#'-+ 0123456789*.hjlLqtz", format[i]) >= 0 {
+			i++
+		}
+		if i < len(format) && format[i] == 'n' {
+			return true
+		}
+		i-- // rescan the stop byte: `%-%n` must not hide the `%n`
 	}
 	return false
 }

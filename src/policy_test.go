@@ -192,6 +192,11 @@ func TestPolicyEnvMutationDenied(t *testing.T) {
 		`printf -v PATH /tmp/evil; git status`,
 		`printf -vPATH /tmp/evil; git status`,
 		`printf "$(echo -v)" PATH /tmp/evil; git status`,
+		// `%n` stores the byte count in the named variable (PATH=0)
+		`printf '%n' PATH; git status`,
+		`printf -- '%n' PATH; git status`,
+		`printf 'x%-3ln' PATH; git status`,
+		`printf -- "$(echo %n)" PATH; git status`,
 		`test -v 'GROUPS[GIT_TRACE=1]'; git status`,
 		`[ -R x ] || git status`,
 		`[ "$(echo -v)" 'GROUPS[GIT_TRACE=1]' ]; git status`,
@@ -226,6 +231,7 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`case x in y) git status;; esac`,
 		`printf -- -v; git status`,
 		`printf '%s\n' x; git status`,
+		`printf '100%%n\n'; git status`, // `%%` is a literal percent
 		`[ -f go.mod ] && git status`,
 		`: 2>/dev/null; git status`,
 		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
