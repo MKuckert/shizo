@@ -159,6 +159,65 @@ func TestPolicyFuncDeclDenied(t *testing.T) {
 	}
 }
 
+// Non-CallExpr nodes that can mutate the environment of later, allowed
+// segments deny (#25). Every case chains into an allowed `git status`.
+func TestPolicyEnvMutationDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`export PATH=/tmp/evil; git status`,
+		`declare -x HOME=/tmp/evil && git status`,
+		`readonly GIT_DIR=/tmp/evil; git status`,
+		`typeset -x GIT_DIR=/tmp/evil; git status`,
+		`local GIT_DIR=/tmp/evil; git status`,
+		`let GIT_TRACE=1; git status`,
+		`(( GIT_TRACE=1 )); git status`,
+		`(( GIT_TRACE=1 )) || git status`,
+		// ParamExp/ArithmExp in words outside a CallExpr's argv (`${X:=v}` assigns)
+		`[[ ${GIT_EXTERNAL_DIFF:=/tmp/x} ]]; git status`,
+		`[[ $(( GIT_TRACE=1 )) ]]; git status`,
+		`case ${GIT_DIR:=/tmp/evil} in *) git status;; esac`,
+		`case x in ${GIT_DIR:=/tmp/evil}) ;; esac; git status`,
+		`git status < ${GIT_DIR:=/tmp/evil}`,
+		"git status <<EOF\n${GIT_DIR:=/tmp/evil}\nEOF\n",
+		// loops assign their variable; C-style headers evaluate arithmetic
+		`for HOME in /tmp/evil; do git status; done`,
+		`select HOME in /tmp/evil; do git status; done`,
+		`for ((GIT_TRACE=1; 0; )); do :; done; git status`,
+		// [[ ]] evaluates -eq/… operands and -v/-R subscripts as arithmetic
+		`[[ GIT_TRACE=1 -eq 1 ]]; git status`,
+		`[[ 1 -lt GIT_TRACE=1 ]]; git status`,
+		`[[ -v GROUPS[GIT_TRACE=1] ]]; git status`,
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny {
+			t.Errorf("%q: got %s (%s) want deny", cmd, got.Kind, got.Reason)
+		}
+	}
+}
+
+// Constructs that cannot assign stay evaluable, and the argv-specific reason
+// still wins when an expansion sits in a command's arguments.
+func TestPolicyEnvMutationNarrow(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`[[ -f go.mod ]] && git status`,
+		`[[ a == b ]] || git status`,
+		`case x in y) git status;; esac`,
+		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindAllow {
+			t.Errorf("%q: got %s (%s) want allow", cmd, got.Kind, got.Reason)
+		}
+	}
+	got, _ := decide(`git $x status`, cwd, cfg, env)
+	if want := "unresolvable word (ParamExp/ArithmExp) in: git <var> status"; got.Reason != want {
+		t.Errorf("argv reason: got %q want %q", got.Reason, want)
+	}
+}
+
 func TestPolicyLogsRecordTrueOutcome(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	_, logs := decide(`git status && git push`, t.TempDir(), cfg, env)

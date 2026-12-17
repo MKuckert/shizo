@@ -52,6 +52,12 @@ type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
+	// §2 step 5: non-CallExpr constructs that can mutate the shell environment
+	// of later segments (export, let, ((…)), …), by display name -> deny
+	envMutation []string
+	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
+	// subject/pattern, loop word list, redirect target, heredoc body -> deny
+	hasExpansion bool
 }
 
 // extract walks the whole AST (into FuncDecl bodies, subshells, loops, if/case,
@@ -82,6 +88,25 @@ func extract(f *syntax.File) extraction {
 		switch x := n.(type) {
 		case *syntax.FuncDecl:
 			ex.hasFuncDecl = true
+		case *syntax.DeclClause:
+			ex.envMutation = append(ex.envMutation, x.Variant.Value)
+		case *syntax.LetClause:
+			ex.envMutation = append(ex.envMutation, "let")
+		case *syntax.ArithmCmd:
+			ex.envMutation = append(ex.envMutation, "((…))")
+		case *syntax.ForClause:
+			// `for`/`select` assign the loop variable; a C-style header is arithmetic.
+			ex.envMutation = append(ex.envMutation, loopName(x))
+		case *syntax.BinaryTest:
+			if isArithmTestOp(x.Op) {
+				ex.envMutation = append(ex.envMutation, "[[ "+x.Op.String()+" ]]")
+			}
+		case *syntax.UnaryTest:
+			if x.Op == syntax.TsVarSet || x.Op == syntax.TsRefVar {
+				ex.envMutation = append(ex.envMutation, "[[ "+x.Op.String()+" ]]")
+			}
+		case *syntax.ParamExp, *syntax.ArithmExp:
+			ex.hasExpansion = true
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
@@ -92,6 +117,23 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 	return ex
+}
+
+func loopName(f *syntax.ForClause) string {
+	if f.Select {
+		return "select"
+	}
+	return "for"
+}
+
+// isArithmTestOp reports whether a [[ ]] binary operator evaluates both
+// operands as arithmetic expressions (which may assign: `[[ X=1 -eq 1 ]]`).
+func isArithmTestOp(op syntax.BinTestOperator) bool {
+	switch op {
+	case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+		return true
+	}
+	return false
 }
 
 func buildCmd(c *syntax.CallExpr, stdinSet, compoundSink map[*syntax.CallExpr]bool) extractedCmd {

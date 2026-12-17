@@ -109,6 +109,39 @@ func TestFuncDecl(t *testing.T) {
 	}
 }
 
+// #25: constructs outside CallExpr that may mutate the environment.
+func TestEnvMutation(t *testing.T) {
+	cases := []struct {
+		src       string
+		mutation  []string
+		expansion bool
+	}{
+		{`export A=1`, []string{"export"}, false},
+		{`declare -x A=1`, []string{"declare"}, false},
+		{`let A=1`, []string{"let"}, false},
+		{`(( A=1 ))`, []string{"((…))"}, false},
+		{`for A in x; do :; done`, []string{"for"}, false},
+		{`select A in x; do :; done`, []string{"select"}, false},
+		{`[[ A=1 -eq 1 ]]`, []string{"[[ -eq ]]"}, false},
+		{`[[ -v A ]]`, []string{"[[ -v ]]"}, false},
+		{`[[ ${A:=1} ]]`, nil, true},
+		{`case $A in x) ;; esac`, nil, true},
+		{`[[ -f x && a == b ]]`, nil, false},
+		{`case x in y) ;; esac`, nil, false},
+	}
+	for _, tc := range cases {
+		f, err := parse(t, tc.src)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+		ex := extract(f)
+		if !reflect.DeepEqual(ex.envMutation, tc.mutation) || ex.hasExpansion != tc.expansion {
+			t.Errorf("%q: mutation %v expansion %v, want %v %v",
+				tc.src, ex.envMutation, ex.hasExpansion, tc.mutation, tc.expansion)
+		}
+	}
+}
+
 func TestRedirectClassification(t *testing.T) {
 	cases := []struct {
 		src          string

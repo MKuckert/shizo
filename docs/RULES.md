@@ -162,15 +162,27 @@ Resolution happens before matching:
    containing directory must exactly belong to the trusted set. Resolution does
    not call `realpath` or follow symlinks.
 
-Other shell builtins, including `export`, `set`, `alias`, and `kill`, receive no
-special treatment and must resolve as trusted executables.
+Other shell builtins, including `set`, `alias`, and `kill`, receive no special
+treatment and must resolve as trusted executables. Declaration builtins such as
+`export` and `declare`, `let`, and `(( … ))` are shell syntax rather than
+commands and are denied structurally (below).
 
 ## Structural denials
 
-No rule can permit these forms:
+No rule can permit these forms. Most of them could change the environment that
+a later, allowed segment of the same command runs under — `export
+PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 
-- parameter or arithmetic expansion in argv
+- parameter or arithmetic expansion in any word: argv, redirect targets,
+  unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop lists
+  (`${X:=v}` and `$((X=v))` assign)
 - assignment prefixes and bare assignments
+- declaration builtins (`export`, `declare`, `local`, `readonly`, `typeset`,
+  `nameref`), `let`, and `(( … ))`
+- `for` and `select` loops, which assign their loop variable; C-style
+  `for (( … ))` headers are arithmetic
+- `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
+  `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST
 - non-literal write redirects
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,

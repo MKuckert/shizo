@@ -16,7 +16,10 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 5. **Walk the complete AST.** Commands and redirects are collected from lists,
    pipelines, substitutions, subshells, loops, conditionals, cases, and function
    bodies. Any function declaration denies because it can shadow a trusted name.
-   Stdin-fed commands are identified: the right-hand side of a pipe and commands
+   Constructs that can change the environment of later segments outside any
+   command's argv also deny: declaration builtins (`export`, `declare`, …),
+   `let`, `(( … ))`, `for`/`select` loops, and `[[ ]]` arithmetic comparisons
+   and `-v`/`-R` tests. Stdin-fed commands are identified: the right-hand side of a pipe and commands
    with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a
    simple `CallExpr`, the entire invocation is denied because the receiving
@@ -28,8 +31,11 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    backslashes so `\g\i\t` faces path resolution as written and fails to
    resolve. Command and process substitutions become `<subst>` in the outer argv
    while their contents are checked independently.
-7. **Reject dynamic argv.** Parameter and arithmetic expansions deny because
-   their values are unknown during policy evaluation.
+7. **Reject dynamic words.** Parameter and arithmetic expansions deny because
+   their values are unknown during policy evaluation and because `${X:=v}` and
+   `$((X=v))` assign. This holds for every word, not only argv: redirect
+   targets, unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop
+   lists.
 8. **Reject assignments.** Assignment prefixes and bare assignments deny; they
    can alter execution without appearing in the matched argv.
 9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,

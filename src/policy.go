@@ -74,6 +74,9 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	if ex.hasFuncDecl {
 		return Outcome{kindDeny, "function declarations are not allowed (a function may shadow a trusted name)"}, nil
 	}
+	if len(ex.envMutation) > 0 {
+		return Outcome{kindDeny, "'" + ex.envMutation[0] + "' is not allowed (it may change the environment of later commands)"}, nil
+	}
 
 	out := Outcome{kindAllow, "all commands allowed"}
 
@@ -114,6 +117,12 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		case !contained(w.target, cwd, env.tmpdirs):
 			out = escalate(out, Outcome{kindDeny, "write redirect escapes the allowed directories: " + w.target})
 		}
+	}
+
+	// step 7 for words outside argv. Checked last so an argv or redirect
+	// reason, when one applies, stays the reported one.
+	if ex.hasExpansion {
+		out = escalate(out, Outcome{kindDeny, "unresolvable word (ParamExp/ArithmExp) outside a command's arguments; `${X:=v}`/`$((X=v))` may assign"})
 	}
 
 	// An ask must name every segment that needs confirmation, not just the
