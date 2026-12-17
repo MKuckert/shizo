@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -37,7 +36,8 @@ func displayArgv(argv []string) []string {
 // extractedCmd is one simple command (CallExpr) found anywhere in the tree.
 type extractedCmd struct {
 	argv          []string // resolved tokens; opaque->substToken, unresolvable->varToken
-	unresolvable  bool     // §2 step 7: ParamExp/ArithmExp in an argv word
+	globbed       []bool   // per argv word: unquoted glob character (may match a `-v` file)
+	unresolvable  bool     // §2 step 7: ParamExp/ArithmExp, brace expansion, or $'\…' in argv
 	hasAssign     bool     // §2 step 8: assignment prefix or bare assignment
 	stdinFed      bool     // stdin redirect (<, <<, <<<, <>) or pipe RHS
 	stdinCompound bool     // pipe/redirect feeds a compound (non-CallExpr) sink
@@ -53,9 +53,9 @@ type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
-	// §2 step 8: syntax that assigns a variable later segments inherit
+	// §2 step 8: first syntax that assigns a variable later segments inherit
 	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
-	envMutation []string
+	envMutation string
 	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
 	// subject/pattern, loop word list, redirect target, heredoc body -> deny
 	hasExpansion bool
@@ -85,32 +85,37 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 
+	mutation := func(label string) {
+		if ex.envMutation == "" {
+			ex.envMutation = label
+		}
+	}
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch x := n.(type) {
 		case *syntax.FuncDecl:
 			ex.hasFuncDecl = true
 		case *syntax.DeclClause:
-			ex.envMutation = append(ex.envMutation, x.Variant.Value)
+			mutation(x.Variant.Value)
 		case *syntax.LetClause:
-			ex.envMutation = append(ex.envMutation, "let")
+			mutation("let")
 		case *syntax.ArithmCmd:
-			ex.envMutation = append(ex.envMutation, "((…))")
+			mutation("((…))")
 		case *syntax.CoprocClause:
-			ex.envMutation = append(ex.envMutation, "coproc")
+			mutation("coproc")
 		case *syntax.ForClause:
 			// `for`/`select` assign the loop variable; a C-style header is arithmetic.
-			name := "for"
 			if x.Select {
-				name = "select"
+				mutation("select")
+			} else {
+				mutation("for")
 			}
-			ex.envMutation = append(ex.envMutation, name)
 		case *syntax.BinaryTest:
 			if isArithmTestOp(x.Op) {
-				ex.envMutation = append(ex.envMutation, testLabel(x.Op))
+				mutation("[[ " + x.Op.String() + " ]]")
 			}
 		case *syntax.UnaryTest:
-			if x.Op == syntax.TsVarSet || x.Op == syntax.TsRefVar {
-				ex.envMutation = append(ex.envMutation, testLabel(x.Op))
+			if isVarTestFlag(x.Op.String()) {
+				mutation("[[ " + x.Op.String() + " ]]")
 			}
 		case *syntax.ParamExp, *syntax.ArithmExp:
 			ex.hasExpansion = true
@@ -119,7 +124,7 @@ func extract(f *syntax.File) extraction {
 		case *syntax.Redirect:
 			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
 				// `{NAME}>file` stores the allocated fd number in NAME
-				ex.envMutation = append(ex.envMutation, "{varname} redirect")
+				mutation("{varname} redirect")
 			}
 			if w, ok := classifyRedirect(x); ok {
 				ex.writes = append(ex.writes, w)
@@ -130,7 +135,10 @@ func extract(f *syntax.File) extraction {
 	return ex
 }
 
-func testLabel(op fmt.Stringer) string { return "[[ " + op.String() + " ]]" }
+// isVarTestFlag reports whether a test operator names a variable (`-v NAME`,
+// `-R NAME`); bash evaluates an array subscript in NAME as arithmetic, which
+// may assign. Shared by `[[ ]]` and the `test`/`[` builtins (§2 step 8).
+func isVarTestFlag(op string) bool { return op == "-v" || op == "-R" }
 
 // isArithmTestOp reports whether a [[ ]] binary operator evaluates both
 // operands as arithmetic expressions (which may assign: `[[ X=1 -eq 1 ]]`).
@@ -152,6 +160,7 @@ func buildCmd(c *syntax.CallExpr, stdinSet, compoundSink map[*syntax.CallExpr]bo
 		// argv[0] keeps its backslashes so `\g\i\t` still fails to resolve
 		// and denies; arguments are de-escaped so deny rules see real tokens.
 		text, kind := resolveWord(w, i > 0)
+		cmd.globbed = append(cmd.globbed, strings.ContainsAny(unquotedShape(w), "*?["))
 		switch kind {
 		case kindUnresolvable:
 			cmd.unresolvable = true
@@ -229,7 +238,7 @@ type wordKind int
 const (
 	kindLiteral      wordKind = iota // fully static text
 	kindOpaque                       // CmdSubst/ProcSubst present (inner cmds checked separately)
-	kindUnresolvable                 // ParamExp/ArithmExp present -> not knowable at parse time
+	kindUnresolvable                 // ParamExp/ArithmExp, brace expansion, $'\…' -> not knowable at parse time
 )
 
 func maxKind(a, b wordKind) wordKind {
@@ -240,7 +249,9 @@ func maxKind(a, b wordKind) wordKind {
 }
 
 // resolveWord flattens a Word to literal text (§2 step 6), reporting how
-// resolvable it is. Unresolvable dominates opaque dominates literal.
+// resolvable it is. Unresolvable dominates opaque dominates literal. Brace
+// expansion is unresolvable: `{--hard,}` would reach a HAS rule as one
+// token but run as `--hard`.
 func resolveWord(w *syntax.Word, unescape bool) (string, wordKind) {
 	var text string
 	kind := kindLiteral
@@ -249,7 +260,56 @@ func resolveWord(w *syntax.Word, unescape bool) (string, wordKind) {
 		text += t
 		kind = maxKind(kind, k)
 	}
+	if hasBraceExpansion(unquotedShape(w)) {
+		kind = kindUnresolvable
+	}
 	return text, kind
+}
+
+// unquotedShape returns w's unquoted, unescaped characters — the ones bash
+// may brace- or glob-expand. Quoted parts, substitutions, and backslash-escaped
+// characters each collapse to a neutral '_'.
+func unquotedShape(w *syntax.Word) string {
+	var b strings.Builder
+	for _, p := range w.Parts {
+		lit, ok := p.(*syntax.Lit)
+		if !ok {
+			b.WriteByte('_')
+			continue
+		}
+		for i := 0; i < len(lit.Value); i++ {
+			if lit.Value[i] == '\\' {
+				b.WriteByte('_')
+				i++ // the escaped byte is literal
+				continue
+			}
+			b.WriteByte(lit.Value[i])
+		}
+	}
+	return b.String()
+}
+
+// hasBraceExpansion reports whether shape holds a `{…}` pair enclosing a
+// comma or `..` — a list or sequence bash would expand. `{}` and `@{1}` do
+// not qualify. Over-approximates bash's grammar, which is the fail-closed side.
+func hasBraceExpansion(shape string) bool {
+	var open []int
+	for i := 0; i < len(shape); i++ {
+		switch shape[i] {
+		case '{':
+			open = append(open, i)
+		case '}':
+			if len(open) == 0 {
+				continue
+			}
+			start := open[len(open)-1]
+			open = open[:len(open)-1]
+			if inner := shape[start+1 : i]; strings.Contains(inner, ",") || strings.Contains(inner, "..") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // unescapeLit applies shell backslash removal to a Lit value so that argv
@@ -292,8 +352,15 @@ func resolvePart(p syntax.WordPart, unescape, inDquote bool) (string, wordKind) 
 		}
 		return unescapeLit(x.Value, inDquote), kindLiteral
 	case *syntax.SglQuoted:
+		if x.Dollar && strings.ContainsRune(x.Value, '\\') {
+			// $'\x2dv' runs as -v; escapes stay undecoded, so deny (§2 step 6)
+			return "", kindUnresolvable
+		}
 		return x.Value, kindLiteral
 	case *syntax.DblQuoted:
+		if x.Dollar {
+			return "", kindUnresolvable // $"…" is locale-translated at runtime
+		}
 		// Only literals inside keep the text matchable (e.g. -m "fix && cleanup").
 		var text string
 		kind := kindLiteral

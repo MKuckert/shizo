@@ -113,24 +113,27 @@ func TestFuncDecl(t *testing.T) {
 func TestEnvMutation(t *testing.T) {
 	cases := []struct {
 		src       string
-		mutation  []string
+		mutation  string // first hit only
 		expansion bool
 	}{
-		{`export A=1`, []string{"export"}, false},
-		{`declare -x A=1`, []string{"declare"}, false},
-		{`let A=1`, []string{"let"}, false},
-		{`(( A=1 ))`, []string{"((…))"}, false},
-		{`for A in x; do :; done`, []string{"for"}, false},
-		{`select A in x; do :; done`, []string{"select"}, false},
-		{`coproc A { :; }`, []string{"coproc"}, false},
-		{`: {A}>/dev/null`, []string{"{varname} redirect"}, false},
-		{`: 2>/dev/null`, nil, false},
-		{`[[ A=1 -eq 1 ]]`, []string{"[[ -eq ]]"}, false},
-		{`[[ -v A ]]`, []string{"[[ -v ]]"}, false},
-		{`[[ ${A:=1} ]]`, nil, true},
-		{`case $A in x) ;; esac`, nil, true},
-		{`[[ -f x && a == b ]]`, nil, false},
-		{`case x in y) ;; esac`, nil, false},
+		{`export A=1`, "export", false},
+		{`declare -x A=1`, "declare", false},
+		{`nameref A=B`, "nameref", false},
+		{`let A=1`, "let", false},
+		{`(( A=1 ))`, "((…))", false},
+		{`for A in x; do :; done`, "for", false},
+		{`select A in x; do :; done`, "select", false},
+		{`coproc A { :; }`, "coproc", false},
+		{`: {A}>/dev/null`, "{varname} redirect", false},
+		{`: 2>/dev/null`, "", false},
+		{`[[ A=1 -eq 1 ]]`, "[[ -eq ]]", false},
+		{`[[ -v A ]]`, "[[ -v ]]", false},
+		{`[[ -R A ]]`, "[[ -R ]]", false},
+		{`let A=1; export B=1`, "let", false},
+		{`[[ ${A:=1} ]]`, "", true},
+		{`case $A in x) ;; esac`, "", true},
+		{`[[ -f x && a == b ]]`, "", false},
+		{`case x in y) ;; esac`, "", false},
 	}
 	for _, tc := range cases {
 		f, err := parse(t, tc.src)
@@ -138,7 +141,7 @@ func TestEnvMutation(t *testing.T) {
 			t.Fatalf("%q: %v", tc.src, err)
 		}
 		ex := extract(f)
-		if !reflect.DeepEqual(ex.envMutation, tc.mutation) || ex.hasExpansion != tc.expansion {
+		if ex.envMutation != tc.mutation || ex.hasExpansion != tc.expansion {
 			t.Errorf("%q: mutation %v expansion %v, want %v %v",
 				tc.src, ex.envMutation, ex.hasExpansion, tc.mutation, tc.expansion)
 		}
@@ -171,6 +174,40 @@ func TestRedirectClassification(t *testing.T) {
 		}
 		if tc.wantWrites == 1 && ex.writes[0].unverifiable != tc.unverifiable {
 			t.Errorf("%q: unverifiable=%v want %v", tc.src, ex.writes[0].unverifiable, tc.unverifiable)
+		}
+	}
+}
+
+// §2 step 6: words bash rewrites before the command sees them. Brace expansion
+// and $'…'/$"…" with escapes are unresolvable; unquoted glob characters are
+// flagged per argument for the safe-builtin assigning check.
+func TestWordExpansion(t *testing.T) {
+	cases := []struct {
+		src          string
+		unresolvable bool
+		globbed      []bool
+	}{
+		{`x {a,b}`, true, []bool{false, false}},
+		{`x a{,}`, true, []bool{false, false}},
+		{`x {1..3}`, true, []bool{false, false}},
+		{`x {a,'b'}`, true, []bool{false, false}},
+		{`x {a,{b,c}}`, true, []bool{false, false}},
+		{`x $'\x2dv'`, true, []bool{false, false}},
+		{`x $"a"`, true, []bool{false, false}},
+		{`x $'-v'`, false, []bool{false, false}},
+		{`x {} a{}b {a} @{1}..b`, false, []bool{false, false, false, false, false}},
+		{`x '{a,b}' "{a,b}" \{a,b} {a\,b} {a.\.b}`, false, []bool{false, false, false, false, false, false}},
+		{`x *.go -[v] -? '*' "?" \[v]`, false, []bool{false, true, true, true, false, false, false}},
+	}
+	for _, tc := range cases {
+		f, err := parse(t, tc.src)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+		c := extract(f).commands[0]
+		if c.unresolvable != tc.unresolvable || !reflect.DeepEqual(c.globbed, tc.globbed) {
+			t.Errorf("%q: unresolvable %v globbed %v, want %v %v",
+				tc.src, c.unresolvable, c.globbed, tc.unresolvable, tc.globbed)
 		}
 	}
 }

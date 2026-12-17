@@ -35,7 +35,7 @@ revisited if either behavior changes.
 | Harness adapters       | One adapter per harness parses the raw hook input into a common shape, checks whether it handles the tool, and emits the harness-specific decision envelope from the outcome | `decide()` stays harness-agnostic; per-harness safety quirks (an auto-approved `"ask"`, a proceed-on-failure envelope) are contained in the adapter |
 | Parser                 | `mvdan.cc/sh/v3/syntax`                                                            | Native Go AST, one dependency, no runtime bridge                                   |
 | Matching               | argv tokens with one linear `ANY` or `HAS` construct and an optional `STDIN` gate; command token matches the resolved executable basename | Bare names and absolute-path spellings hit the same rules; stdin-fed commands can be restricted independently |
-| Dynamic shell features | Inspect substitutions; reject variables, arithmetic, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`test -v`), and functions | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
+| Dynamic shell features | Inspect substitutions; reject variables, arithmetic, brace expansion, `$'\…'` escapes, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`test -v`), functions, and the state-changing bash builtins (`read`, `hash`, `set`, …) | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
 | Executable trust       | Search inherited `PATH`, then require a configured trusted directory               | Models the binary Bash would choose while rejecting user-writable shadows          |
 | Canonical paths        | Do not use `realpath`                                                              | Policies refer to stable lookup paths rather than versioned symlink targets        |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
@@ -105,8 +105,18 @@ that can edit both policy and records makes verification meaningless.
   receiving command cannot be statically identified.
 - `HAS` blocks only listed flags. Dangerous alternatives remain possible until
   policy authors enumerate them.
-- Matching occurs before glob, brace, and tilde expansion. Runtime-expanded
-  arguments may differ from the literal tokens the policy inspected.
+- Matching occurs before glob and tilde expansion. Brace expansion and `$'\…'`
+  escapes deny outright because they could turn an innocuous token into a
+  denied flag, but globs stay allowed because ordinary commands depend on them:
+  `git reset --har[d]` becomes `--hard` once the agent creates a file of that
+  name, so a `HAS` deny does not see it. Only the safe builtins treat an unquoted
+  glob as suspect, since a `-v` file would turn `printf -[v]` into an
+  assignment.
+- Bash runs its builtin for names such as `read`, `hash`, `umask`, or `type`
+  even when a trusted `/usr/bin` shim of the same name exists, so an allow rule
+  for the shim admits the builtin. The builtins that assign variables, execute
+  code, or change lookup, `cwd`, or process state are unconditionally denied;
+  the remaining ones (`type`, `fg`, `kill`, …) are left to policy as harmless.
 - Symlink aliasing: `/usr/bin/python` symlinked to `python3` has basename
   `python`, so `deny python3 ANY` does not cover it. Closing this would
   require `realpath`, which introduces TOCTOU races and resolution cost.
@@ -130,7 +140,10 @@ that can edit both policy and records makes verification meaningless.
   Copilot CLI): a stalled hook is dropped and the call proceeds through the
   harness's normal permission flow.
 - Rejecting assignments and dynamic words blocks legitimate forms such as
-  `FOO=1 make`, `git commit -m "$MSG"`, and `for f in a b; do …; done`.
+  `FOO=1 make`, `git commit -m "$MSG"`, `for f in a b; do …; done`,
+  `mkdir -p src/{a,b}`, and `printf $'a\tb'`. Decoding `$'…'` escapes exactly
+  would admit the last form, but a faithful decoder is more surface than the
+  rare legitimate use is worth.
 - Decision logs are writable in the sandbox and are not evidence-grade.
 - `SHIZO_DEBUG` records raw, attacker-controlled input and may expose argv
   secrets.

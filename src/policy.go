@@ -74,8 +74,8 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	if ex.hasFuncDecl {
 		return Outcome{kindDeny, "function declarations are not allowed (a function may shadow a trusted name)"}, nil
 	}
-	if len(ex.envMutation) > 0 {
-		return Outcome{kindDeny, "'" + ex.envMutation[0] + "' is not allowed (it may change the environment of later commands)"}, nil
+	if ex.envMutation != "" {
+		return Outcome{kindDeny, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"}, nil
 	}
 
 	out := Outcome{kindAllow, "all commands allowed"}
@@ -93,7 +93,7 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 			out = escalate(out, Outcome{kindDeny, "stdin feeds a compound command; the receiving command is not statically identifiable"})
 		case cmd.unresolvable: // step 7
 			cl.Decision = kindDeny.String()
-			out = escalate(out, Outcome{kindDeny, "unresolvable word (ParamExp/ArithmExp) in: " + disp})
+			out = escalate(out, Outcome{kindDeny, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: " + disp})
 		case cmd.hasAssign: // step 8
 			cl.Decision = kindDeny.String()
 			out = escalate(out, Outcome{kindDeny, "assignment prefix or bare assignment is not allowed: " + disp})
@@ -119,10 +119,11 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		}
 	}
 
-	// step 7 over every word in the AST. Argv expansions already denied above
-	// with a more specific reason, which escalate keeps; this catches the rest.
+	// step 7 over every word in the AST, argv included. An argv expansion was
+	// already denied above with a reason naming the command, which escalate
+	// keeps; this catches the rest ([[ ]], case, loop lists, redirects, heredocs).
 	if ex.hasExpansion {
-		out = escalate(out, Outcome{kindDeny, "unresolvable word (ParamExp/ArithmExp) outside a command's arguments; `${X:=v}`/`$((X=v))` may assign"})
+		out = escalate(out, Outcome{kindDeny, "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"})
 	}
 
 	// An ask must name every segment that needs confirmation, not just the
@@ -168,7 +169,7 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 
 	res := resolveCommand(name, cfg.trusted, cwd, env.path) // step 10
 	if res.builtin {
-		if builtinAssigns(cmd.argv) {
+		if builtinAssigns(cmd.argv, cmd.globbed) {
 			cl.Decision = kindDeny.String()
 			*out = escalate(*out, Outcome{kindDeny, "builtin may assign a variable later commands inherit: " + strings.Join(cl.Argv, " ")})
 			return

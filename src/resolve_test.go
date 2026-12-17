@@ -9,22 +9,31 @@ import (
 func TestBuiltinAssigns(t *testing.T) {
 	cases := []struct {
 		argv []string
+		glob []int // indexes of arguments with unquoted glob characters
 		want bool
 	}{
-		{[]string{"printf", "-v", "X", "y"}, true},
-		{[]string{"printf", "-vX", "y"}, true},
-		{[]string{"printf", substToken, "X"}, true},
-		{[]string{"printf", "--", "-v"}, false},
-		{[]string{"printf", "%s", "-v"}, false},
-		{[]string{"printf"}, false},
-		{[]string{"test", "-v", "X"}, true},
-		{[]string{"[", "-R", "X", "]"}, true},
-		{[]string{"[", "-f", substToken, "]"}, true},
-		{[]string{"test", "-f", "go.mod"}, false},
-		{[]string{"echo", "-v"}, false},
+		{[]string{"printf", "-v", "X", "y"}, nil, true},
+		{[]string{"printf", "-vX", "y"}, nil, true},
+		{[]string{"printf", substToken, "X"}, nil, true},
+		{[]string{"printf", "-[v]", "X"}, []int{1}, true},
+		{[]string{"printf", "%s", "*"}, []int{2}, false},
+		{[]string{"printf", "--", "-v"}, nil, false},
+		{[]string{"printf", "%s", "-v"}, nil, false},
+		{[]string{"printf"}, nil, false},
+		{[]string{"test", "-v", "X"}, nil, true},
+		{[]string{"[", "-R", "X", "]"}, nil, true},
+		{[]string{"[", "-f", substToken, "]"}, nil, true},
+		{[]string{"[", "-f", "*.go", "]"}, []int{2}, true},
+		{[]string{"test", "-f", "go.mod"}, nil, false},
+		{[]string{"echo", "-v"}, nil, false},
+		{[]string{"echo", "-?"}, []int{1}, false},
 	}
 	for _, tc := range cases {
-		if got := builtinAssigns(tc.argv); got != tc.want {
+		globbed := make([]bool, len(tc.argv))
+		for _, i := range tc.glob {
+			globbed[i] = true
+		}
+		if got := builtinAssigns(tc.argv, globbed); got != tc.want {
 			t.Errorf("%v: got %v want %v", displayArgv(tc.argv), got, tc.want)
 		}
 	}

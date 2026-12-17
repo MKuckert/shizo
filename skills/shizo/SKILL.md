@@ -184,9 +184,12 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
 ### Things no rule can change
 
 - Unconditional deny: `eval exec source . command builtin enable trap xargs
-  env sudo su doas nohup setsid`.
+  env sudo su doas nohup setsid`, plus state-changing bash builtins (`read
+  mapfile readarray getopts wait unset set shopt hash alias unalias umask
+  ulimit pushd popd jobs fc history compgen complete bind`).
 - Always-allowed builtins: `cd echo printf pwd true false test [ :`.
-- Structural denials: `$VAR`/`$((…))` in argv, assignments (`FOO=1 cmd`),
+- Structural denials: `$VAR`/`$((…))` anywhere, brace expansion
+  (`{a,b}`, `{1..3}`), `$'\…'` escapes, assignments (`FOO=1 cmd`, `export`),
   function declarations, non-literal write redirects, writes outside
   `cwd`/`$TMPDIR`/`/tmp` (except `/dev/null|stdout|stderr`), any write
   redirect in a list containing `cd`, stdin into a compound command.
