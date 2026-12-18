@@ -139,15 +139,15 @@ func checkRecord(tier string, norm tierNorm, record map[string]string) string {
 // diffLines returns the changed lines between two canonical forms, removals as
 // "- line" and additions as "+ line", in order. Plain LCS: rule tiers are small,
 // and `attest --diff` only needs the changed lines, not context hunks.
-func diffLines(old, new []string) []string {
-	// lcs[i][j] = length of the LCS of old[i:] and new[j:].
-	lcs := make([][]int, len(old)+1)
+func diffLines(attested, current []string) []string {
+	// lcs[i][j] = length of the LCS of attested[i:] and current[j:].
+	lcs := make([][]int, len(attested)+1)
 	for i := range lcs {
-		lcs[i] = make([]int, len(new)+1)
+		lcs[i] = make([]int, len(current)+1)
 	}
-	for i := len(old) - 1; i >= 0; i-- {
-		for j := len(new) - 1; j >= 0; j-- {
-			if old[i] == new[j] {
+	for i := len(attested) - 1; i >= 0; i-- {
+		for j := len(current) - 1; j >= 0; j-- {
+			if attested[i] == current[j] {
 				lcs[i][j] = lcs[i+1][j+1] + 1
 			} else {
 				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
@@ -156,19 +156,32 @@ func diffLines(old, new []string) []string {
 	}
 	var out []string
 	i, j := 0, 0
-	for i < len(old) || j < len(new) {
+	for i < len(attested) || j < len(current) {
 		switch {
-		case i < len(old) && j < len(new) && old[i] == new[j]:
+		case i < len(attested) && j < len(current) && attested[i] == current[j]:
 			i, j = i+1, j+1
-		case j < len(new) && (i == len(old) || lcs[i][j+1] > lcs[i+1][j]):
-			out = append(out, "+ "+new[j])
+		case j < len(current) && (i == len(attested) || lcs[i][j+1] > lcs[i+1][j]):
+			out = append(out, "+ "+current[j])
 			j++
 		default:
-			out = append(out, "- "+old[i])
+			out = append(out, "- "+attested[i])
 			i++
 		}
 	}
 	return out
+}
+
+// checkGlobalRecord is checkRecord plus the global tier's trusted-PATH
+// snapshot (RULES.md §6). Shared by loadConfig and `attest --diff` so their
+// verdicts can't drift.
+func checkGlobalRecord(norm tierNorm, record map[string]string, pathEnv string) string {
+	if reason := checkRecord("global", norm, record); reason != "" {
+		return reason
+	}
+	if record["normalized-path"] != normalizedPath(pathEnv, norm.trusted) {
+		return "PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`"
+	}
+	return ""
 }
 
 // parseAttestFields reads the bare `key value` header of a record, stopping at

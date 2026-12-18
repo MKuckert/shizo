@@ -278,10 +278,13 @@ normalized rules it approved.
 current normalization before you re-attest. It prints only changed lines, `- `
 for attested and `+ ` for current, in the normalized form (literals quoted),
 followed by any change in the trusted `PATH` for the global tier. It writes
-nothing, so it also runs inside the sandbox. Its exit code is the hook's
-verdict on the tier: 0 trusted, 1 denied, 2 error. The copy is advisory — the
-verdict only compares hashes — so `--diff` warns when a record's copy no longer
-matches its own hash.
+nothing, so it also runs inside the sandbox. It exits 0 when the tier matches
+its record (rules hash, and for the global tier the trusted `PATH`), 1 when it
+does not, and 2 on error. That is the per-tier record check only: the hook also
+requires an attested global tier before trusting a project tier and skips
+records entirely under `sandbox dangerously-none`. The copy is advisory — the
+check only compares hashes — so `--diff` warns when a record's copy no longer
+matches its own hash or was written by an older normalization.
 
 Under `sandbox nono`, every present tier needs a recognized, matching record,
 the global `PATH` snapshot must match, and the attestation store must be

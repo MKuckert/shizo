@@ -116,11 +116,8 @@ func verifyAttestation(globalData []byte, projectPath string, projectData []byte
 	if err != nil {
 		return "global rules not attested (" + err.Error() + "); run `shizo attest --global`"
 	}
-	if reason := checkRecord("global", gNorm, gRecord); reason != "" {
+	if reason := checkGlobalRecord(gNorm, gRecord, os.Getenv("PATH")); reason != "" {
 		return reason
-	}
-	if live := normalizedPath(os.Getenv("PATH"), gNorm.trusted); gRecord["normalized-path"] != live {
-		return "PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`"
 	}
 
 	if !projectPresent {

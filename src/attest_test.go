@@ -424,6 +424,30 @@ func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
 	}
 }
 
+// A record from an older normalization fails the check and says the diff may
+// be format-only, rather than presenting every line as a rule change.
+func TestRunAttestDiffStaleNormVersion(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIZO_DIR", root)
+	body := "deny git push ANY\n"
+	proj := writeFile(t, t.TempDir(), ".shizo", body)
+	attestProject(t, root, proj, body)
+	abs, _ := filepath.Abs(proj)
+	rec, _ := readAttestRecord(projectAttestPath(root, abs))
+	rec["norm-version"] = "1"
+	if err := writeAttestRecord(projectAttestPath(root, abs), rec, "deny git push ANY"); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("stale norm-version: rc=%d, want 1", rc)
+	}
+	if !strings.Contains(errb.String(), "may differ only in format") {
+		t.Errorf("missing format-only warning: %q", errb.String())
+	}
+}
+
 func TestRunAttestDiffErrors(t *testing.T) {
 	t.Setenv("SHIZO_DIR", t.TempDir())
 	var out, errb bytes.Buffer
