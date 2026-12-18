@@ -111,6 +111,31 @@ func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
 	}
 }
 
+// --- diff: attested vs current canonical lines ---
+
+func TestDiffLines(t *testing.T) {
+	cases := []struct {
+		name     string
+		old, new []string
+		want     []string
+	}{
+		{"identical", []string{"a", "b"}, []string{"a", "b"}, nil},
+		{"removed and added", []string{"a", "b", "c"}, []string{"a", "c", "d"}, []string{"- b", "+ d"}},
+		{"replaced in place", []string{"a", "b", "c"}, []string{"a", "x", "c"}, []string{"- b", "+ x"}},
+		{"from empty", nil, []string{"a", "b"}, []string{"+ a", "+ b"}},
+		{"to empty", []string{"a"}, nil, []string{"- a"}},
+		{"duplicate line dropped", []string{"a", "a"}, []string{"a"}, []string{"- a"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := diffLines(c.old, c.new)
+			if strings.Join(got, "\n") != strings.Join(c.want, "\n") {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // --- record round-trip ---
 
 func TestAttestRecordRoundTrip(t *testing.T) {
@@ -302,6 +327,112 @@ func TestRunAttestInsideSandboxRefuses(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "must be run outside the sandbox") {
 		t.Errorf("missing sandbox hint: %q", errb.String())
+	}
+}
+
+// --- `attest --diff` ---
+
+func TestRunAttestDiffProject(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIZO_DIR", root)
+	projDir := t.TempDir()
+	body := "deny git push ANY\nallow git status ANY\n"
+	proj := writeFile(t, projDir, ".shizo", body)
+	attestProject(t, root, proj, body)
+
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 0 {
+		t.Fatalf("unchanged tier: rc=%d out=%s err=%s", rc, out.String(), errb.String())
+	}
+
+	writeFile(t, projDir, ".shizo", "deny git push ANY\nallow rm ANY\n")
+	out.Reset()
+	errb.Reset()
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("changed tier: rc=%d, want 1; err=%s", rc, errb.String())
+	}
+	want := "- allow \"git\" \"status\" ANY\n+ allow \"rm\" ANY\n"
+	if !strings.HasSuffix(out.String(), want) {
+		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
+	}
+}
+
+func TestRunAttestDiffMissingRecord(t *testing.T) {
+	t.Setenv("SHIZO_DIR", t.TempDir())
+	proj := writeFile(t, t.TempDir(), ".shizo", "deny git push ANY\n")
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("unattested tier: rc=%d, want 1", rc)
+	}
+	if !strings.Contains(out.String(), "no attestation record") ||
+		!strings.HasSuffix(out.String(), "+ deny \"git\" \"push\" ANY\n") {
+		t.Errorf("unexpected output:\n%s", out.String())
+	}
+}
+
+// Runs in-sandbox (it only reads) and reports trusted-PATH drift like loadConfig.
+func TestRunAttestDiffGlobalPathDrift(t *testing.T) {
+	root := t.TempDir()
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
+	writeFile(t, root, "global/rules", body)
+	attestGlobal(t, root, body)
+	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
+
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", "--global"}, &out, &errb); rc != 0 {
+		t.Fatalf("freshly attested: rc=%d out=%s err=%s", rc, out.String(), errb.String())
+	}
+
+	t.Setenv("PATH", "")
+	out.Reset()
+	errb.Reset()
+	if rc := runAttest([]string{"--diff", "--global"}, &out, &errb); rc != 1 {
+		t.Fatalf("PATH drift: rc=%d, want 1", rc)
+	}
+	if want := "- PATH " + bin + "\n+ PATH \n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
+	}
+}
+
+// The verdict trusts the hash, not the advisory block: an edited block must
+// not hide a rule change, and is flagged.
+func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIZO_DIR", root)
+	projDir := t.TempDir()
+	body := "deny git push ANY\n"
+	proj := writeFile(t, projDir, ".shizo", body)
+	attestProject(t, root, proj, body)
+	changed := "deny git push ANY\nallow rm ANY\n"
+	writeFile(t, projDir, ".shizo", changed)
+	// Rewrite the advisory block to the changed rules, keeping the old hash.
+	abs, _ := filepath.Abs(proj)
+	rec, _ := readAttestRecord(projectAttestPath(root, abs))
+	norm, _, _ := normalizeTier(changed, true)
+	if err := writeAttestRecord(projectAttestPath(root, abs), rec, norm.canonical); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("hash mismatch hidden by edited block: rc=%d, want 1", rc)
+	}
+	if !strings.Contains(errb.String(), "does not match its hash") {
+		t.Errorf("missing tamper warning: %q", errb.String())
+	}
+}
+
+func TestRunAttestDiffErrors(t *testing.T) {
+	t.Setenv("SHIZO_DIR", t.TempDir())
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", filepath.Join(t.TempDir(), "missing")}, &out, &errb); rc != 2 {
+		t.Errorf("unreadable FILE: rc=%d, want 2", rc)
+	}
+	bad := writeFile(t, t.TempDir(), ".shizo", "wat is this\n")
+	if rc := runAttest([]string{"--diff", bad}, &out, &errb); rc != 2 {
+		t.Errorf("malformed FILE: rc=%d, want 2", rc)
 	}
 }
 

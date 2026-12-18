@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,7 @@ const attestUsage = `shizo attest — record operator approval of a rule tier.
 
 usage: shizo attest --global
        shizo attest [FILE]
+       shizo attest --diff [--global | FILE]
 
 --global attests the resolved global tier ($SHIZO_DIR/global/rules),
 snapshotting the live PATH intersected with the trust-dir set alongside the
@@ -27,15 +29,23 @@ rules hash. With no --global, attests the project tier at FILE (default:
 
 Run this outside the sandbox, after reviewing the rules. The hook recomputes
 the hash on every command and denies everything on any divergence. Writes to
-$SHIZO_DIR/attestations/. Never touches the hook pipeline.`
+$SHIZO_DIR/attestations/. Never touches the hook pipeline.
+
+--diff writes nothing and works inside the sandbox: it prints the tier's
+changes since its attestation as "- " (attested) and "+ " (current) lines in
+normalized form, plus the trusted PATH for the global tier. Exit 0 = the hook
+trusts the tier, 1 = it denies (changed, unattested, or stale record),
+2 = error.`
 
 func runAttest(args []string, stdout, stderr io.Writer) int {
-	global := false
+	global, diff := false, false
 	var file string
 	for _, a := range args {
 		switch {
 		case a == "--global":
 			global = true
+		case a == "--diff":
+			diff = true
 		case a == "-h" || a == "--help":
 			fmt.Fprintln(stdout, attestUsage)
 			return 0
@@ -56,7 +66,8 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 
 	// attest writes to $SHIZO_DIR/attestations/, outside the sandbox's
 	// writable set — the raw os error is opaque, so bail early with a hint.
-	if os.Getenv("NONO_CAP_FILE") != "" {
+	// --diff only reads, so it works in-sandbox too.
+	if !diff && os.Getenv("NONO_CAP_FILE") != "" {
 		fmt.Fprintln(stderr, "attest: this command must be run outside the sandbox")
 		return 1
 	}
@@ -68,9 +79,16 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 		cwd, err := os.Getwd()
 		if err != nil {
 			fmt.Fprintf(stderr, "attest: %s\n", err)
+			if diff {
+				return 2 // 1 means "would deny" under --diff
+			}
 			return 1
 		}
 		path = projectRulesPathFor(cwd)
+	}
+
+	if diff {
+		return attestDiff(path, global, stdout, stderr)
 	}
 
 	tier, recordPath, err := attestPath(path, global)
@@ -80,6 +98,88 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	}
 	printAttested(stdout, tier, path, recordPath)
 	return 0
+}
+
+// attestDiff prints how the tier at path differs from its attestation record:
+// the canonical rules (the record's advisory block vs the live normalization)
+// and, for the global tier, the trusted-PATH snapshot. The exit code is the
+// loader's verdict, not the diff's: 0 = the hook would trust this tier,
+// 1 = it would deny, 2 = error. Read-only — writes nothing.
+func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
+	tier := "project"
+	if global {
+		tier = "global"
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "attest: unreadable: %s: %s\n", path, err)
+		return 2
+	}
+	norm, reason, ok := normalizeTier(string(data), !global)
+	if !ok {
+		fmt.Fprintf(stderr, "attest: %s\n", reason)
+		return 2
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "attest: %s\n", err)
+		return 2
+	}
+	root := installRoot()
+	recordPath := projectAttestPath(root, abs)
+	if global {
+		recordPath = globalAttestPath(root)
+	}
+
+	var current []string
+	if norm.canonical != "" {
+		current = strings.Split(norm.canonical, "\n")
+	}
+	recData, err := os.ReadFile(recordPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		fmt.Fprintf(stdout, "--- no attestation record for %s tier\n+++ current %s tier %s\n", tier, tier, abs)
+		printLines(stdout, diffLines(nil, current))
+		return 1
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "attest: %s\n", err)
+		return 2
+	}
+	record := parseAttestFields(string(recData))
+	attested := parseAttestRules(string(recData))
+
+	fmt.Fprintf(stdout, "--- attested %s tier (%s by %s)\n+++ current %s tier %s\n",
+		tier, record["attested-at"], record["attested-by"], tier, abs)
+	lines := diffLines(attested, current)
+	// Same checks, same order as loadConfig's attestation verdict (rules.go).
+	verdict := checkRecord(tier, norm, record)
+	if global {
+		live := normalizedPath(os.Getenv("PATH"), norm.trusted)
+		if rec := record["normalized-path"]; rec != live {
+			lines = append(lines, "- PATH "+rec, "+ PATH "+live)
+			if verdict == "" {
+				verdict = "PATH (trust-dir subset) changed since global attestation"
+			}
+		}
+	}
+	printLines(stdout, lines)
+
+	// The verdict trusts the hash, never the advisory block: a hand-edited
+	// record shows a misleading diff, so say so.
+	if hashCanonical(strings.Join(attested, "\n")) != record["rules-hash"] {
+		fmt.Fprintln(stderr, "attest: warning: the record's rules block does not match its hash; the diff above is unreliable")
+	}
+	if verdict != "" {
+		fmt.Fprintf(stderr, "attest: %s\n", verdict)
+		return 1
+	}
+	return 0
+}
+
+func printLines(w io.Writer, lines []string) {
+	for _, l := range lines {
+		fmt.Fprintln(w, l)
+	}
 }
 
 // printAttested prints the shared success line for `attest` and `edit`, so

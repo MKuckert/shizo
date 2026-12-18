@@ -136,6 +136,41 @@ func checkRecord(tier string, norm tierNorm, record map[string]string) string {
 	return ""
 }
 
+// diffLines returns the changed lines between two canonical forms, removals as
+// "- line" and additions as "+ line", in order. Plain LCS: rule tiers are small,
+// and `attest --diff` only needs the changed lines, not context hunks.
+func diffLines(old, new []string) []string {
+	// lcs[i][j] = length of the LCS of old[i:] and new[j:].
+	lcs := make([][]int, len(old)+1)
+	for i := range lcs {
+		lcs[i] = make([]int, len(new)+1)
+	}
+	for i := len(old) - 1; i >= 0; i-- {
+		for j := len(new) - 1; j >= 0; j-- {
+			if old[i] == new[j] {
+				lcs[i][j] = lcs[i+1][j+1] + 1
+			} else {
+				lcs[i][j] = max(lcs[i+1][j], lcs[i][j+1])
+			}
+		}
+	}
+	var out []string
+	i, j := 0, 0
+	for i < len(old) || j < len(new) {
+		switch {
+		case i < len(old) && j < len(new) && old[i] == new[j]:
+			i, j = i+1, j+1
+		case j < len(new) && (i == len(old) || lcs[i][j+1] > lcs[i+1][j]):
+			out = append(out, "+ "+new[j])
+			j++
+		default:
+			out = append(out, "- "+old[i])
+			i++
+		}
+	}
+	return out
+}
+
 // parseAttestFields reads the bare `key value` header of a record, stopping at
 // the `rules` marker. The embedded rules block after it is advisory only
 // (never trusted for the verdict), so it is intentionally not parsed here.
@@ -154,6 +189,21 @@ func parseAttestFields(content string) map[string]string {
 		}
 	}
 	return fields
+}
+
+// parseAttestRules returns the advisory canonical rules block after a record's
+// `rules` marker, one canonical line per entry. Advisory only — `attest --diff`
+// displays it, the verdict never reads it.
+func parseAttestRules(content string) []string {
+	_, block, ok := strings.Cut(content, "\nrules\n")
+	if !ok {
+		return nil
+	}
+	block = strings.TrimSuffix(block, "\n")
+	if block == "" {
+		return nil
+	}
+	return strings.Split(block, "\n")
 }
 
 // globalAttestPath and projectAttestPath locate a tier's record under the
