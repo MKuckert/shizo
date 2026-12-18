@@ -277,12 +277,12 @@ normalized rules it approved.
 `shizo attest --diff [--global | FILE]` compares that copy with the tier's
 current normalization before you re-attest. It prints only changed lines, `- `
 for attested and `+ ` for current, in the normalized form (literals quoted),
-followed by any change in the trusted `PATH` for the global tier. It writes
-nothing, so it also runs inside the sandbox. It exits 0 when the tier matches
-its record (rules hash, and for the global tier the trusted `PATH`), 1 when it
-does not, and 2 on error. That is the per-tier record check only: the hook also
-requires an attested global tier before trusting a project tier and skips
-records entirely under `sandbox dangerously-none`. The copy is advisory — the
+followed by any change in the global tier's trusted `PATH` — for a project
+tier too, since the hook trusts a project tier only behind a matching global
+record. It writes nothing, so it also runs inside the sandbox. It exits 0 when
+those record checks pass, 1 when they fail, and 2 on error. It leaves out the
+hook's store-writability probe and `sandbox dangerously-none`, under which the
+hook skips records entirely. The copy is advisory — the
 check only compares hashes — so `--diff` warns when a record's copy no longer
 matches its own hash or was written by an older normalization.
 

@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -134,6 +137,88 @@ func TestDiffLines(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An agent controls the current tier's size, so memory must stay linear: a
+// 4000×4000 table alone would be 128 MB.
+func TestDiffLinesLinearMemory(t *testing.T) {
+	var attested, current []string
+	for i := range 4000 {
+		line := fmt.Sprintf("allow %q", fmt.Sprint(i))
+		attested = append(attested, line)
+		if i%100 == 0 {
+			line += " ANY" // 40 changed lines
+		}
+		current = append(current, line)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	got := diffLines(attested, current)
+	runtime.ReadMemStats(&after)
+	if len(got) != 80 {
+		t.Errorf("got %d diff lines, want 80", len(got))
+	}
+	if alloc := after.TotalAlloc - before.TotalAlloc; alloc > 16<<20 {
+		t.Errorf("diffLines allocated %d bytes for 4000 lines; want linear memory", alloc)
+	}
+}
+
+// The diff must be minimal: removals and additions are exactly the lines
+// outside a longest common subsequence, and each side keeps its order.
+func TestDiffLinesMinimal(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	gen := func() []string {
+		s := make([]string, rng.IntN(12))
+		for i := range s {
+			s[i] = string(rune('a' + rng.IntN(4)))
+		}
+		return s
+	}
+	for range 2000 {
+		a, b := gen(), gen()
+		var removed, added []string
+		for _, l := range diffLines(a, b) {
+			if rest, ok := strings.CutPrefix(l, "- "); ok {
+				removed = append(removed, rest)
+			} else {
+				added = append(added, strings.TrimPrefix(l, "+ "))
+			}
+		}
+		lcs := lcsLen(a, b)
+		if len(removed) != len(a)-lcs || len(added) != len(b)-lcs {
+			t.Fatalf("a=%q b=%q: -%d +%d, want -%d +%d", a, b, len(removed), len(added), len(a)-lcs, len(b)-lcs)
+		}
+		if !isSubsequence(removed, a) || !isSubsequence(added, b) {
+			t.Fatalf("a=%q b=%q: removed %q / added %q out of order", a, b, removed, added)
+		}
+	}
+}
+
+// lcsLen is a textbook quadratic reference, fine for tiny test inputs.
+func lcsLen(a, b []string) int {
+	prev := make([]int, len(b)+1)
+	for i := range a {
+		cur := make([]int, len(b)+1)
+		for j := range b {
+			if a[i] == b[j] {
+				cur[j+1] = prev[j] + 1
+			} else {
+				cur[j+1] = max(prev[j+1], cur[j])
+			}
+		}
+		prev = cur
+	}
+	return prev[len(b)]
+}
+
+func isSubsequence(sub, s []string) bool {
+	i := 0
+	for _, x := range s {
+		if i < len(sub) && sub[i] == x {
+			i++
+		}
+	}
+	return i == len(sub)
 }
 
 func TestPrintDiffLinesColor(t *testing.T) {
@@ -345,9 +430,18 @@ func TestRunAttestInsideSandboxRefuses(t *testing.T) {
 
 // --- `attest --diff` ---
 
+// attestGlobalTier writes and attests a global tier trusting bin, with PATH=bin.
+func attestGlobalTier(t *testing.T, root, bin string) {
+	t.Helper()
+	t.Setenv("PATH", bin)
+	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
+	writeFile(t, root, "global/rules", body)
+	attestGlobal(t, root, body)
+}
+
 func TestRunAttestDiffProject(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
+	attestGlobalTier(t, root, t.TempDir())
 	projDir := t.TempDir()
 	body := "deny git push ANY\nallow git status ANY\n"
 	proj := writeFile(t, projDir, ".shizo", body)
@@ -367,6 +461,43 @@ func TestRunAttestDiffProject(t *testing.T) {
 	want := "- allow \"git\" \"status\" ANY\n+ allow \"rm\" ANY\n"
 	if !strings.HasSuffix(out.String(), want) {
 		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
+	}
+}
+
+// The hook checks the global PATH snapshot before trusting a project tier, so
+// a project diff shows that drift and fails on it too.
+func TestRunAttestDiffProjectPathDrift(t *testing.T) {
+	root := t.TempDir()
+	bin := t.TempDir()
+	attestGlobalTier(t, root, bin)
+	body := "deny git push ANY\n"
+	proj := writeFile(t, t.TempDir(), ".shizo", body)
+	attestProject(t, root, proj, body)
+
+	t.Setenv("PATH", "")
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("PATH drift: rc=%d, want 1; err=%s", rc, errb.String())
+	}
+	if want := "- PATH " + bin + "\n+ PATH \n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
+	}
+}
+
+// Without an attested global tier the hook denies every project tier.
+func TestRunAttestDiffProjectUnattestedGlobal(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIZO_DIR", root)
+	body := "deny git push ANY\n"
+	proj := writeFile(t, t.TempDir(), ".shizo", body)
+	attestProject(t, root, proj, body)
+
+	var out, errb bytes.Buffer
+	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
+		t.Fatalf("unattested global: rc=%d, want 1", rc)
+	}
+	if !strings.Contains(errb.String(), "global") {
+		t.Errorf("missing global-tier reason: %q", errb.String())
 	}
 }
 

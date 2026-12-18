@@ -33,10 +33,9 @@ $SHIZO_DIR/attestations/. Never touches the hook pipeline.
 
 --diff writes nothing and works inside the sandbox: it prints the tier's
 changes since its attestation as "- " (attested) and "+ " (current) lines in
-normalized form, plus the trusted PATH for the global tier. Exit 0 = the
-tier matches its record, 1 = it doesn't (changed, unattested, or stale
-record), 2 = error. It checks this tier only: a project tier also needs an
-attested global tier.`
+normalized form, plus changes to the global tier's trusted PATH. Exit 0 = the
+tier matches its record, 1 = it doesn't (changed, unattested, stale record,
+PATH drift, or — for a project tier — an unattested global tier), 2 = error.`
 
 func runAttest(args []string, stdout, stderr io.Writer) int {
 	global, diff := false, false
@@ -103,10 +102,10 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 
 // attestDiff prints how the tier at path differs from its attestation record:
 // the canonical rules (the record's advisory block vs the live normalization)
-// and, for the global tier, the trusted-PATH snapshot. The exit code is this
-// tier's record check, not the diff's: 0 = the record matches, 1 = it doesn't,
-// 2 = error. Other loadConfig gates (global tier for a project, store probe,
-// dangerously-none) are out of scope — docs/RULES.md "Attestation".
+// and the global trusted-PATH snapshot (for a project tier too, which the hook
+// only trusts behind an attested global tier). The exit code is that record
+// check, not the diff's: 0 = it passes, 1 = it fails, 2 = error. The store
+// probe and dangerously-none are out of scope — docs/RULES.md "Attestation".
 // Read-only — writes nothing.
 func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 	tier := "project"
@@ -154,12 +153,22 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "--- attested %s tier (%s by %s)\n+++ current %s tier %s\n",
 		tier, record["attested-at"], record["attested-by"], tier, abs)
 	lines := diffLines(attested, current)
-	verdict := checkRecord(tier, norm, record)
+	pathEnv := os.Getenv("PATH")
+	var verdict string
 	if global {
-		pathEnv := os.Getenv("PATH")
 		verdict = checkGlobalRecord(norm, record, pathEnv)
-		if rec, live := record["normalized-path"], normalizedPath(pathEnv, norm.trusted); rec != live {
-			lines = append(lines, "- PATH "+rec, "+ PATH "+live)
+		lines = append(lines, pathDriftLines(norm, record, pathEnv)...)
+	} else {
+		// The hook trusts a project tier only once the global record and its
+		// PATH snapshot pass (verifyAttestation), so check and show those too.
+		gNorm, gRecord, gReason := readGlobalAttestation(root)
+		if gReason == "" {
+			gReason = checkGlobalRecord(gNorm, gRecord, pathEnv)
+			lines = append(lines, pathDriftLines(gNorm, gRecord, pathEnv)...)
+		}
+		verdict = gReason
+		if verdict == "" {
+			verdict = checkRecord(tier, norm, record)
 		}
 	}
 	printDiffLines(stdout, newColorer(stdout), lines)
@@ -178,6 +187,24 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// readGlobalAttestation loads the global tier's normalization and record for
+// a project-tier diff. A non-empty reason mirrors verifyAttestation's deny.
+func readGlobalAttestation(root string) (tierNorm, map[string]string, string) {
+	data, err := os.ReadFile(globalRulesPath())
+	if err != nil {
+		return tierNorm{}, nil, "global rules unreadable: " + err.Error()
+	}
+	norm, reason, ok := normalizeTier(string(data), false)
+	if !ok {
+		return tierNorm{}, nil, "global rules failed to normalize for attestation: " + reason
+	}
+	record, err := readAttestRecord(globalAttestPath(root))
+	if err != nil {
+		return tierNorm{}, nil, "global rules not attested (" + err.Error() + "); run `shizo attest --global`"
+	}
+	return norm, record, ""
 }
 
 // printDiffLines writes one diff line per output line: removals red,
