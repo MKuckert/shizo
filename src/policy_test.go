@@ -195,6 +195,172 @@ func TestPolicyFuncDeclDenied(t *testing.T) {
 	}
 }
 
+// Syntax that can mutate the environment of later, allowed segments denies
+// (RULES.md "Structural denials"). Every case chains into an allowed `git status`.
+func TestPolicyEnvMutationDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`export PATH=/tmp/evil; git status`,
+		`declare -x HOME=/tmp/evil && git status`,
+		`readonly GIT_DIR=/tmp/evil; git status`,
+		`typeset -x GIT_DIR=/tmp/evil; git status`,
+		`local GIT_DIR=/tmp/evil; git status`,
+		`let GIT_TRACE=1; git status`,
+		`(( GIT_TRACE=1 )); git status`,
+		`(( GIT_TRACE=1 )) || git status`,
+		// ParamExp/ArithmExp in words outside a CallExpr's argv (`${X:=v}` assigns)
+		`[[ ${GIT_EXTERNAL_DIFF:=/tmp/x} ]]; git status`,
+		`[[ $(( GIT_TRACE=1 )) ]]; git status`,
+		`case ${GIT_DIR:=/tmp/evil} in *) git status;; esac`,
+		`case x in ${GIT_DIR:=/tmp/evil}) ;; esac; git status`,
+		`git status < ${GIT_DIR:=/tmp/evil}`,
+		"git status <<EOF\n${GIT_DIR:=/tmp/evil}\nEOF\n",
+		// loops assign their variable; C-style headers evaluate arithmetic
+		`for HOME in /tmp/evil; do git status; done`,
+		`select HOME in /tmp/evil; do git status; done`,
+		`for ((GIT_TRACE=1; 0; )); do :; done; git status`,
+		// [[ ]] evaluates -eq/… operands and -v/-R subscripts as arithmetic
+		`[[ GIT_TRACE=1 -eq 1 ]]; git status`,
+		`[[ 1 -lt GIT_TRACE=1 ]]; git status`,
+		`[[ -v GROUPS[GIT_TRACE=1] ]]; git status`,
+		// safe builtins that assign: printf -v, test/[ -v/-R subscripts
+		`printf -v PATH /tmp/evil; git status`,
+		`printf -vPATH /tmp/evil; git status`,
+		`printf "$(echo -v)" PATH /tmp/evil; git status`,
+		// `%n` stores the byte count in the named variable (PATH=0)
+		`printf '%n' PATH; git status`,
+		`printf -- '%n' PATH; git status`,
+		`printf 'x%-3ln' PATH; git status`,
+		`printf -- "$(echo %n)" PATH; git status`,
+		`test -v 'GROUPS[GIT_TRACE=1]'; git status`,
+		`[ -R x ] || git status`,
+		`[ "$(echo -v)" 'GROUPS[GIT_TRACE=1]' ]; git status`,
+		// bash expands/decodes before the builtin sees argv: brace, $'…', glob
+		`printf {-v,PATH} /tmp/evil; git status`,
+		`printf $'\x2dv' PATH /tmp/evil; git status`,
+		`: > ./-v; printf -[v] PATH /tmp/evil; git status`,
+		`printf -? PATH /tmp/evil; git status`,
+		`[ {-v,'GROUPS[GIT_TRACE=1]'} ]; git status`,
+		`test $'\x2dR' x; git status`,
+		`[ -[v] 'GROUPS[GIT_TRACE=1]' ]; git status`,
+		`nameref GIT_DIR=HOME; git status`,
+		// {varname} redirects and coproc assign a variable
+		`: {PATH}>/dev/null; git status`,
+		`coproc PATH { :; }; git status`,
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny {
+			t.Errorf("%q: got %s (%s) want deny", cmd, got.Kind, got.Reason)
+		}
+	}
+}
+
+// Constructs that cannot assign stay evaluable, and the argv-specific reason
+// still wins when an expansion sits in a command's arguments.
+func TestPolicyEnvMutationNarrow(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`[[ -f go.mod ]] && git status`,
+		`[[ a == b ]] || git status`,
+		`case x in y) git status;; esac`,
+		`printf -- -v; git status`,
+		`printf '%s\n' x; git status`,
+		`printf '100%%n\n'; git status`, // `%%` is a literal percent
+		`[ -f go.mod ] && git status`,
+		`: 2>/dev/null; git status`,
+		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
+		`printf '[%s]*?\n' x; git status`,                  // quoted glob chars: no expansion
+		`[ -f '*' ] && git status`,
+		`printf $'%s' x; git status`, // $'…' without escapes is a plain literal
+		`ls -d {} x{} && git status`, // `{}` is no brace expansion
+		`git status HEAD@{1}..HEAD '{a,b}' "{a,b}" \{a,b} {a\,b}`,
+		`ls *.go src/?[a-z]*; git status`, // globs outside safe builtins stay usable
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindAllow {
+			t.Errorf("%q: got %s (%s) want allow", cmd, got.Kind, got.Reason)
+		}
+	}
+	got, _ := decide(`git $x status`, cwd, cfg, env)
+	if want := "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: git <var> status"; got.Reason != want {
+		t.Errorf("argv reason: got %q want %q", got.Reason, want)
+	}
+}
+
+// Words bash rewrites before argv reaches the command — brace expansion and
+// $'…' escapes — must not dodge a HAS deny behind a broader allow (§2 step 6).
+func TestPolicyExpansionEvadesDeny(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "allow git reset ANY\ndeny git reset HAS --hard\n")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`git reset $'--har\x64'`,
+		`git reset $'--har\144'`,
+		`git reset {--hard,}`,
+		`git reset --{hard,soft}`,
+		`git reset {--hard,'x'}`,
+		`git reset --har{d..d}`,
+		`git reset $"--hard"`,
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny {
+			t.Errorf("%q: got %s (%s) want deny", cmd, got.Kind, got.Reason)
+		}
+	}
+	if got, _ := decide(`git reset $'--soft'`, cwd, cfg, env); got.Kind != kindAllow {
+		t.Errorf("escape-free $'…': got %s (%s) want allow", got.Kind, got.Reason)
+	}
+}
+
+// Bash builtins with a trusted /usr/bin shim run as the builtin, so an allow
+// rule for the shim would admit assigning or lookup-altering forms (§2 step 9).
+func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
+	names := []string{"read", "hash", "getopts", "umask", "mapfile", "readarray",
+		"unset", "set", "shopt", "alias", "unalias", "ulimit", "wait", "jobs", "fc",
+		"pushd", "popd", "compgen", "complete", "bind", "history",
+		"export", "declare", "typeset", "readonly", "local", "let"}
+	var rules strings.Builder
+	for _, n := range names {
+		rules.WriteString("allow " + n + " ANY\n")
+	}
+	cfg, env, bin := policyFixture(t, rules.String())
+	for _, n := range names {
+		mkExe(t, bin, n)
+	}
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		`hash -p ./evil git; git status`,
+		`read PATH <<< /tmp/evil; git status`,
+		`getopts a GIT_DIR; git status`,
+		`umask 000; git status`,
+		`mapfile -t PATH < x; git status`,
+		`unset GIT_CONFIG_NOSYSTEM; git status`,
+		`set -a; git status`,
+		`shopt -s expand_aliases; git status`,
+		`alias git=/tmp/evil; git status`,
+		`wait -p GIT_DIR; git status`,
+		`jobs -x /tmp/evil; git status`,
+		`pushd /; git status > x`,
+		`compgen -W '$(rm -rf x)'; git status`,
+		`history -w /etc/x; git status`,
+		`ulimit -c 0; git status`,
+		// quoted declaration builtins parse as plain calls, not DeclClause/LetClause
+		`'export' PATH=/tmp/evil; git status`,
+		`e"xport" PATH=/tmp/evil; git status`,
+		`"declare" -x PATH=/tmp/evil; git status`,
+		`'typeset' -x GIT_DIR=/tmp/evil; git status`,
+		`'readonly' GIT_DIR=/tmp/evil; git status`,
+		`'local' GIT_DIR=/tmp/evil; git status`,
+		`'let' GIT_TRACE=1; git status`,
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny {
+			t.Errorf("%q: got %s (%s) want deny", cmd, got.Kind, got.Reason)
+		}
+	}
+}
+
 func TestPolicyLogsRecordTrueOutcome(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	_, logs := decide(`git status && git push`, t.TempDir(), cfg, env)

@@ -143,11 +143,18 @@ because the receiving command is not statically identifiable.
 
 Resolution happens before matching:
 
-1. The following names always deny and cannot be re-allowed:
+1. The following names always deny and cannot be re-allowed — the
+   execution-hiding commands, then the bash builtins that assign variables,
+   run code, or change later lookup, `cwd`, or process state. Bash runs the
+   builtin even when a trusted `/usr/bin` shim of the same name exists:
 
    ```text
    eval exec source . command builtin enable trap
    xargs env sudo su doas nohup setsid
+   export declare typeset readonly local let
+   read mapfile readarray getopts wait unset set shopt hash
+   alias unalias umask ulimit pushd popd jobs fc history
+   compgen complete bind
    ```
 
 2. These safe builtins allow without a rule or path lookup:
@@ -156,21 +163,48 @@ Resolution happens before matching:
    cd echo printf pwd true false test [ :
    ```
 
+   Their assigning forms (`printf -v`, `printf %n`, `test -v`, …) are structural denials
+   instead (below).
+
 3. A bare name uses the first executable found in inherited `PATH`; empty
    entries are skipped. An absolute path is used directly, and a relative path
    containing `/` is resolved from hook `cwd`. In every case, the executable's
    containing directory must exactly belong to the trusted set. Resolution does
    not call `realpath` or follow symlinks.
 
-Other shell builtins, including `export`, `set`, `alias`, and `kill`, receive no
-special treatment and must resolve as trusted executables.
+Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
+treatment and must resolve as trusted executables. Declaration builtins such as
+`export` and `declare`, `let`, and `(( … ))` are shell syntax rather than
+commands and are denied structurally (below); the declaration builtins and
+`let` are also in the unconditional set, because a quoted spelling such as
+`'export' PATH=x` parses as a plain command yet still runs the builtin.
 
 ## Structural denials
 
-No rule can permit these forms:
+No rule can permit these forms. Most of them could change the environment that
+a later, allowed segment of the same command runs under — `export
+PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 
-- parameter or arithmetic expansion in argv
+- parameter or arithmetic expansion in any word: argv, redirect targets,
+  unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop lists
+  (`${X:=v}` and `$((X=v))` assign)
+- unquoted brace expansion (`{--hard,}`, `{1..3}`), `$'…'` strings with a
+  backslash escape, and `$"…"` locale strings, in argv or redirect targets:
+  bash would run a token other than the one rules see, so a `HAS` deny could
+  be dodged. `{}` and escape-free `$'…'` stay literal.
 - assignment prefixes and bare assignments
+- declaration builtins (`export`, `declare`, `local`, `readonly`, `typeset`,
+  `nameref`), `let`, and `(( … ))`
+- `for` and `select` loops, which assign their loop variable; C-style
+  `for (( … ))` headers are arithmetic
+- `coproc`, and `{varname}` redirects, which store an fd number in a variable
+- the safe builtins' assigning forms: `printf -v`, a `printf` format with a
+  `%n` conversion (which stores a byte count in the named variable), and
+  `test`/`[` with `-v` or `-R`, including a `<subst>` or unquoted glob argument
+  (`-[v]`) that could expand to any of these; other assigning builtins are
+  unconditionally denied (above)
+- `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
+  `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST
 - non-literal write redirects
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,

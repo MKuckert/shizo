@@ -27,15 +27,36 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    and a `HAS` rule cannot be dodged by respelling the flag; `argv[0]` keeps its
    backslashes so `\g\i\t` faces path resolution as written and fails to
    resolve. Command and process substitutions become `<subst>` in the outer argv
-   while their contents are checked independently.
-7. **Reject dynamic argv.** Parameter and arithmetic expansions deny because
-   their values are unknown during policy evaluation.
+   while their contents are checked independently. Words that bash rewrites
+   before the command sees them cannot become tokens: an unquoted brace
+   expansion (`{--hard,}`, `{1..3}`; `{}` is literal) and an ANSI-C string with
+   a backslash escape (`$'--har\x64'`) or a locale string (`$"…"`) are
+   unresolvable, because each would reach a `HAS` rule spelled differently from
+   the flag it runs as. Unquoted glob characters are recorded per argument for
+   step 8.
+7. **Reject dynamic words.** Unresolvable argv words deny, and parameter and
+   arithmetic expansions deny wherever they occur, because their values are
+   unknown during policy evaluation and because `${X:=v}` and `$((X=v))`
+   assign. That covers every word, not only argv: redirect targets, unquoted
+   heredoc bodies, `[[ ]]` operands, `case` words, and loop lists.
 8. **Reject assignments.** Assignment prefixes and bare assignments deny; they
-   can alter execution without appearing in the matched argv.
+   can alter execution without appearing in the matched argv. So does every
+   other form that assigns a variable a later segment inherits — `export
+   PATH=/tmp/evil; git status` would run an attacker's `git`: declaration
+   builtins (`export`, `declare`, …), `let`, `(( … ))`, `for`/`select` loops,
+   `coproc`, `{varname}` redirects, `[[ ]]` arithmetic comparisons and
+   `-v`/`-R` tests, and the safe builtins `printf -v`, a `printf` format with
+   a `%n` conversion, and `test`/`[` with `-v` or `-R`. A `<subst>` or
+   unquoted-glob argument that could expand to one of these counts too (for
+   `printf`, only the first argument and the format after `--`).
 9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,
-   `env`, and `sudo` deny on the raw basename before resolution and cannot be
-   re-allowed. This fires before step 10 so an unresolvable or untrusted
-   spelling still denies.
+   `env`, and `sudo`, and bash builtins that assign or change later lookup or
+   process state such as `read`, `hash`, `set`, and `export`, deny on the raw
+   basename before resolution and cannot be re-allowed. Bash runs the builtin
+   even when a trusted `/usr/bin` shim of the same name exists, and a quoted
+   declaration builtin (`'export' PATH=x`) escapes step 8's syntax check but
+   still runs the builtin. This fires before step 10
+   so an unresolvable or untrusted spelling still denies.
 10. **Resolve commands.** Safe builtins are accepted directly. Other commands
     must resolve through inherited `PATH` or from `cwd` to an executable in a
     trusted directory. If the command list contains `cd` anywhere — in any
