@@ -271,7 +271,20 @@ Normalization parses the tier, removes comments and whitespace, sorts rules,
 serializes them canonically, and hashes the result with SHA-256. Cosmetic edits
 therefore do not require approval. Records live under
 `$SHIZO_DIR/attestations/`; the global record also stores trusted entries
-from live `PATH` in search order.
+from live `PATH` in search order, and every record keeps a copy of the
+normalized rules it approved.
+
+`shizo attest --diff [--global | FILE]` compares that copy with the tier's
+current normalization before you re-attest. It prints only changed lines, `- `
+for attested and `+ ` for current, in the normalized form (literals quoted),
+followed by any change in the global tier's trusted `PATH` — for a project
+tier too, since the hook trusts a project tier only behind a matching global
+record. It writes nothing, so it also runs inside the sandbox. It exits 0 when
+those record checks pass, 1 when they fail, and 2 on error. It leaves out the
+hook's store-writability probe and `sandbox dangerously-none`, under which the
+hook skips records entirely. The copy is advisory — the
+check only compares hashes — so `--diff` warns when a record's copy no longer
+matches its own hash or was written by an older normalization.
 
 Under `sandbox nono`, every present tier needs a recognized, matching record,
 the global `PATH` snapshot must match, and the attestation store must be

@@ -219,6 +219,7 @@ shizo edit [--global]                 # $EDITOR, then attests on clean exit (out
 shizo validate                        # global + cwd project tier
 shizo validate FILE...                # FILE as a global tier
 shizo validate --project FILE         # FILE as a project tier
+shizo attest --diff [--global | FILE] # changes since last attest; read-only, in-sandbox ok
 shizo attest --global                 # global tier + trusted PATH snapshot (outside sandbox)
 shizo attest [FILE]                   # project tier; default <cwd>/.shizo
 shizo test --assume-sandboxed 'git status -sb'
@@ -247,8 +248,8 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | Reason starts with | Fix |
    | --- | --- |
    | `sandbox gate:` | run inside nono, or global `sandbox dangerously-none` (trusted envs only) |
-   | `global rules not attested` / `project rules not attested` | `shizo attest [--global]` outside the sandbox |
-   | `PATH (trust-dir subset) changed` | `shizo attest --global` |
+   | `global rules not attested` / `project rules not attested` / `rules changed since attestation` | review `shizo attest --diff [--global]`, then `shizo attest [--global]` outside the sandbox |
+   | `PATH (trust-dir subset) changed` | review `shizo attest --diff --global`, then `shizo attest --global` |
    | `malformed rule line` / `directive after rules` / `duplicate …` | `shizo validate`, fix, re-attest |
    | `attestation store is writable in-sandbox` | sandbox profile grants too much |
    | `command '…' is unconditionally denied` | by design; rewrite the command |

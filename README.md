@@ -226,6 +226,7 @@ missing trust directories, and ignored project directives.
 After reviewing and validating a tier, approve it outside the sandbox:
 
 ```sh
+shizo attest --diff [--global | FILE]   # what changed since the last approval
 shizo edit [--global]   # open the tier in $EDITOR, then attest it
 shizo attest --global   # resolved global tier and trusted PATH snapshot
 shizo attest [FILE]     # project tier; defaults to <cwd>/.shizo
@@ -236,7 +237,10 @@ attests a clean editor exit through the same path as `attest`; a cancelled
 editor leaves the tier unattested. The hook denies everything if a present
 tier lacks a matching attestation or if the trusted portion of `PATH`
 changed. Comments, whitespace, and rule order are excluded from the hash. A
-fresh install attests its starter global rules.
+fresh install attests its starter global rules. `attest --diff` is read-only
+and also runs inside the sandbox; it shows the normalized rules and trusted
+`PATH` that changed since the tier was approved, and exits 1 when the tier no
+longer matches its attestation.
 
 ### Test a decision
 
