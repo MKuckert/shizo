@@ -136,6 +136,19 @@ func TestDiffLines(t *testing.T) {
 	}
 }
 
+func TestPrintDiffLinesColor(t *testing.T) {
+	lines := []string{"- allow \"a\"", "+ allow \"b\""}
+	var on, off bytes.Buffer
+	printDiffLines(&on, colorer{enabled: true}, lines)
+	printDiffLines(&off, colorer{}, lines)
+	if want := "\033[31m- allow \"a\"\033[0m\n\033[32m+ allow \"b\"\033[0m\n"; on.String() != want {
+		t.Errorf("colored: got %q, want %q", on.String(), want)
+	}
+	if want := "- allow \"a\"\n+ allow \"b\"\n"; off.String() != want {
+		t.Errorf("plain: got %q, want %q", off.String(), want)
+	}
+}
+
 // --- record round-trip ---
 
 func TestAttestRecordRoundTrip(t *testing.T) {

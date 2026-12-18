@@ -141,7 +141,7 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 	recData, err := os.ReadFile(recordPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(stdout, "--- no attestation record for %s tier\n+++ current %s tier %s\n", tier, tier, abs)
-		printLines(stdout, diffLines(nil, current))
+		printDiffLines(stdout, newColorer(stdout), diffLines(nil, current))
 		return 1
 	}
 	if err != nil {
@@ -162,7 +162,7 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 			lines = append(lines, "- PATH "+rec, "+ PATH "+live)
 		}
 	}
-	printLines(stdout, lines)
+	printDiffLines(stdout, newColorer(stdout), lines)
 
 	// The verdict trusts the hash, never the advisory block, so flag a block
 	// the diff can't be read from at face value.
@@ -180,9 +180,15 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// printLines writes one diff line per output line.
-func printLines(w io.Writer, lines []string) {
+// printDiffLines writes one diff line per output line: removals red,
+// additions green when col is enabled (TTY, no NO_COLOR).
+func printDiffLines(w io.Writer, col colorer, lines []string) {
 	for _, l := range lines {
+		if strings.HasPrefix(l, "- ") {
+			l = col.error(l)
+		} else {
+			l = col.success(l)
+		}
 		fmt.Fprintln(w, l)
 	}
 }
