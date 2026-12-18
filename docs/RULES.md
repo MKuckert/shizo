@@ -151,6 +151,7 @@ Resolution happens before matching:
    ```text
    eval exec source . command builtin enable trap
    xargs env sudo su doas nohup setsid
+   export declare typeset readonly local let
    read mapfile readarray getopts wait unset set shopt hash
    alias unalias umask ulimit pushd popd jobs fc history
    compgen complete bind
@@ -174,7 +175,9 @@ Resolution happens before matching:
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as
 `export` and `declare`, `let`, and `(( … ))` are shell syntax rather than
-commands and are denied structurally (below).
+commands and are denied structurally (below); the declaration builtins and
+`let` are also in the unconditional set, because a quoted spelling such as
+`'export' PATH=x` parses as a plain command yet still runs the builtin.
 
 ## Structural denials
 

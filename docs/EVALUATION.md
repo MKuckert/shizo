@@ -51,9 +51,11 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    `printf`, only the first argument and the format after `--`).
 9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,
    `env`, and `sudo`, and bash builtins that assign or change later lookup or
-   process state such as `read`, `hash`, and `set`, deny on the raw basename
-   before resolution and cannot be re-allowed. Bash runs the builtin even when a
-   trusted `/usr/bin` shim of the same name exists. This fires before step 10
+   process state such as `read`, `hash`, `set`, and `export`, deny on the raw
+   basename before resolution and cannot be re-allowed. Bash runs the builtin
+   even when a trusted `/usr/bin` shim of the same name exists, and a quoted
+   declaration builtin (`'export' PATH=x`) escapes step 8's syntax check but
+   still runs the builtin. This fires before step 10
    so an unresolvable or untrusted spelling still denies.
 10. **Resolve commands.** Safe builtins are accepted directly. Other commands
     must resolve through inherited `PATH` or from `cwd` to an executable in a

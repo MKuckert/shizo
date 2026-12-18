@@ -292,19 +292,28 @@ func unquotedShape(w *syntax.Word) string {
 // hasBraceExpansion reports whether shape holds a `{…}` pair enclosing a
 // comma or `..` — a list or sequence bash would expand. `{}` and `@{1}` do
 // not qualify. Over-approximates bash's grammar, which is the fail-closed side.
+// Linear: a pair encloses a separator iff the last one seen starts after its
+// `{` — hook input is unbounded, so no per-pair rescan.
 func hasBraceExpansion(shape string) bool {
 	var open []int
+	lastSep := -1 // start of the most recent `,` or `..`
 	for i := 0; i < len(shape); i++ {
 		switch shape[i] {
 		case '{':
 			open = append(open, i)
+		case ',':
+			lastSep = i
+		case '.':
+			if i > 0 && shape[i-1] == '.' {
+				lastSep = i - 1
+			}
 		case '}':
 			if len(open) == 0 {
 				continue
 			}
 			start := open[len(open)-1]
 			open = open[:len(open)-1]
-			if inner := shape[start+1 : i]; strings.Contains(inner, ",") || strings.Contains(inner, "..") {
+			if lastSep > start {
 				return true
 			}
 		}

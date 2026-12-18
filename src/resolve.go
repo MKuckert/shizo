@@ -71,12 +71,16 @@ func formatAssigns(format string) bool {
 // §2 step 9 — names denied regardless of any allow rule: execution-hiding
 // commands, then bash builtins that assign variables, run code, or alter later
 // lookup, cwd, or process state. Several have trusted /usr/bin shims on macOS
-// (`read`, `hash`, `umask`, …), but bash runs its builtin, not the shim.
+// (`read`, `hash`, `umask`, …), but bash runs its builtin, not the shim. The
+// declaration builtins and `let` parse as their own nodes only when unquoted;
+// `'export' PATH=x` is a plain call that still runs the builtin.
 var uncondDeny = map[string]bool{
 	"eval": true, "exec": true, "source": true, ".": true, "command": true,
 	"builtin": true, "enable": true, "trap": true, "xargs": true, "env": true,
 	"sudo": true, "doas": true, "su": true, "nohup": true, "setsid": true,
 
+	"export": true, "declare": true, "typeset": true, "readonly": true,
+	"local": true, "let": true,
 	"read": true, "mapfile": true, "readarray": true, "getopts": true, "wait": true,
 	"unset": true, "set": true, "shopt": true, "hash": true, "alias": true,
 	"unalias": true, "umask": true, "ulimit": true, "pushd": true, "popd": true,

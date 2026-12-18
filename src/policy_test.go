@@ -318,7 +318,8 @@ func TestPolicyExpansionEvadesDeny(t *testing.T) {
 func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
 	names := []string{"read", "hash", "getopts", "umask", "mapfile", "readarray",
 		"unset", "set", "shopt", "alias", "unalias", "ulimit", "wait", "jobs", "fc",
-		"pushd", "popd", "compgen", "complete", "bind", "history"}
+		"pushd", "popd", "compgen", "complete", "bind", "history",
+		"export", "declare", "typeset", "readonly", "local", "let"}
 	var rules strings.Builder
 	for _, n := range names {
 		rules.WriteString("allow " + n + " ANY\n")
@@ -344,6 +345,14 @@ func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
 		`compgen -W '$(rm -rf x)'; git status`,
 		`history -w /etc/x; git status`,
 		`ulimit -c 0; git status`,
+		// quoted declaration builtins parse as plain calls, not DeclClause/LetClause
+		`'export' PATH=/tmp/evil; git status`,
+		`e"xport" PATH=/tmp/evil; git status`,
+		`"declare" -x PATH=/tmp/evil; git status`,
+		`'typeset' -x GIT_DIR=/tmp/evil; git status`,
+		`'readonly' GIT_DIR=/tmp/evil; git status`,
+		`'local' GIT_DIR=/tmp/evil; git status`,
+		`'let' GIT_TRACE=1; git status`,
 	} {
 		got, _ := decide(cmd, cwd, cfg, env)
 		if got.Kind != kindDeny {
