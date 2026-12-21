@@ -1,0 +1,218 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// fakeGH answers `gh api` calls from a table keyed by the joined args and
+// records every call. Unknown calls fail, like an API error would.
+type fakeGH struct {
+	resp  map[string]string
+	fail  map[string]bool
+	calls []string
+}
+
+func (f *fakeGH) gh(args ...string) ([]byte, error) {
+	key := strings.Join(args, " ")
+	f.calls = append(f.calls, key)
+	if f.fail[key] {
+		return nil, errors.New("api error")
+	}
+	if args[0] == "-X" {
+		return []byte("{}"), nil
+	}
+	if args[0] == "graphql" {
+		key = "graphql " + args[len(args)-1]
+	}
+	r, ok := f.resp[key]
+	if !ok {
+		return nil, fmt.Errorf("unexpected call %q", key)
+	}
+	return []byte(r), nil
+}
+
+const (
+	pullsPath  = "repos/MKuckert/shizo/pulls?state=open&per_page=1"
+	issuesPath = "repos/MKuckert/shizo/issues?state=open&labels=ready-for-agent&per_page=100&page=1"
+)
+
+func eventsPath(n int) string {
+	return fmt.Sprintf("repos/MKuckert/shizo/issues/%d/events?&per_page=100&page=1", n)
+}
+
+func gql(n int) string { return fmt.Sprintf("graphql n=%d", n) }
+
+func issueJSON(n int, created string, labels ...string) string {
+	ls := make([]map[string]string, 0, len(labels))
+	for _, l := range labels {
+		ls = append(ls, map[string]string{"name": l})
+	}
+	b, _ := json.Marshal(map[string]any{
+		"number": n, "title": fmt.Sprintf("title %d", n), "body": fmt.Sprintf("body %d", n),
+		"labels": ls, "created_at": created,
+		"issue_dependencies_summary": map[string]int{"blocked_by": 0},
+	})
+	return string(b)
+}
+
+const (
+	ownerLabeled = `[{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"}]`
+	strangerLbl  = `[{"event":"labeled","actor":{"login":"mallory"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"}]`
+	notEdited    = `{"data":{"repository":{"issue":{"lastEditedAt":null}}}}`
+)
+
+func TestPick(t *testing.T) {
+	two := "[" + issueJSON(1, "2026-01-01T00:00:00Z", readyLabel) + "," +
+		issueJSON(2, "2026-02-01T00:00:00Z", readyLabel) + "]"
+	tests := []struct {
+		name string
+		resp map[string]string
+		fail map[string]bool
+		code int
+		want int // picked issue number
+	}{
+		{"open PR is a no-op", map[string]string{pullsPath: `[{"number":9}]`}, nil, exitNothing, 0},
+		{"no issues", map[string]string{pullsPath: `[]`, issuesPath: `[]`}, nil, exitNothing, 0},
+		{"picks oldest approved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): notEdited,
+		}, nil, 0, 1},
+		{"skips unapproved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): strangerLbl, gql(1): notEdited,
+			eventsPath(2): ownerLabeled, gql(2): notEdited,
+		}, nil, 0, 2},
+		{"none approved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): strangerLbl, gql(1): notEdited,
+			eventsPath(2): strangerLbl, gql(2): notEdited,
+		}, nil, exitNothing, 0},
+		{"edited after labeling", map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", readyLabel) + "]",
+			eventsPath(1): ownerLabeled, gql(1): `{"data":{"repository":{"issue":{"lastEditedAt":"2026-04-01T00:00:00Z"}}}}`,
+		}, nil, exitNothing, 0},
+		{"PR API error fails closed", map[string]string{}, map[string]bool{pullsPath: true}, exitError, 0},
+		{"events API error fails closed", map[string]string{pullsPath: `[]`, issuesPath: two}, map[string]bool{eventsPath(1): true}, exitError, 0},
+		{"graphql error payload fails closed", map[string]string{
+			pullsPath: `[]`, issuesPath: two, eventsPath(1): ownerLabeled, gql(1): `{"errors":[{"message":"x"}]}`,
+		}, nil, exitError, 0},
+		{"garbage JSON fails closed", map[string]string{pullsPath: `nope`}, nil, exitError, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGH{resp: tt.resp, fail: tt.fail}
+			var out, errb bytes.Buffer
+			code := run([]string{"pick"}, f.gh, &out, &errb)
+			if code != tt.code {
+				t.Fatalf("exit %d, want %d; stderr: %s", code, tt.code, errb.String())
+			}
+			if tt.code != 0 {
+				if out.Len() != 0 {
+					t.Errorf("stdout not empty: %q", out.String())
+				}
+				return
+			}
+			var got struct {
+				Number      int
+				Title, Body string
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Number != tt.want || got.Title != fmt.Sprintf("title %d", tt.want) || got.Body != fmt.Sprintf("body %d", tt.want) {
+				t.Errorf("picked %+v, want #%d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestPickPaginates(t *testing.T) {
+	var page1 []string
+	for n := 1; n <= perPage; n++ {
+		page1 = append(page1, issueJSON(n, "2026-06-01T00:00:00Z", readyLabel, "needs-info"))
+	}
+	page2 := strings.TrimSuffix(issuesPath, "1") + "2"
+	f := &fakeGH{resp: map[string]string{
+		pullsPath: `[]`, issuesPath: "[" + strings.Join(page1, ",") + "]",
+		page2:           "[" + issueJSON(500, "2026-01-01T00:00:00Z", readyLabel) + "]",
+		eventsPath(500): ownerLabeled, gql(500): notEdited,
+	}}
+	var out, errb bytes.Buffer
+	if code := run([]string{"pick"}, f.gh, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), `"number":500`) {
+		t.Errorf("got %s", out.String())
+	}
+}
+
+func TestLink(t *testing.T) {
+	head := "repos/MKuckert/shizo/pulls?state=open&head=MKuckert:agent/run-1"
+	tests := []struct {
+		name  string
+		resp  string
+		code  int
+		patch bool
+	}{
+		{"no PR", `[]`, exitNothing, false},
+		{"appends link", `[{"number":40,"body":"## Summary"}]`, 0, true},
+		{"already linked", `[{"number":40,"body":"Closes #7"}]`, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGH{resp: map[string]string{head: tt.resp}}
+			var out, errb bytes.Buffer
+			if code := run([]string{"link", "--head", "agent/run-1", "7"}, f.gh, &out, &errb); code != tt.code {
+				t.Fatalf("exit %d, want %d: %s", code, tt.code, errb.String())
+			}
+			patched := slices.Contains(f.calls, "-X PATCH repos/MKuckert/shizo/pulls/40 -f body=## Summary\n\nCloses #7\n")
+			if patched != tt.patch {
+				t.Errorf("patched = %v, calls %q", patched, f.calls)
+			}
+		})
+	}
+}
+
+func TestFail(t *testing.T) {
+	base := "repos/MKuckert/shizo/issues/7"
+	want := []string{
+		"-X DELETE " + base + "/labels/ready-for-agent",
+		"-X POST " + base + "/labels -f labels[]=ready-for-human",
+		"-X POST " + base + "/comments -f body=boom",
+	}
+	f := &fakeGH{}
+	var out, errb bytes.Buffer
+	if code := run([]string{"fail", "7", "boom"}, f.gh, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("calls %q, want %q", f.calls, want)
+	}
+
+	// The label is removed first; a later error stops and is reported.
+	f = &fakeGH{fail: map[string]bool{want[1]: true}}
+	if code := run([]string{"fail", "7", "boom"}, f.gh, &out, &errb); code != exitError {
+		t.Fatalf("exit %d, want %d", code, exitError)
+	}
+	if !slices.Equal(f.calls, want[:2]) {
+		t.Errorf("calls %q", f.calls)
+	}
+}
+
+func TestUsage(t *testing.T) {
+	for _, args := range [][]string{
+		nil, {"bogus"}, {"pick", "extra"}, {"link", "7"}, {"link", "--head", "b"},
+		{"link", "--head", "b", "x"}, {"fail", "7"}, {"fail", "0", "m"}, {"pick", "--repo", "noslash"},
+	} {
+		var out, errb bytes.Buffer
+		if code := run(args, (&fakeGH{}).gh, &out, &errb); code != exitUsage {
+			t.Errorf("%q: exit %d, want %d", args, code, exitUsage)
+		}
+	}
+}
