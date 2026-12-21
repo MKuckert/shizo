@@ -26,12 +26,14 @@ shizo install opencode-plugin             # .opencode/plugins/shizo.js in the cw
 shizo install opencode-plugin --global    # $XDG_CONFIG_HOME/opencode/plugins/shizo.js (~/.config/... when unset)
 ```
 
-A re-run is a no-op, though it still ensures the wrapper exists; if the binary
-moved since, the installed path is updated in place. A stale symlink from an
-older install is replaced by the regular copy; the replacement is written to a
-temp file and renamed into place, so an existing plugin is never missing or
-partially written. Any other existing file — a hand edit, another tool's
-plugin — is refused, never overwritten.
+A re-run is a no-op, though it still ensures the wrapper exists. The installed
+file ends in a checksum marker, so after an upgrade that changed the plugin,
+or if the binary moved, a re-run updates an untouched install in place. A stale
+symlink from an older install is replaced by the regular copy; the replacement
+is written to a temp file and renamed into place, so an existing plugin is
+never missing or partially written. Any other existing file — a hand edit, a
+copy without a marker, another tool's plugin — is refused, never overwritten;
+remove it first.
 
 The plugin runs the wrapper path this install materialized next to the binary
 — `$HOME/.shizo/engine/shizo.sh` in a standard layout (`shizo info
@@ -43,6 +45,24 @@ install agents-skill` installs the shizo setup and troubleshooting skill there
 `~/.config/opencode/skills` rather than `~/.agents/skills`, so for a global
 install copy the rendered `SKILL.md` into `~/.config/opencode/skills/shizo/` or
 use `npx skills add MKuckert/shizo --skill shizo -g`.
+
+## Staleness warning
+
+The installed plugin is a copy, so upgrading shizo does not update it. The copy
+carries the sha256 of the source it was rendered from; after the first shell
+call of a session is decided, it runs `shizo info --opencode-plugin-hash` on the
+binary next to the wrapper and, on a mismatch, shows one warning naming the
+reinstall command. A subagent runs in a session of its own and so warns
+separately.
+
+In 1.x the warning is a TUI toast; a headless run has nowhere to show it. The 2.x
+server plugin API has no toast, so there it is a synthetic session message: it is
+listed in the session, and the model sees it too, but it starts no turn.
+
+The check is advisory. It runs once the call is already allowed or blocked and
+never changes, skips, or delays a decision. When it cannot tell — no `shizo` next
+to the wrapper, a binary without that key, a timeout, a `SHIZO_HOOK` that is not
+an absolute path — it stays silent.
 
 ## Decisions
 

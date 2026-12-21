@@ -29,6 +29,7 @@ func TestRunInfo(t *testing.T) {
 	for _, k := range []string{
 		"install-root", "global-rules-path", "project-rules-path",
 		"attestation-dir", "log-dir", "engine-dir", "hook-command", "version",
+		"pi-extension-hash", "opencode-plugin-hash",
 	} {
 		if !strings.Contains(out.String(), k+"\t") {
 			t.Errorf("missing key %q in:\n%s", k, out.String())
@@ -42,6 +43,8 @@ func TestRunInfo(t *testing.T) {
 		{"--engine-dir", bin},
 		{"--attestation-dir", filepath.Join(root, "attestations")},
 		{"--version", version},
+		{"--pi-extension-hash", sourceHash(embeddedPiExtension)},
+		{"--opencode-plugin-hash", sourceHash(embeddedOpencodePlugin)},
 	} {
 		var o, e bytes.Buffer
 		if code := runInfo([]string{tc.flag}, &o, &e); code != 0 {

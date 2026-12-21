@@ -20,12 +20,14 @@ shizo install pi-extension             # .pi/extensions/shizo.ts in the cwd
 shizo install pi-extension --global    # ~/.pi/agent/extensions/shizo.ts
 ```
 
-A re-run is a no-op, though it still ensures the wrapper exists; if the binary
-moved since, the installed path is updated in place. A stale symlink from an
-older install is replaced by the regular copy; the replacement is written to a
-temp file and renamed into place, so an existing extension is never missing or
-partially written. Any other existing file — a hand edit, another tool's
-extension — is refused, never overwritten.
+A re-run is a no-op, though it still ensures the wrapper exists. The installed
+file ends in a checksum marker, so after an upgrade that changed the extension,
+or if the binary moved, a re-run updates an untouched install in place. A stale
+symlink from an older install is replaced by the regular copy; the replacement
+is written to a temp file and renamed into place, so an existing extension is
+never missing or partially written. Any other existing file — a hand edit, a
+copy without a marker, another tool's extension — is refused, never overwritten;
+remove it first.
 
 The extension runs the wrapper path this install materialized next to the
 binary — `$HOME/.shizo/engine/shizo.sh` in a standard layout (`shizo info
@@ -35,6 +37,19 @@ pi reads agent skills from `.agents/skills` in the project and
 `~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
 installs the shizo setup and troubleshooting skill alongside the extension
 (see the README's *Agent skill* section).
+
+## Staleness warning
+
+The installed extension is a copy, so upgrading shizo does not update it. The
+copy carries the sha256 of the source it was rendered from; at session start it
+runs `shizo info --pi-extension-hash` on the binary next to the wrapper and, on
+a mismatch, shows one `ctx.ui.notify` warning naming the reinstall command.
+`/reload` continues the session and does not check again.
+
+The check is advisory. It runs beside the gate and never changes, skips, or
+delays a decision. When it cannot tell — no `shizo` next to the wrapper, a binary
+without that key, a timeout, a `SHIZO_HOOK` that is not an absolute path — or
+there is no UI to warn in, it stays silent.
 
 ## Decisions
 

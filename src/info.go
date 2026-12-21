@@ -9,20 +9,24 @@ import (
 )
 
 // The `info` subcommand prints the paths shizo resolves (§0), so install
-// scripts and troubleshooting stop hardcoding ~/.shizo/... . Operator-only:
-// never reads stdin, never logs, never emits a hook decision.
+// scripts and troubleshooting stop hardcoding ~/.shizo/... , and the hashes of
+// the embedded extension sources, which installed extensions compare with
+// their own (docs/PI.md, docs/OPENCODE.md). Never reads stdin, never logs,
+// never emits a hook decision.
 
 const infoUsage = `usage: shizo info [--cwd DIR] [--KEY]
 
-Print the paths shizo resolves. With no flags, one "key<TAB>value" line per
-entry. With --KEY, that value only, bare (e.g. shizo info --global-rules-path).
+Print the paths shizo resolves and the source hashes of the extensions it
+installs. With no flags, one "key<TAB>value" line per entry. With --KEY, that
+value only, bare (e.g. shizo info --global-rules-path).
 
 Flags:
   --cwd DIR   working directory for the project rules path (default: current dir)
 
 Keys:
   install-root, global-rules-path, project-rules-path, attestation-dir,
-  log-dir, engine-dir, hook-command, version`
+  log-dir, engine-dir, hook-command, version, pi-extension-hash,
+  opencode-plugin-hash`
 
 func runInfo(args []string, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
@@ -36,6 +40,7 @@ func runInfo(args []string, stdout, stderr io.Writer) int {
 	keys := []string{
 		"install-root", "global-rules-path", "project-rules-path",
 		"attestation-dir", "log-dir", "engine-dir", "hook-command", "version",
+		"pi-extension-hash", "opencode-plugin-hash",
 	}
 	want := make(map[string]*bool, len(keys))
 	for _, k := range keys {
@@ -62,14 +67,16 @@ func runInfo(args []string, stdout, stderr io.Writer) int {
 		engine = engineDirIn(root)
 	}
 	vals := map[string]string{
-		"install-root":       root,
-		"global-rules-path":  globalRulesPath(),
-		"project-rules-path": projectRulesPathFor(*cwd),
-		"attestation-dir":    attestDirIn(root),
-		"log-dir":            logDir(),
-		"engine-dir":         engine,
-		"hook-command":       filepath.Join(engine, "shizo.sh"),
-		"version":            version,
+		"install-root":         root,
+		"global-rules-path":    globalRulesPath(),
+		"project-rules-path":   projectRulesPathFor(*cwd),
+		"attestation-dir":      attestDirIn(root),
+		"log-dir":              logDir(),
+		"engine-dir":           engine,
+		"hook-command":         filepath.Join(engine, "shizo.sh"),
+		"version":              version,
+		"pi-extension-hash":    sourceHash(embeddedPiExtension),
+		"opencode-plugin-hash": sourceHash(embeddedOpencodePlugin),
 	}
 
 	for _, k := range keys {

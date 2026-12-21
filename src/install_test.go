@@ -507,44 +507,110 @@ func TestInstallPiExtensionUpdatesSymlinkedRender(t *testing.T) {
 	}
 }
 
-// renderExtension and renderedWrapperPath are exact inverses for every
-// embedded extension, including paths with characters that need JSON
-// escaping; the SHIZO_HOOK override survives the render. An unrendered source
-// copy (the placeholder still in place) is recognized as a render, so
-// re-installing a hand-copied source file fixes it rather than refusing.
-func TestRenderExtensionRoundTrip(t *testing.T) {
-	sources := []struct {
-		name string
-		src  []byte
-	}{
-		{"pi", embeddedPiExtension},
-		{"opencode", embeddedOpencodePlugin},
-	}
-	for _, s := range sources {
-		t.Run(s.name, func(t *testing.T) {
+// A render carries the JSON-quoted wrapper path and the source's own hash, keeps
+// the SHIZO_HOOK override, and is recognized by its checksum marker; the raw
+// source, an edit anywhere, or another marker format is not a render.
+func TestRenderExtension(t *testing.T) {
+	for name, src := range map[string][]byte{
+		"pi": embeddedPiExtension, "opencode": embeddedOpencodePlugin,
+	} {
+		t.Run(name, func(t *testing.T) {
 			for _, p := range []string{
 				"/home/u/.shizo/engine/shizo.sh",
 				`/tmp/we"ird\path/shizo.sh`,
 			} {
-				rendered, err := renderExtension(s.src, p)
+				r, err := renderExtension(src, p)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if !strings.Contains(string(rendered), "process.env.SHIZO_HOOK ??") {
-					t.Error("SHIZO_HOOK override lost in rendered extension")
+				quoted, _ := json.Marshal(p)
+				for _, want := range []string{
+					"process.env.SHIZO_HOOK ?? " + string(quoted) + ";",
+					`const SOURCE = "` + sourceHash(src) + `";`,
+				} {
+					if !strings.Contains(string(r), want) {
+						t.Errorf("render lacks %q", want)
+					}
 				}
-				got, ok := renderedWrapperPath(s.src, rendered)
-				if !ok || got != p {
-					t.Errorf("round-trip %q = %q, ok=%v", p, got, ok)
+				if !isExtensionRender(r) {
+					t.Error("render not recognized")
+				}
+				for name, b := range map[string][]byte{
+					"unrendered source": src,
+					"prepended":         append([]byte("x"), r...),
+					"appended":          append(append([]byte{}, r...), "x\n"...),
+					"body edited":       bytes.Replace(r, []byte("spawn"), []byte("Spawn"), 1),
+					"skill render":      renderSkill(src),
+				} {
+					if isExtensionRender(b) {
+						t.Errorf("%s recognized as a render", name)
+					}
 				}
 			}
-			if got, ok := renderedWrapperPath(s.src, s.src); !ok || got != "__SHIZO_WRAPPER__" {
-				t.Errorf("unrendered source: %q, ok=%v; want recognized as a render", got, ok)
-			}
-			if _, ok := renderedWrapperPath(s.src, append([]byte("x"), s.src...)); ok {
-				t.Error("modified source recognized as a render")
+			if _, err := renderExtension(bytes.Replace(src, []byte(sourcePlaceholder), nil, 1), "/x"); err == nil {
+				t.Error("missing source placeholder accepted")
 			}
 		})
+	}
+}
+
+// After an upgrade that changed the source, a re-run updates an untouched older
+// render in place, in both scopes; the same file with a hand edit is refused.
+func TestInstallExtensionUpdatesOlderRender(t *testing.T) {
+	for _, tc := range []struct {
+		target, project, global string
+		src                     []byte
+	}{
+		{"pi-extension", ".pi/extensions/shizo.ts", ".pi/agent/extensions/shizo.ts", embeddedPiExtension},
+		{"opencode-plugin", ".opencode/plugins/shizo.js", ".config/opencode/plugins/shizo.js", embeddedOpencodePlugin},
+	} {
+		for _, scope := range []string{"--project", "--global"} {
+			t.Run(tc.target+scope, func(t *testing.T) {
+				engine := fakeEngine(t)
+				proj, home := t.TempDir(), t.TempDir()
+				t.Setenv("HOME", home)
+				t.Setenv("XDG_CONFIG_HOME", "")
+				file := filepath.Join(proj, tc.project)
+				if scope == "--global" {
+					file = filepath.Join(home, tc.global)
+				}
+				wrapper := filepath.Join(engine, "shizo.sh")
+				older, err := renderExtension(append([]byte("// older source\n"), tc.src...), wrapper)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := renderExtension(tc.src, wrapper)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+					t.Fatal(err)
+				}
+
+				edited := bytes.Replace(older, []byte("older"), []byte("edited"), 1)
+				if err := os.WriteFile(file, edited, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				code, _, errb := runInstallIn(t, proj, tc.target, scope)
+				if code != 1 || !strings.Contains(errb, "different content") {
+					t.Errorf("hand edit: code=%d err=%q", code, errb)
+				}
+				if got, _ := os.ReadFile(file); !bytes.Equal(got, edited) {
+					t.Error("hand-edited older render was overwritten")
+				}
+
+				if err := os.WriteFile(file, older, 0o644); err != nil {
+					t.Fatal(err)
+				}
+				code, out, errb := runInstallIn(t, proj, tc.target, scope)
+				if code != 0 || !strings.Contains(out, "installed ") {
+					t.Fatalf("code=%d out=%q err=%q", code, out, errb)
+				}
+				if got, _ := os.ReadFile(file); !bytes.Equal(got, want) {
+					t.Error("older render not updated to the current source")
+				}
+			})
+		}
 	}
 }
 
