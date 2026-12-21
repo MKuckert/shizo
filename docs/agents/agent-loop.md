@@ -30,7 +30,7 @@ A run is a no-op while any pull request is open in `MKuckert/shizo`. One PR at a
 Otherwise `agentloop pick` lists the open issues labeled `ready-for-agent` and drops every one that:
 
 - also carries `needs-triage`, `needs-info`, `ready-for-human` or `wontfix`;
-- has an open blocker by GitHub's native issue dependencies (see [issue-tracker.md](issue-tracker.md)), or whose dependency summary is missing;
+- has an open blocker, either by GitHub's native issue dependencies or by the fallback convention in its approved body (a `Blocked by: #n` line or a `## Blocked by` list, see [issue-tracker.md](issue-tracker.md)), or whose dependency summary is missing;
 - fails the prompt-injection checks below.
 
 The rest are ordered `P1` first, then `area:fail-closed` before the other clusters, then oldest first. The first one is picked; one issue per run.
@@ -51,11 +51,11 @@ The prompt goes to `run_harness.sh` as an argument with `-p` first. Only then do
 
 ### Result
 
-After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome and the run id; the comment never includes agent output. Removing `ready-for-human` and re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
+After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome, the run id, and the agent's final message, which the prompt asks to be a short reason for stopping (quoted, capped at 3000 bytes). Nothing the agent posts this way reaches further than the PR it may open anyway. Removing `ready-for-human` and re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
 
 ## Setup
 
-The loop runs on the host that already runs interactive sandboxed sessions of this repo: `nono`, the harness named in `.sandbox/defaults.sh`, the shizo hook, `go`, `git`, `gh`, `jq` and `flock` (`brew install flock` on macOS) must all be installed. The host's `gh` needs to be logged in with rights to comment, label and edit PRs on the repository.
+The loop runs on the host that already runs interactive sandboxed sessions of this repo: `nono`, the harness named in `.sandbox/defaults.sh`, the shizo hook, `go`, `git`, `gh`, `jq` and `flock` (`brew install flock` on macOS) must all be installed. The host's `gh` makes every GitHub call of the gate and needs rights to comment, label and edit PRs on the repository; the wrapper checks `gh auth status` before anything else and stops if it fails. Under cron, where a keychain login may not be reachable, export `GH_TOKEN` from the config file instead. The sandbox profile does not pass `GH_TOKEN` on, so the agent never sees it; it pushes with its own read of `~/.config/gh`.
 
 The agent runs under the same shizo attestation as an interactive session, which shapes two parts of a run. The global record pins the trusted directories of `PATH` in order, duplicates included, and `PATH` reaches the agent unchanged, so the wrapper must run with the `PATH` that `shizo attest --global` saw: it leaves an inherited `PATH` as it is, and under cron, which starts with a bare one, `AGENT_LOOP_PATH` has to carry that value. A mismatch denies every agent command and the run fails. Project records are keyed by the rules file's absolute path, so the clone's `.shizo` has none of its own; the wrapper attests it after the pick, before the agent starts. That file is `main`'s, merged by a human and read-only to the agent, so the attestation records an approval the merge already gave.
 
@@ -84,7 +84,7 @@ Exit 0 means nothing to do, another run held the lock, or a PR was opened; exit 
 
 ```sh
 go build -o /tmp/agentloop ./tools/agentloop
-/tmp/agentloop pick --labelers MKuckert   # JSON of the pick; exit 3 = nothing eligible
+/tmp/agentloop pick --repo MKuckert/shizo --labelers MKuckert   # JSON of the pick; exit 3 = nothing eligible
 ```
 
 ### Scheduler

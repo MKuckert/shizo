@@ -24,6 +24,7 @@ LABELERS="${AGENT_LOOP_LABELERS:-MKuckert}"
 STATE="${AGENT_LOOP_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/shizo-agent-loop}"
 CLONE="$STATE/clone"
 GATE="$STATE/agentloop"
+AGENT_OUT="$STATE/agent-output.txt"
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)"
 LOG="$STATE/logs/$RUN_ID.log"
 
@@ -37,6 +38,14 @@ exec 9>"$STATE/lock"
 if ! flock -n 9; then
   log "another run holds $STATE/lock; skipping"
   exit 0
+fi
+
+# Auth: the host's gh login (or GH_TOKEN exported from the config) does
+# every GitHub call of the gate. The sandbox profile does not pass GH_TOKEN
+# on, so the agent pushes with its own read of ~/.config/gh.
+if ! gh auth status >/dev/null 2>&1; then
+  log "gh is not authenticated; run gh auth login or export GH_TOKEN in $CONFIG"
+  exit 1
 fi
 
 trap 'rm -rf "$CLONE"' EXIT
@@ -91,12 +100,14 @@ Work through these steps:
 4. Review the branch against main with the code-review skill and address every finding, then run make test again.
 5. Commit, run git push -u origin $BRANCH, and open a pull request against main with gh pr create, the body written with the pr skill.
 
-Never merge anything. If make test keeps failing, the review leaves a blocking finding you can't resolve, or you can't finish the task, don't push and don't open a pull request: stop and say why in your final message."
+Never merge anything. If make test keeps failing, the review leaves a blocking finding you can't resolve, or you can't finish the task, don't push and don't open a pull request: stop and say why in your final message. That message is posted as a comment on the task's GitHub issue, so keep it a short, plain reason."
 
 # -p first: only then does run_harness.sh add SANDBOX_COMMAND_DEFAULTS
 # (auto mode); with the prompt first the session would be interactive.
+# The agent's final message (stdout in -p mode) is kept for the failure
+# comment; with pipefail, rc is the harness's status.
 rc=0
-"$CLONE/run_harness.sh" -p "$PROMPT" || rc=$?
+"$CLONE/run_harness.sh" -p "$PROMPT" | tee "$AGENT_OUT" || rc=$?
 log "agent exited with status $rc"
 
 link_rc=0
@@ -113,7 +124,16 @@ case "$link_rc" in
   *) outcome="It exited with status $rc; checking for its PR failed (gate exit $link_rc)." ;;
 esac
 MSG="The agent loop run \`$RUN_ID\` did not finish this issue. $outcome
+"
+# Its last words, quoted and capped: the agent's reason for stopping.
+if [[ -s "$AGENT_OUT" ]]; then
+  MSG+="
+The agent's final message:
 
+$(tail -c 3000 "$AGENT_OUT" | sed 's/^/> /')
+"
+fi
+MSG+="
 The host log is \`logs/$RUN_ID.log\` in the loop's state directory. The issue moved from \`ready-for-agent\` to \`ready-for-human\`. To try again, remove \`ready-for-human\` and re-apply \`ready-for-agent\`."
 if ! "$GATE" fail --repo "$REPO" "$N" "$MSG"; then
   log "could not report the failure on #$N"
