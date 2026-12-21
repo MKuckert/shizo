@@ -68,12 +68,7 @@ Optional configuration lives in `~/.config/shizo-agent-loop/config` (or `$AGENT_
 
 ### Git and PR permissions inside the sandbox
 
-The agent pushes and opens the PR itself, from inside nono. The profile lets it write `.git` in its clone (for `git commit`) and read `~/.config/gh` (for `gh pr create`, and for `git push` when `~/.gitconfig-agents`, the profile's `GIT_CONFIG_GLOBAL`, uses `gh auth git-credential` as its credential helper). Two layers deny these commands by default and have to be opened deliberately before the loop can finish a run:
-
-- the repository's `.claude/settings.json` denies `Bash(git push *)`;
-- the starter global shizo rules `deny git push ANY`, and `gh pr create` is unmatched (`ask`, which auto mode does not answer).
-
-Keep any opening as narrow as the rules allow, and confirm the result with a manual run before turning the scheduler on.
+The agent pushes and opens the PR itself, from inside nono. The profile lets it write `.git` in its clone (for `git commit`) and read `~/.config/gh` (for `gh pr create`, and for `git push` when `~/.gitconfig-agents`, the profile's `GIT_CONFIG_GLOBAL`, uses `gh auth git-credential` as its credential helper). The starter global shizo rules still `deny git push ANY`, and `gh pr create` is unmatched there (`ask`, which auto mode does not answer), so the global tier has to allow both deliberately before the loop can finish a run. Keep that opening as narrow as the rules allow, and confirm the result with a manual run before turning the scheduler on.
 
 ### Manual run
 
