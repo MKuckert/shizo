@@ -289,6 +289,43 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 	}
 }
 
+// Input a lenient parser accepts must still deny (§2 steps 4, 5, 8), and a
+// construct bash ends early must not hide the command after it.
+func TestPolicyParserLeniencyDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`GIT_DIR=/tmp/evil declare y; git status`, kindDeny},
+		{`GIT_DIR=/tmp/evil export y; git status`, kindDeny},
+		{`: {PATH[0]}>/dev/null; git status`, kindDeny},
+		// bash closes the heredoc after the escaped newline and runs `git push`
+		{"git status <<EOF\n\\\nEOF\n\ngit push", kindDeny},
+		{"git status <<EOF\nhi", kindDeny},
+		{"git status <<-'EOF'\n\thi\n", kindDeny},
+		{"ls `git status <<EOF\nhi`", kindDeny},
+		{"ls $(git status <<EOF)\nhi\nEOF\n", kindAllow},
+		{"git status <<EOF\nEOF", kindAllow},
+		{"git status <<A <<-'B'\na\nA\n\tb\n\tB\n", kindAllow},
+		{`ls ${ git status; }`, kindDeny},
+		{`ls "${ git status; }"`, kindDeny},
+		{`ls "${| git status; }"x`, kindDeny},
+		{`ls "$(git status)"`, kindAllow},
+		// a backslash does not continue a comment
+		{"git status # x \\\ngit push", kindDeny},
+		{`[[ a =~ # ]] && git push`, kindDeny},
+		{`[[ a == b#c ]] && git push`, kindDeny},
+		{`[[ a == b#c ]] && git status`, kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
 // Words bash rewrites before argv reaches the command — brace expansion and
 // $'…' escapes — must not dodge a HAS deny behind a broader allow (§2 step 6).
 func TestPolicyExpansionEvadesDeny(t *testing.T) {

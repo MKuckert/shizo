@@ -69,10 +69,16 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		return Outcome{kindDeny, "parse error: " + err.Error()}, nil
 	}
 
-	// steps 5-8 — extract
+	// steps 4-8 — extract
 	ex := extract(f)
 	if ex.hasFuncDecl {
 		return Outcome{kindDeny, "function declarations are not allowed (a function may shadow a trusted name)"}, nil
+	}
+	if ex.hasOpenHdoc {
+		return Outcome{kindDeny, "unclosed here-document (bash may end it earlier and run the rest)"}, nil
+	}
+	if ex.hasFunsub {
+		return Outcome{kindDeny, "'${ …; }' command substitution is not allowed (it runs in the current shell)"}, nil
 	}
 	if ex.envMutation != "" {
 		return Outcome{kindDeny, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"}, nil

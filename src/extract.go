@@ -53,6 +53,8 @@ type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
+	hasOpenHdoc bool // §2 step 4: a heredoc without its closing word -> deny
+	hasFunsub   bool // §2 step 5: `${ cmd;}` or `${|cmd;}` anywhere -> deny
 	// §2 step 8: first syntax that assigns a variable later segments inherit
 	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
 	envMutation string
@@ -119,12 +121,19 @@ func extract(f *syntax.File) extraction {
 			}
 		case *syntax.ParamExp, *syntax.ArithmExp:
 			ex.hasExpansion = true
+		case *syntax.CmdSubst:
+			if x.TempFile || x.ReplyVar {
+				ex.hasFunsub = true
+			}
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
 			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
 				// `{NAME}>file` stores the allocated fd number in NAME
 				mutation("{varname} redirect")
+			}
+			if (x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc) && !x.ClosePos.IsValid() {
+				ex.hasOpenHdoc = true
 			}
 			if w, ok := classifyRedirect(x); ok {
 				ex.writes = append(ex.writes, w)

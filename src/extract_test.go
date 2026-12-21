@@ -181,6 +181,36 @@ func TestRedirectClassification(t *testing.T) {
 // §2 step 6: words bash rewrites before the command sees them. Brace expansion
 // and $'…'/$"…" with escapes are unresolvable; unquoted glob characters are
 // flagged per argument for the safe-builtin assigning check.
+// §2 step 8: assignment forms whose AST shape depends on the parser version.
+func TestEnvMutationParserForms(t *testing.T) {
+	cases := []struct {
+		src      string
+		mutation string
+	}{
+		// a prefixed declaration is a DeclClause carrying Assigns, not a CallExpr
+		{`FOO=x declare y`, "declare"},
+		{`FOO=x export PATH=/tmp/evil`, "export"},
+		{`FOO=x BAR=y readonly z`, "readonly"},
+		{`FOO=x >/dev/null typeset y`, "typeset"},
+		// {arr[i]}> stores the fd number in an array element
+		{`: {A[0]}>/dev/null`, "{varname} redirect"},
+		{`: {A[B=1]}>&-`, "{varname} redirect"},
+		// `#` inside [[ ]] must not hide the operator or what follows
+		{`[[ a#b -eq A=1 ]]`, "[[ -eq ]]"},
+		{`[[ a =~ # ]] && let A=1`, "let"},
+		{`[[ a == b#c ]]; export A=1`, "export"},
+	}
+	for _, tc := range cases {
+		f, err := parse(t, tc.src)
+		if err != nil {
+			t.Fatalf("%q: %v", tc.src, err)
+		}
+		if ex := extract(f); ex.envMutation != tc.mutation {
+			t.Errorf("%q: mutation %q, want %q", tc.src, ex.envMutation, tc.mutation)
+		}
+	}
+}
+
 func TestWordExpansion(t *testing.T) {
 	cases := []struct {
 		src          string

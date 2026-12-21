@@ -12,10 +12,14 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE`. Only the global
    `sandbox dangerously-none` directive disables this check.
 4. **Parse Bash.** A `mvdan.cc/sh/v3/syntax` parse error denies with its source
-   position and message.
+   position and message. A heredoc whose closing word is missing denies too: the
+   parser ends it at the end of the input, but Bash may find the closing word
+   earlier and run the lines after it.
 5. **Walk the complete AST.** Commands and redirects are collected from lists,
    pipelines, substitutions, subshells, loops, conditionals, cases, and function
-   bodies. Any function declaration denies because it can shadow a trusted name.
+   bodies. Any function declaration denies because it can shadow a trusted name,
+   and so does a `${ cmd; }` or `${|cmd; }` substitution, which runs its commands
+   in the current shell instead of a subshell.
    Stdin-fed commands are identified: the right-hand side of a pipe and commands
    with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a

@@ -198,6 +198,7 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `for` and `select` loops, which assign their loop variable; C-style
   `for (( … ))` headers are arithmetic
 - `coproc`, and `{varname}` redirects, which store an fd number in a variable
+  or array element (`{arr[0]}`)
 - the safe builtins' assigning forms: `printf -v`, a `printf` format with a
   `%n` conversion (which stores a byte count in the named variable), and
   `test`/`[` with `-v` or `-R`, including a `<subst>` or unquoted glob argument
@@ -206,6 +207,9 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
   `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST
+- `${ cmd; }` and `${|cmd; }` substitutions, which run in the current shell
+  instead of a subshell
+- heredocs without their closing word
 - non-literal write redirects
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,
   and `/dev/stderr`
@@ -213,7 +217,7 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
   command list containing `cd`, wherever the `cd` appears
 - stdin piped or redirected into a compound command (block, subshell, loop, conditional)
 
-Command and process substitutions are allowed only structurally: their inner
+Other command and process substitutions are allowed only structurally: their inner
 commands are evaluated separately, and the containing argv receives `<subst>`.
 That placeholder never equals a literal rule token, so only `ANY` or `HAS` can
 span it — and spanning it is not enough on its own. Each inner command needs a
