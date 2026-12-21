@@ -163,28 +163,60 @@ func pick(gh ghFunc, repo string, labelers []string, log io.Writer) (*issue, err
 		return nil, err
 	}
 	for _, c := range candidates(all) {
-		events, err := getPages[event](gh, fmt.Sprintf("repos/%s/issues/%d/events?", repo, c.Number))
+		picked, reason, err := approve(gh, repo, c, labelers)
 		if err != nil {
 			return nil, err
 		}
-		edited, err := lastEditedAt(gh, repo, c.Number)
-		if err != nil {
-			return nil, err
-		}
-		if reason := approved(events, edited, labelers); reason != "" {
+		if reason != "" {
 			fmt.Fprintf(log, "agentloop: skip #%d: %s\n", c.Number, reason)
 			continue
 		}
-		return &c, nil
+		return picked, nil
 	}
 	return nil, fmt.Errorf("%w: no eligible issue", errNothing)
 }
 
-// lastEditedAt reads Issue.lastEditedAt, which REST does not expose.
-func lastEditedAt(gh ghFunc, repo string, n int) (*time.Time, error) {
+// approve binds approval to one content revision: title, body and
+// lastEditedAt come from a single GraphQL snapshot, taken between two reads
+// of the event log. Events only append, so an unchanged log means no
+// relabel or rename slipped in while the snapshot was taken; a body edit
+// shows in the snapshot's lastEditedAt. The listing's text is never used.
+func approve(gh ghFunc, repo string, c issue, labelers []string) (*issue, string, error) {
+	path := fmt.Sprintf("repos/%s/issues/%d/events?", repo, c.Number)
+	before, err := getPages[event](gh, path)
+	if err != nil {
+		return nil, "", err
+	}
+	snap, err := snapshot(gh, repo, c.Number)
+	if err != nil {
+		return nil, "", err
+	}
+	after, err := getPages[event](gh, path)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(before) != len(after) {
+		return nil, "issue changed while it was being checked", nil
+	}
+	if reason := approved(after, snap.LastEditedAt, labelers); reason != "" {
+		return nil, reason, nil
+	}
+	c.Title, c.Body = snap.Title, snap.Body
+	return &c, "", nil
+}
+
+type issueSnapshot struct {
+	Title        string     `json:"title"`
+	Body         string     `json:"body"`
+	LastEditedAt *time.Time `json:"lastEditedAt"`
+}
+
+// snapshot reads title, body and Issue.lastEditedAt (which REST does not
+// expose) in one GraphQL query, so they describe the same revision.
+func snapshot(gh ghFunc, repo string, n int) (*issueSnapshot, error) {
 	owner, name, _ := strings.Cut(repo, "/")
 	out, err := gh("graphql",
-		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){lastEditedAt}}}",
+		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){title body lastEditedAt}}}",
 		"-f", "o="+owner, "-f", "r="+name, "-F", "n="+strconv.Itoa(n))
 	if err != nil {
 		return nil, err
@@ -192,19 +224,17 @@ func lastEditedAt(gh ghFunc, repo string, n int) (*time.Time, error) {
 	var resp struct {
 		Data *struct {
 			Repository *struct {
-				Issue *struct {
-					LastEditedAt *time.Time `json:"lastEditedAt"`
-				} `json:"issue"`
+				Issue *issueSnapshot `json:"issue"`
 			} `json:"repository"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(out, &resp); err != nil {
-		return nil, fmt.Errorf("decode lastEditedAt of #%d: %w", n, err)
+		return nil, fmt.Errorf("decode snapshot of #%d: %w", n, err)
 	}
 	if resp.Data == nil || resp.Data.Repository == nil || resp.Data.Repository.Issue == nil {
-		return nil, fmt.Errorf("lastEditedAt of #%d: issue not in GraphQL response", n)
+		return nil, fmt.Errorf("snapshot of #%d: issue not in GraphQL response", n)
 	}
-	return resp.Data.Repository.Issue.LastEditedAt, nil
+	return resp.Data.Repository.Issue, nil
 }
 
 // link finds the open PR the agent opened from head and appends the issue

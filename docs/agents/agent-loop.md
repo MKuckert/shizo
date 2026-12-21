@@ -12,6 +12,7 @@ agent-loop.sh                       host
   ├─ go build ./tools/agentloop     gate, built before the agent touches the clone
   ├─ agentloop pick                 open-PR gate, selection, prompt-injection checks
   │    └─ nothing eligible → exit 0
+  ├─ shizo attest $CLONE/.shizo     approve main's project tier at the clone's path
   ├─ $CLONE/run_harness.sh -p "<prompt>"   nono, workdir = clone
   ├─ agentloop link                 find the agent's PR, append "Closes #n"
   │    └─ no PR or agent failed → agentloop fail
@@ -39,7 +40,7 @@ The rest are ordered `P1` first, then `area:fail-closed` before the other cluste
 The only instructions a run takes are the title and body of an issue that a trusted person approved by applying `ready-for-agent`.
 
 - **Labeler allowlist.** The actor of the latest `labeled ready-for-agent` event must be on the labeler allowlist (`AGENT_LOOP_LABELERS`, default `MKuckert`). Who wrote the issue doesn't matter.
-- **Pinned at labeling.** If the body was edited (GraphQL `Issue.lastEditedAt`) or the title changed (a `renamed` event) at or after that label event, the issue is skipped. Re-applying the label approves the current text.
+- **Pinned at labeling.** If the body was edited (GraphQL `Issue.lastEditedAt`) or the title changed (a `renamed` event) at or after that label event, the issue is skipped. Re-applying the label approves the current text. The text the agent gets is the one these checks approved: title, body and `lastEditedAt` come from one GraphQL snapshot, read between two reads of the event log, and an issue whose log grew in between (relabeled or renamed while being checked) is skipped for this run. The text from the issue listing is never used.
 - **Nothing else is instructions.** The prompt carries only the title and body. The agent never learns the issue number: its branch is named after the run (`agent/run-<run id>`), and the host appends `Closes #n` to the PR body afterwards. The prompt tells it not to look the task up, nor to read comments, other issues or PRs.
 
 Blast radius, outbound network and scope-checking in review are the same as for an interactive session.
@@ -50,11 +51,13 @@ The prompt goes to `run_harness.sh` as an argument with `-p` first. Only then do
 
 ### Result
 
-After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome and the run id; the comment never includes agent output. Re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
+After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome and the run id; the comment never includes agent output. Removing `ready-for-human` and re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
 
 ## Setup
 
 The loop runs on the host that already runs interactive sandboxed sessions of this repo: `nono`, the harness named in `.sandbox/defaults.sh`, the shizo hook, `go`, `git`, `gh`, `jq` and `flock` (`brew install flock` on macOS) must all be installed. The host's `gh` needs to be logged in with rights to comment, label and edit PRs on the repository.
+
+The agent runs under the same shizo attestation as an interactive session, which shapes two parts of a run. The global record pins the trusted directories of `PATH` in order, duplicates included, and `PATH` reaches the agent unchanged, so the wrapper must run with the `PATH` that `shizo attest --global` saw: it leaves an inherited `PATH` as it is, and under cron, which starts with a bare one, `AGENT_LOOP_PATH` has to carry that value. A mismatch denies every agent command and the run fails. Project records are keyed by the rules file's absolute path, so the clone's `.shizo` has none of its own; the wrapper attests it after the pick, before the agent starts. That file is `main`'s, merged by a human and read-only to the agent, so the attestation records an approval the merge already gave.
 
 Optional configuration lives in `~/.config/shizo-agent-loop/config` (or `$AGENT_LOOP_CONFIG`), a Bash file the wrapper sources:
 
@@ -64,7 +67,8 @@ Optional configuration lives in `~/.config/shizo-agent-loop/config` (or `$AGENT_
 | `AGENT_LOOP_REMOTE` | `https://github.com/$AGENT_LOOP_REPO.git` | clone URL |
 | `AGENT_LOOP_LABELERS` | `MKuckert` | comma-separated logins allowed to approve issues |
 | `AGENT_LOOP_STATE` | `~/.local/state/shizo-agent-loop` | clone, gate binary, lock, logs |
-| `AGENT_LOOP_PATH` | `~/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH` | `PATH` for the run; cron starts with a bare one |
+| `AGENT_LOOP_PATH` | inherited `PATH` | `PATH` for the run; must match the one the global tier was attested with (`echo "$PATH"` in that shell) |
+| `AGENT_LOOP_SHIZO` | `~/.shizo/engine/shizo` | shizo binary that attests the clone's project tier |
 
 ### Git and PR permissions inside the sandbox
 

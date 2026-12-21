@@ -14,6 +14,7 @@ import (
 // records every call. Unknown calls fail, like an API error would.
 type fakeGH struct {
 	resp  map[string]string
+	seq   map[string][]string // answered in order, the last one repeats
 	fail  map[string]bool
 	calls []string
 }
@@ -29,6 +30,13 @@ func (f *fakeGH) gh(args ...string) ([]byte, error) {
 	}
 	if args[0] == "graphql" {
 		key = "graphql " + args[len(args)-1]
+	}
+	if q := f.seq[key]; len(q) > 0 {
+		r := q[0]
+		if len(q) > 1 {
+			f.seq[key] = q[1:]
+		}
+		return []byte(r), nil
 	}
 	r, ok := f.resp[key]
 	if !ok {
@@ -64,7 +72,7 @@ func issueJSON(n int, created string, labels ...string) string {
 const (
 	ownerLabeled = `[{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"}]`
 	strangerLbl  = `[{"event":"labeled","actor":{"login":"mallory"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"}]`
-	notEdited    = `{"data":{"repository":{"issue":{"lastEditedAt":null}}}}`
+	notEdited    = `{"data":{"repository":{"issue":{"title":"snap title","body":"snap body","lastEditedAt":null}}}}`
 )
 
 func TestPick(t *testing.T) {
@@ -95,7 +103,7 @@ func TestPick(t *testing.T) {
 		}, nil, exitNothing, 0},
 		{"edited after labeling", map[string]string{
 			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", readyLabel) + "]",
-			eventsPath(1): ownerLabeled, gql(1): `{"data":{"repository":{"issue":{"lastEditedAt":"2026-04-01T00:00:00Z"}}}}`,
+			eventsPath(1): ownerLabeled, gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"b","lastEditedAt":"2026-04-01T00:00:00Z"}}}}`,
 		}, nil, exitNothing, 0},
 		{"PR API error fails closed", map[string]string{}, map[string]bool{pullsPath: true}, exitError, 0},
 		{"events API error fails closed", map[string]string{pullsPath: `[]`, issuesPath: two}, map[string]bool{eventsPath(1): true}, exitError, 0},
@@ -125,10 +133,32 @@ func TestPick(t *testing.T) {
 			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 				t.Fatal(err)
 			}
-			if got.Number != tt.want || got.Title != fmt.Sprintf("title %d", tt.want) || got.Body != fmt.Sprintf("body %d", tt.want) {
+			if got.Number != tt.want || got.Title != "snap title" || got.Body != "snap body" {
 				t.Errorf("picked %+v, want #%d", got, tt.want)
 			}
 		})
+	}
+}
+
+// The listing holds unapproved text; a maintainer fixes the issue and
+// relabels while the gate checks it. The changed event log rejects the
+// issue, so neither the listed nor an unpinned text reaches the agent.
+func TestPickRelabelDuringCheck(t *testing.T) {
+	relabeled := `[{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"},` +
+		`{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-02T00:00:00Z"}]`
+	f := &fakeGH{
+		resp: map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", readyLabel) + "]",
+			gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"fixed","lastEditedAt":"2026-03-01T12:00:00Z"}}}}`,
+		},
+		seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}},
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"pick"}, f.gh, &out, &errb); code != exitNothing {
+		t.Fatalf("exit %d, want %d; stdout %q", code, exitNothing, out.String())
+	}
+	if !strings.Contains(errb.String(), "changed while it was being checked") {
+		t.Errorf("stderr %q", errb.String())
 	}
 }
 

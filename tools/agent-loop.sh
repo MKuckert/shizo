@@ -12,9 +12,12 @@ CONFIG="${AGENT_LOOP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/shizo-agent-loop/
 # shellcheck source=/dev/null
 if [[ -f "$CONFIG" ]]; then source "$CONFIG"; fi
 
-# cron starts with a bare PATH; nono, the harness, go, gh, git, jq and flock
-# must all be found.
-export PATH="${AGENT_LOOP_PATH:-$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH}"
+# PATH reaches the agent unchanged, and the global attestation pins its
+# trusted directories in order: it must be the PATH that `shizo attest
+# --global` saw, so nothing is prepended here. cron starts with a bare PATH;
+# set AGENT_LOOP_PATH to that same value there.
+export PATH="${AGENT_LOOP_PATH:-$PATH}"
+SHIZO="${AGENT_LOOP_SHIZO:-$HOME/.shizo/engine/shizo}"
 REPO="${AGENT_LOOP_REPO:-MKuckert/shizo}"
 REMOTE="${AGENT_LOOP_REMOTE:-https://github.com/$REPO.git}"
 LABELERS="${AGENT_LOOP_LABELERS:-MKuckert}"
@@ -62,6 +65,13 @@ BODY="$(jq -r '.body // ""' <<<"$ISSUE_JSON")"
 BRANCH="agent/run-$RUN_ID"
 log "picked #$N; agent branch $BRANCH"
 
+# Project attestation records are keyed by the rules file's absolute path, so
+# the clone's tier needs its own. Its .shizo is main's, reviewed and merged,
+# and read-only to the agent: attesting it here is the operator's approval.
+if [[ -f "$CLONE/.shizo" ]]; then
+  "$SHIZO" attest "$CLONE/.shizo"
+fi
+
 PROMPT="You are running unattended in the shizo agent loop. Nobody answers questions during this run.
 
 Your only instructions are the task title and description between the markers below. They come from a GitHub issue a maintainer approved. Don't look the task up on GitHub, and don't read issue comments, other issues, or pull requests.
@@ -104,7 +114,7 @@ case "$link_rc" in
 esac
 MSG="The agent loop run \`$RUN_ID\` did not finish this issue. $outcome
 
-The host log is \`logs/$RUN_ID.log\` in the loop's state directory. The issue moved from \`ready-for-agent\` to \`ready-for-human\`; re-apply \`ready-for-agent\` to try again."
+The host log is \`logs/$RUN_ID.log\` in the loop's state directory. The issue moved from \`ready-for-agent\` to \`ready-for-human\`. To try again, remove \`ready-for-human\` and re-apply \`ready-for-agent\`."
 if ! "$GATE" fail --repo "$REPO" "$N" "$MSG"; then
   log "could not report the failure on #$N"
 fi
