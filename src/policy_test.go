@@ -148,6 +148,17 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		{`git status > out[1]`, kindDeny},                         // glob
 		{`git status > "~/x"`, kindAllow},                         // quoted: literal
 		{`git status > 'out[1]?'`, kindAllow},                     // quoted: literal
+		{`git status >& /etc/passwd`, kindDeny},                   // >& writes a file unless given an fd
+		{`git status 1>&/etc/passwd`, kindDeny},                   // same with an explicit fd
+		{`git status >& ~/x`, kindDeny},                           // same with a tilde
+		{`git status >& $(git status)`, kindDeny},                 // target unknown
+		{`cd sub && ls >& out.txt`, kindDeny},                     // cd moves the base
+		{`git status >& out.txt`, kindAllow},                      // in cwd
+		{`git status 2>&1`, kindAllow},                            // fd duplication
+		{`cd sub && ls 2>&1`, kindAllow},                          // no file target
+		{`git status >&2`, kindAllow},                             // fd duplication
+		{`git status 3>&1-`, kindAllow},                           // fd move
+		{`git status 2>&-`, kindAllow},                            // fd close
 		{`git status > x~`, kindAllow},                            // not leading: literal
 		{`cd sub && ls > out.txt`, kindDeny},                      // cd moves the base
 		{`ls > out.txt; cd sub`, kindDeny},                        // cd after the write

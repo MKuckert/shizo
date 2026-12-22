@@ -158,6 +158,11 @@ func TestRedirectClassification(t *testing.T) {
 		{`git status >> out.txt`, 1, false},
 		{`cmd &> out.txt`, 1, false},
 		{`cmd 2>&1`, 0, false},                  // fd dup, no target
+		{`cmd >&2-`, 0, false},                  // fd move
+		{`cmd >&-`, 0, false},                   // fd close
+		{`cmd >& out.txt`, 1, false},            // both streams to a file
+		{`cmd >& 1x`, 1, false},                 // file name starting with a digit
+		{`cmd >& $(x)`, 1, true},                // CmdSubst target
 		{`cmd < in.txt`, 0, false},              // read
 		{`cmd > $DEST`, 1, true},                // ParamExp target
 		{`cat <<EOF` + "\nhi\nEOF\n", 0, false}, // heredoc

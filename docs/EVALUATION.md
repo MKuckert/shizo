@@ -80,10 +80,11 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     `allow` and the command is stdin-fed, the outcome is downgraded to the
     `stdin` directive's value (`allow` by default).
 12. **Contain writes.** Redirect targets must be literal, without an unquoted
-    leading `~` or glob character, and stay below `cwd`,
-    `$TMPDIR`, or `/tmp`; `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also
-    valid. If the command list contains `cd`, all write redirects deny. Read
-    redirects and heredocs are unrestricted.
+    leading `~` or glob character, and stay below `cwd`, `$TMPDIR`, or `/tmp`;
+    `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also valid. `>& target`
+    counts as a write unless the target is a file descriptor (`2>&1`, `>&-`).
+    If the command list contains `cd`, all write redirects deny. Read redirects
+    and heredocs are unrestricted.
 13. **Aggregate and report.** Per-command results become one hook result and log
     record.
 
