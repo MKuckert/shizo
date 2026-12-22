@@ -37,7 +37,7 @@ revisited if either behavior changes.
 | Matching               | argv tokens with one linear `ANY` or `HAS` construct and an optional `STDIN` gate; command token matches the resolved executable basename | Bare names and absolute-path spellings hit the same rules; stdin-fed commands can be restricted independently |
 | Dynamic shell features | Inspect substitutions; reject variables, arithmetic, brace expansion, `$'\…'` escapes, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`printf %n`/`test -v`), functions, and the state-changing bash builtins (`read`, `hash`, `set`, …) | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
 | Executable trust       | Search inherited `PATH`, then require a configured trusted directory; deny relative command paths when `cd` appears anywhere | Models the binary Bash would choose while rejecting user-writable shadows; no `cd`, wherever it runs, can point a relative path at an unverified binary |
-| Canonical paths        | Do not use `realpath`                                                              | Policies refer to stable lookup paths rather than versioned symlink targets        |
+| Canonical paths        | Do not use `realpath`; deny command paths containing `..` or starting with `~`      | Policies refer to stable lookup paths rather than versioned symlink targets, and only paths whose text names the file that runs are checked |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears anywhere | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
 | Policy tiers           | Required global tier plus optional cwd project tier                                | Repositories can add policy, but a global deny remains absolute                    |
 | Loosening controls     | `trust`, `sandbox`, and `returntype` are global-only                               | A project cannot alter the execution boundary or output mode                       |
@@ -117,6 +117,10 @@ that can edit both policy and records makes verification meaningless.
   for the shim admits the builtin. The builtins that assign variables, execute
   code, or change lookup, `cwd`, or process state are unconditionally denied;
   the remaining ones (`type`, `fg`, `kill`, …) are left to policy as harmless.
+- Commands are parsed as Bash and the parser's view is checked against Bash 3.2,
+  5.2, and 5.3. The hook does not learn which shell the harness runs, so no
+  version is enforced; constructs these versions end differently deny instead.
+  Other shells such as zsh are not covered.
 - Symlink aliasing: `/usr/bin/python` symlinked to `python3` has basename
   `python`, so `deny python3 ANY` does not cover it. Closing this would
   require `realpath`, which introduces TOCTOU races and resolution cost.
@@ -129,7 +133,9 @@ that can edit both policy and records makes verification meaningless.
 - Write containment admits any redirect below `cwd`, so an allowed `echo` can
   rewrite `.git/config` or `.claude/settings.json` unless the sandbox keeps them
   read-only. A writable workspace turns auto-allowed `git` subcommands into
-  arbitrary execution and lets the agent unregister the hook.
+  arbitrary execution and lets the agent unregister the hook. Containment is
+  lexical, so a redirect through a symlink below `cwd` (`link/x`, `link/../x`)
+  writes wherever the link leads; only the sandbox limits that.
 - `automode` delegates unmatched commands to Claude Code's classifier, so its
   treatment of unknown commands replaces the guaranteed prompt.
 - OpenCode's permission defaults are permissive, so the plugin blocks an `ask`
@@ -139,6 +145,11 @@ that can edit both policy and records makes verification meaningless.
 - Hook timeouts fail open in the harnesses that time them out (Claude Code,
   Copilot CLI): a stalled hook is dropped and the call proceeds through the
   harness's normal permission flow.
+- Denying heredocs blocks the common `git commit -m "$(cat <<'EOF' …)"`.
+  Verifying where one ends means reimplementing the line rules of every Bash
+  version, which is more surface than the convenience is worth: a quoted
+  multi-line argument or a file (`git commit -F`) does the same job, and the
+  deny reason says so.
 - Rejecting assignments and dynamic words blocks legitimate forms such as
   `FOO=1 make`, `git commit -m "$MSG"`, `for f in a b; do …; done`,
   `mkdir -p src/{a,b}`, and `printf $'a\tb'`. Decoding `$'…'` escapes exactly

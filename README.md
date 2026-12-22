@@ -113,6 +113,26 @@ the harness-specific safety notes — in particular, Codex proceeds on an `ask`,
 Copilot auto-approves one, and OpenCode's permission defaults are permissive —
 so shizo maps ask to deny in all three.
 
+### Agent instructions
+
+An agent that knows what shizo denies writes passing commands on the first try.
+Add this to the project's `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+shizo checks every Bash call. Write plain, literal commands: no variables,
+`$((…))`, `{a,b}`, assignments (`FOO=1 cmd`, `export`), `for` loops, functions,
+heredocs, `eval`, `xargs`, `env`, or `sudo`. Instead, spell out values, make one
+call per item, read and edit files with your file tools, and commit with
+`git commit -m "title" -m "body"` or `-F <file>`. Call programs by name or
+absolute path, and redirect output only into the project or `/tmp`, never
+together with `cd`. If a call is denied, follow the reason and rewrite it; don't
+try to get around it.
+```
+
+It saves round trips and enforces nothing; the rules do that.
+[`docs/RULES.md`](docs/RULES.md#structural-denials) has the full list of denied
+forms.
+
 ### Agent skill
 
 The skill in [`skills/shizo/SKILL.md`](skills/shizo/SKILL.md) is embedded in

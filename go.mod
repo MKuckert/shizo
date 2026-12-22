@@ -2,4 +2,4 @@ module shizo
 
 go 1.27.5
 
-require mvdan.cc/sh/v3 v3.13.1
+require mvdan.cc/sh/v3 v3.15.0

@@ -84,6 +84,7 @@ agent skill.
 | `rules.go`      | load/parse global + project rule tiers into `config`; wires the attestation verdict into `loadConfig` |
 | `match.go`      | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
 | `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
+| `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |
 | `resolve.go`    | command resolution: safe builtins, uncond-deny, PATH lookup |
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |

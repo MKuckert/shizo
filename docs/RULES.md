@@ -54,7 +54,7 @@ unknown values fail the tier.
 ### `stdin <allow|ask|deny>`
 
 Controls the outcome when a rule-allowed command receives piped or redirected
-stdin (`<`, `<<`, `<<<`, `<>` on fd 0, or the right-hand side of a pipe).
+stdin (`<`, `<<<`, `<>` on fd 0, or the right-hand side of a pipe).
 `allow` is the default and passes stdin-fed commands through normally. `ask`
 downgrades an allowed stdin-fed command to `ask`, and `deny` downgrades it to
 `deny`. This provides a blanket safety net against interpreter-via-stdin
@@ -170,7 +170,9 @@ Resolution happens before matching:
    entries are skipped. An absolute path is used directly, and a relative path
    containing `/` is resolved from hook `cwd`. In every case, the executable's
    containing directory must exactly belong to the trusted set. Resolution does
-   not call `realpath` or follow symlinks.
+   not call `realpath` or follow symlinks, so a path that contains `..` or
+   starts with `~` denies: `link/../bin/tool` and `~/bin/tool` may run a file
+   other than their text suggests.
 
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as
@@ -186,7 +188,7 @@ a later, allowed segment of the same command runs under — `export
 PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 
 - parameter or arithmetic expansion in any word: argv, redirect targets,
-  unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop lists
+  `[[ ]]` operands, `case` words, and loop lists
   (`${X:=v}` and `$((X=v))` assign)
 - unquoted brace expansion (`{--hard,}`, `{1..3}`), `$'…'` strings with a
   backslash escape, and `$"…"` locale strings, in argv or redirect targets:
@@ -198,6 +200,8 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `for` and `select` loops, which assign their loop variable; C-style
   `for (( … ))` headers are arithmetic
 - `coproc`, and `{varname}` redirects, which store an fd number in a variable
+  or array element (`{arr[0]}`);
+  an argument shaped like `{arr[…]}` in a command with a redirect counts too
 - the safe builtins' assigning forms: `printf -v`, a `printf` format with a
   `%n` conversion (which stores a byte count in the named variable), and
   `test`/`[` with `-v` or `-R`, including a `<subst>` or unquoted glob argument
@@ -206,7 +210,17 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `[[ ]]` arithmetic comparisons (`-eq`, `-ne`, `-lt`, `-le`, `-gt`, `-ge`) and
   `-v`/`-R`, which evaluate operands or subscripts as arithmetic
 - function declarations anywhere in the AST
-- non-literal write redirects
+- `${ cmd; }` and `${|cmd; }` substitutions that span lines or contain quotes,
+  backslashes, `#`, `<<`, or an inner `}`, because shells disagree on where
+  such a form ends
+- heredocs (`<<`, `<<-`), because Bash may end one at another line than the
+  parser; pass a quoted multi-line argument or a file instead. Here-strings
+  (`<<<`) are allowed
+- backquotes nested in backquotes, and comments inside `$(…)`, `<(…)`, or
+  backquotes
+- a backslash before a CR LF line ending
+- non-literal write redirects, including an unquoted leading `~` (`> ~/x` writes
+  to `$HOME`) or glob character
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,
   and `/dev/stderr`
 - any write redirect or relative command path (`./tool`, `bin/tool`) in a
@@ -214,7 +228,7 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - stdin piped or redirected into a compound command (block, subshell, loop, conditional)
 
 Command and process substitutions are allowed only structurally: their inner
-commands are evaluated separately, and the containing argv receives `<subst>`.
+commands, including those of a plain `${ cmd; }`, are evaluated separately, and the containing argv receives `<subst>`.
 That placeholder never equals a literal rule token, so only `ANY` or `HAS` can
 span it — and spanning it is not enough on its own. Each inner command needs a
 verdict of its own, and the command as a whole takes the strictest one, so

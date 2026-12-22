@@ -12,6 +12,10 @@ import (
 // and an environ, for end-to-end decide() tests.
 func policyFixture(t *testing.T, extraRules string) (*config, environ, string) {
 	t.Helper()
+	// The fixture tests decisions, not the root gate: let it load as root too.
+	old := euidFn
+	euidFn = func() int { return 1000 }
+	t.Cleanup(func() { euidFn = old })
 	bin := t.TempDir()
 	for _, name := range []string{"git", "ls", "curl", "find", "grep", "rm"} {
 		mkExe(t, bin, name)
@@ -141,11 +145,54 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		{`git status > sub/x`, kindAllow},                         // nested in cwd
 		{`git status >> out.txt`, kindAllow},                      // append
 		{`git status > $DEST`, kindDeny},                          // ParamExp target
+		{`git status > ~/x`, kindDeny},                            // Bash writes to $HOME
+		{`git status >> ~+/x`, kindDeny},                          // $PWD, not tracked
+		{`git status > ~root/x`, kindDeny},                        // another user's home
+		{`git status > .?/x`, kindDeny},                           // may match ../x
+		{`git status > out[1]`, kindDeny},                         // glob
+		{`git status > "~/x"`, kindAllow},                         // quoted: literal
+		{`git status > 'out[1]?'`, kindAllow},                     // quoted: literal
+		{`git status >& /etc/passwd`, kindDeny},                   // >& writes a file unless given an fd
+		{`git status 1>&/etc/passwd`, kindDeny},                   // same with an explicit fd
+		{`git status >& ~/x`, kindDeny},                           // same with a tilde
+		{`git status >& $(git status)`, kindDeny},                 // target unknown
+		{`cd sub && ls >& out.txt`, kindDeny},                     // cd moves the base
+		{`git status >& out.txt`, kindAllow},                      // in cwd
+		{`git status 2>&1`, kindAllow},                            // fd duplication
+		{`cd sub && ls 2>&1`, kindAllow},                          // no file target
+		{`git status >&2`, kindAllow},                             // fd duplication
+		{`git status 3>&1-`, kindAllow},                           // fd move
+		{`git status 2>&-`, kindAllow},                            // fd close
+		{`git status > x~`, kindAllow},                            // not leading: literal
 		{`cd sub && ls > out.txt`, kindDeny},                      // cd moves the base
 		{`ls > out.txt; cd sub`, kindDeny},                        // cd after the write
 		{`for i in 1 2; do ls > out.txt; cd sub; done`, kindDeny}, // later iterations write from sub
 	}
 	for _, tc := range cases {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// A command path Bash resolves differently than its cleaned text (§2 step 10).
+func TestPolicyUnresolvableCommandPath(t *testing.T) {
+	cfg, env, bin := policyFixture(t, "")
+	cwd := filepath.Dir(bin)
+	rel := filepath.Base(bin)
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`./link/../` + rel + `/git status`, kindDeny},
+		{`"link/.."/` + rel + `/git status`, kindDeny},
+		{cwd + `/link/../` + rel + `/git status`, kindDeny},
+		{`~/` + rel + `/git status`, kindDeny},
+		{`./` + rel + `/git status`, kindAllow},
+		{bin + `/git status`, kindAllow},
+		{`git status ../x ~/y`, kindAllow}, // arguments are not resolved
+	} {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
 		if got.Kind != tc.want {
 			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
@@ -270,8 +317,7 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`printf '100%%n\n'; git status`, // `%%` is a literal percent
 		`[ -f go.mod ] && git status`,
 		`: 2>/dev/null; git status`,
-		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
-		`printf '[%s]*?\n' x; git status`,                  // quoted glob chars: no expansion
+		`printf '[%s]*?\n' x; git status`, // quoted glob chars: no expansion
 		`[ -f '*' ] && git status`,
 		`printf $'%s' x; git status`, // $'…' without escapes is a plain literal
 		`ls -d {} x{} && git status`, // `{}` is no brace expansion
@@ -286,6 +332,148 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 	got, _ := decide(`git $x status`, cwd, cfg, env)
 	if want := "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: git <var> status"; got.Reason != want {
 		t.Errorf("argv reason: got %q want %q", got.Reason, want)
+	}
+}
+
+// Input a lenient parser accepts must still deny (§2 steps 4, 5, 8), and a
+// construct bash ends early must not hide the command after it.
+func TestPolicyParserLeniencyDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`GIT_DIR=/tmp/evil declare y; git status`, kindDeny},
+		{`GIT_DIR=/tmp/evil export y; git status`, kindDeny},
+		{`: {PATH[0]}>/dev/null; git status`, kindDeny},
+		{`ls "$(git status)"`, kindAllow},
+		// a backslash does not continue a comment
+		{"git status # x \\\ngit push", kindDeny},
+		{`[[ a =~ # ]] && git push`, kindDeny},
+		{`[[ a == b#c ]] && git push`, kindDeny},
+		{`[[ a == b#c ]] && git status`, kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// The parser and Bash must agree on where a construct ends (§2 step 5): each
+// denied command makes Bash 3.2, 5.2, or 5.3 run `git push`, which the parser
+// files as data.
+func TestPolicyBoundaryMismatch(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		// `\` CR LF is no line continuation
+		{"git status \\\r\ngit push", kindDeny},
+		// a quoted backquote still ends a backquoted substitution
+		{"ls `git status '\n`;git push\n'`", kindDeny},
+		{"ls `git status \"\n`;git push\n\"`", kindDeny},
+		{"ls \"`git status '\n`\";git push\n\"'`\"", kindDeny},
+		{"ls `git status \\`git status '\\`;git push;\\`'\\``", kindDeny},
+		// Bash 3.2 ends $(…) at a parenthesis in a comment
+		{"ls \"$(git status # \\\n))\ngit push)\"", kindDeny},
+		{"ls <(git status # x\n)", kindDeny},
+		// {arr[$(…)]}> assigns an array element
+		{": {PATH[$(echo 0)]}>/dev/null; git status", kindDeny},
+		{": {PATH[$(echo 0)]}\\\n>/dev/null; git status", kindDeny},
+
+		{"git status \\\n -s # x", kindAllow},
+		{"ls `git status`", kindAllow},
+		{"ls {a[0]} x]}", kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// Bash and the parser can end a heredoc at different lines, so every one denies
+// (§2 step 5), with a reason that names the alternatives.
+func TestPolicyHeredocDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		"git status <<EOF\nhi\nEOF\n",
+		"git status <<'EOF'\nhi\nEOF\n",
+		"git status <<-EOF\n\thi\n\tEOF\n",
+		"git status 3<<EOF\nhi\nEOF\n",
+		"git status <<EOF\nEOF",
+		"git status <<EOF\nhi", // unclosed
+		"git status -m \"$(ls <<'EOF'\nmsg\nEOF\n)\"",
+		"ls `ls <<EOF\nx\nEOF\n`",
+		"ls <(ls <<EOF\nx\nEOF\n)",
+		"(ls <<EOF\nx\nEOF\n)",
+		// Bash ends these early and runs `git push`
+		"ls <<EOF\n$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n",
+		"ls <<EOF\n\\\nEOF\ngit push\nEOF\n",
+		"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n",
+		"ls $(ls <<EOF\nx\nEOF )\ngit push\nEOF\n)",
+		"ls $(ls <<'EOF'\nx)\ngit push\nEOF\n)", // Bash 3.2 only
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny || got.Reason != heredocReason {
+			t.Errorf("%q: got %s (%s) want the heredoc deny", cmd, got.Kind, got.Reason)
+		}
+	}
+	// here-strings have no closing line; `<<` in quotes is text; the
+	// alternatives the reason names stay usable
+	for _, cmd := range []string{
+		`git status <<< hi`,
+		`git status "<<EOF"`,
+		"git status -m 'title\n\n- it 1) works\n'",
+		`git status -m title -m body`,
+		`git status -F msg.txt`,
+	} {
+		if got, _ := decide(cmd, cwd, cfg, env); got.Kind != kindAllow {
+			t.Errorf("%q: got %s (%s) want allow", cmd, got.Kind, got.Reason)
+		}
+	}
+}
+
+// `${ cmd; }` is checked like `$(cmd)`, but only in the plain form that every
+// shell ends at the same `}` (§2 step 5).
+func TestPolicyFunsub(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`ls ${ git status; }`, kindAllow},
+		{`ls "${ git status; }"`, kindAllow},
+		{`ls "a${| git status; }b"`, kindAllow},
+		{`ls ${ git status | git status; }x`, kindAllow},
+		{`ls "${ git commit; }"`, kindUndecided},
+		{`ls "${ git push; }"`, kindDeny},
+		{`ls ${ git status; } | git push`, kindDeny},
+		{`${ git status; }`, kindDeny}, // command name
+		// it runs in the current shell: assignments and cd still count
+		{`ls "${ PATH=/tmp/evil; }"; git status`, kindDeny},
+		{`ls "${ export A=1; }"; git status`, kindDeny},
+		{`ls "${ cd /tmp; }"; ./x`, kindDeny},
+		// older shells close at the first `}` and run what follows
+		{"ls ${ git status # } | git push\n}", kindDeny},
+		{"ls \"${ git status # }\" | git push\n}\"", kindDeny},
+		{"ls ${ git status <<X } | git push\nX\n}", kindDeny},
+		{`ls ${ git status } ; }`, kindDeny},
+		{`ls "${ git status '"'; }"`, kindDeny},
+		{`ls ${ git status \}; }`, kindDeny},
+		{"ls ${ git status\n}", kindDeny},
+		{`ls ${ ls ${ git status; }; }`, kindDeny},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
 	}
 }
 

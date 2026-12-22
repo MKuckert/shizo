@@ -16,8 +16,19 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 5. **Walk the complete AST.** Commands and redirects are collected from lists,
    pipelines, substitutions, subshells, loops, conditionals, cases, and function
    bodies. Any function declaration denies because it can shadow a trusted name.
+   A `${ cmd; }` or `${|cmd; }` substitution denies unless it is a single line
+   without quotes, backslashes, `#`, `<<`, or an inner `}`: shells before Bash
+   5.3 end it at the first unquoted `}`, so `${ cmd # } | evil` would run `evil`
+   there while the parser sees a comment.
+   Other constructs deny when Bash may end them earlier than the parser, since
+   the text after Bash's end would run unchecked: every heredoc (`<<`, `<<-`),
+   whose closing line depends on quoting, substitutions, and the Bash version;
+   backquotes nested in backquotes; comments inside a substitution (Bash 3.2
+   counts their parentheses); and a backslash before a CR LF line ending, which
+   is no line continuation in Bash. A here-string (`<<<`) is a single word and
+   stays allowed.
    Stdin-fed commands are identified: the right-hand side of a pipe and commands
-   with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
+   with an fd 0 redirect (`<`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a
    simple `CallExpr`, the entire invocation is denied because the receiving
    command is not statically identifiable.
@@ -37,8 +48,8 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 7. **Reject dynamic words.** Unresolvable argv words deny, and parameter and
    arithmetic expansions deny wherever they occur, because their values are
    unknown during policy evaluation and because `${X:=v}` and `$((X=v))`
-   assign. That covers every word, not only argv: redirect targets, unquoted
-   heredoc bodies, `[[ ]]` operands, `case` words, and loop lists.
+   assign. That covers every word, not only argv: redirect targets, `[[ ]]`
+   operands, `case` words, and loop lists.
 8. **Reject assignments.** Assignment prefixes and bare assignments deny; they
    can alter execution without appearing in the matched argv. So does every
    other form that assigns a variable a later segment inherits — `export
@@ -62,7 +73,10 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     trusted directory. If the command list contains `cd` anywhere — in any
     position, loop, conditional, or subshell — every relative path containing
     `/` denies, since the shell would resolve it against a directory other than
-    `cwd`. The resolved absolute path is carried into step 11.
+    `cwd`. A path with a `..` component or a leading `~` denies: the kernel
+    follows a symlink before it applies `..`, and Bash expands `~`, so either
+    may run another file than the one checked. The resolved absolute path is
+    carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
@@ -70,10 +84,12 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     `STDIN`-marked rule only matches stdin-fed commands. When the result is
     `allow` and the command is stdin-fed, the outcome is downgraded to the
     `stdin` directive's value (`allow` by default).
-12. **Contain writes.** Redirect targets must be literal and stay below `cwd`,
-    `$TMPDIR`, or `/tmp`; `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also
-    valid. If the command list contains `cd`, all write redirects deny. Read
-    redirects and heredocs are unrestricted.
+12. **Contain writes.** Redirect targets must be literal, without an unquoted
+    leading `~` or glob character, and stay below `cwd`, `$TMPDIR`, or `/tmp`;
+    `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also valid. `>& target`
+    counts as a write unless the target is a file descriptor (`2>&1`, `>&-`).
+    If the command list contains `cd`, all write redirects deny. Read redirects
+    are unrestricted.
 13. **Aggregate and report.** Per-command results become one hook result and log
     record.
 

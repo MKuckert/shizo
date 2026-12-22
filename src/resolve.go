@@ -96,13 +96,17 @@ type resolveResult struct {
 
 // resolveCommand implements §2 step 10: safe-builtin short-circuit, then
 // inherited-PATH lookup (slash names relative to cwd), then a trusted-dir check.
-// No realpath, no symlink following.
+// No realpath, no symlink following: spellings whose file only the kernel or the
+// shell can tell deny instead.
 func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveResult {
 	if safeBuiltins[name] {
 		return resolveResult{builtin: true}
 	}
 	if name == "" {
 		return resolveResult{err: "empty command name"}
+	}
+	if reason := unresolvablePath(name); reason != "" {
+		return resolveResult{err: reason + ": " + name}
 	}
 
 	if strings.ContainsRune(name, '/') {
@@ -134,6 +138,22 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 		}
 	}
 	return resolveResult{err: "command not found in PATH: " + name}
+}
+
+// unresolvablePath returns why a command name cannot be mapped to a file by its
+// text alone, or "". filepath.Clean drops `link/..` where the kernel follows
+// link first, and Bash expands a leading `~`. A quoted `~` is literal in Bash
+// but denies too, the fail-closed side.
+func unresolvablePath(name string) string {
+	if strings.HasPrefix(name, "~") {
+		return "command path starts with '~', which the shell expands"
+	}
+	for _, c := range strings.Split(name, "/") {
+		if c == ".." {
+			return "command path contains '..', which may leave through a symlink"
+		}
+	}
+	return ""
 }
 
 func isExecutable(path string) bool {

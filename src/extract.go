@@ -46,18 +46,21 @@ type extractedCmd struct {
 // writeRedirect is a write-target redirection collected for containment (§2 step 12).
 type writeRedirect struct {
 	target       string // resolved literal target ("" if unverifiable)
-	unverifiable bool   // ParamExp/CmdSubst in the target -> deny
+	unverifiable bool   // expansion, substitution, leading `~`, or glob in the target -> deny
 }
 
 type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
+	hasHeredoc  bool // §2 step 5: a `<<` or `<<-` anywhere -> deny
+	// §2 step 5: every `${ cmd;}`/`${|cmd;}`; inner commands are in commands too
+	funsubs []*syntax.CmdSubst
 	// §2 step 8: first syntax that assigns a variable later segments inherit
 	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
 	envMutation string
 	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
-	// subject/pattern, loop word list, redirect target, heredoc body -> deny
+	// subject/pattern, loop word list, redirect target -> deny
 	hasExpansion bool
 }
 
@@ -119,12 +122,23 @@ func extract(f *syntax.File) extraction {
 			}
 		case *syntax.ParamExp, *syntax.ArithmExp:
 			ex.hasExpansion = true
+		case *syntax.CmdSubst:
+			if x.TempFile || x.ReplyVar {
+				ex.funsubs = append(ex.funsubs, x)
+			}
+		case *syntax.Stmt:
+			if splitVarRedirect(x) {
+				mutation("{varname} redirect")
+			}
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
 			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
 				// `{NAME}>file` stores the allocated fd number in NAME
 				mutation("{varname} redirect")
+			}
+			if x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc {
+				ex.hasHeredoc = true
 			}
 			if w, ok := classifyRedirect(x); ok {
 				ex.writes = append(ex.writes, w)
@@ -133,6 +147,38 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 	return ex
+}
+
+// splitVarRedirect reports whether s may hold a `{arr[$(…)]}>file` redirect.
+// The parser recognizes only a literal index and leaves any other as an
+// argument. Any such argument next to any redirect counts: comparing positions
+// would have to see through line continuations.
+func splitVarRedirect(s *syntax.Stmt) bool {
+	c, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok || len(s.Redirs) == 0 {
+		return false
+	}
+	for _, w := range c.Args {
+		shape := unquotedShape(w)
+		if strings.HasPrefix(shape, "{") && strings.HasSuffix(shape, "]}") {
+			return true
+		}
+	}
+	return false
+}
+
+// plainFunsub reports whether every shell ends the `${ cmd; }` at the same `}`
+// (§2 step 5). Before Bash 5.3 the form is a bad substitution that ends at the
+// first unquoted `}`, so `${ cmd # } | evil` would run evil. Quotes, escapes,
+// comments, heredocs, and newlines all shift where a shell looks for it.
+// command is the source f was parsed from.
+func plainFunsub(command string, x *syntax.CmdSubst) bool {
+	start, end := x.Left.Offset(), x.Right.Offset()
+	if !x.Right.IsValid() || start > end || end > uint(len(command)) {
+		return false
+	}
+	src := command[start:end]
+	return !strings.ContainsAny(src, "}#'\"`\\\r\n") && !strings.Contains(src, "<<")
 }
 
 // isVarTestFlag reports whether a test operator names a variable (`-v NAME`,
@@ -210,19 +256,31 @@ func markStdinSinkCmd(cmd syntax.Command, stdinSet, compoundSink map[*syntax.Cal
 }
 
 func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
-	if !isWriteOp(r.Op) {
+	text, kind := resolveWord(r.Word, true)
+	dupFile := r.Op == syntax.DplOut && (kind != kindLiteral || !isFdTarget(text))
+	if !isWriteOp(r.Op) && !dupFile {
 		return writeRedirect{}, false
 	}
-	text, kind := resolveWord(r.Word, true)
 	if kind != kindLiteral {
 		// ParamExp/CmdSubst target: cannot verify containment -> deny.
+		return writeRedirect{unverifiable: true}, true
+	}
+	// Bash writes `~/x` to $HOME, and `.?/x` may match `../x`.
+	if shape := unquotedShape(r.Word); strings.HasPrefix(shape, "~") || strings.ContainsAny(shape, "*?[") {
 		return writeRedirect{unverifiable: true}, true
 	}
 	return writeRedirect{target: text}, true
 }
 
+// isFdTarget reports whether a `>&` target duplicates, moves, or closes a file
+// descriptor (`1`, `1-`, `-`). Bash writes to any other target as a file.
+func isFdTarget(target string) bool {
+	return target != "" && strings.Trim(strings.TrimSuffix(target, "-"), "0123456789") == ""
+}
+
 // isWriteOp reports whether the operator creates/truncates/appends a file target.
-// Fd duplication (<& >&) and heredocs/reads carry no containable file target.
+// `<&`, heredocs, and reads carry no containable file target; `>&` may, see
+// isFdTarget.
 func isWriteOp(op syntax.RedirOperator) bool {
 	switch op {
 	case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.AppClob,
