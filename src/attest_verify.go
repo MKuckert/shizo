@@ -17,7 +17,7 @@ import (
 
 const (
 	attestSchema = "1"
-	normVersion  = "3" // v3: global canonical gains the project-trust line; project canonical gains honored trust lines
+	normVersion  = "3"
 )
 
 // tierNorm is one tier's canonical (order/comment/whitespace-independent)
@@ -32,17 +32,15 @@ type tierNorm struct {
 // normalizeTier parses tier content in isolation (independent of any other
 // tier) and returns its canonical serialization. Reuses parseTier/parseLine so
 // the attestation hash always reflects exactly what the loader would accept.
-// gate and baseDir are the global project-trust mode and the project rules
-// file's directory; they decide which project trust lines are honored.
-func normalizeTier(content string, project bool, gate, baseDir string) (tierNorm, string, bool) {
-	cfg := &config{returnMode: "decision", projectTrust: "off"}
-	if reason, ok := parseTier(cfg, content, project, gate, baseDir); !ok {
+func normalizeTier(content string, sc tierScope) (tierNorm, string, bool) {
+	cfg := newConfig()
+	if reason, ok := parseTier(cfg, content, sc); !ok {
 		return tierNorm{}, reason, false
 	}
-	if !project && cfg.sandboxMode == "" {
+	if !sc.project && cfg.sandboxMode == "" {
 		return tierNorm{}, "global tier must declare a sandbox directive (nono or dangerously-none)", false
 	}
-	return tierNorm{canonical: canonicalizeTier(cfg, project), trusted: cfg.trusted}, "", true
+	return tierNorm{canonical: canonicalizeTier(cfg, sc.project), trusted: cfg.trusted}, "", true
 }
 
 // canonicalizeTier serializes a parsed tier deterministically: directives
@@ -59,7 +57,7 @@ func canonicalizeTier(cfg *config, project bool) string {
 		lines = append(lines, "returntype "+cfg.returnMode)
 		lines = append(lines, "sandbox "+cfg.sandboxMode)
 		lines = append(lines, "stdin "+cfg.stdinDefault)
-		lines = append(lines, "project-trust "+cfg.projectTrust)
+		lines = append(lines, "project-trust "+string(cfg.projectTrust))
 	}
 	trusted := append([]string{}, cfg.trusted...)
 	sort.Strings(trusted)

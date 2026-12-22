@@ -32,10 +32,10 @@ malformed line fails the complete load.
 
 ## Directives
 
-Directives are global-only because they can loosen policy. In a project tier
-they are ignored and logged — with one exception: `trust`, which under the
-global `project-trust under-cwd` gate a project may use to add trusted
-directories inside its own tree (see below).
+Directives can loosen policy, so only the global tier may set them; in a
+project tier they are ignored and logged. The operator can delegate one of them:
+under the global [`project-trust under-cwd`](#project-trust-offunder-cwd) gate,
+a project may use `trust` for directories inside its own tree.
 
 ### `trust <dir>`
 
@@ -45,15 +45,17 @@ result's containing directory is trusted. In the global tier the argument must
 be one absolute path.
 
 In the project tier, `trust` is honored only when the global `project-trust`
-gate is `under-cwd`, and then only for directories that resolve inside the
-project directory (the directory containing `.shizo`). The argument may be
-relative — it is resolved against that directory — so `trust node_modules/.bin`
-needs no absolute path. Any other project `trust` line (gate off, or a dir that
-escapes the directory) is ignored and logged. A trusted dir alone allows
-nothing: commands from it still need an allow rule, still lose to any deny, and
-still hit the unconditional denials. Bare-name allow rules match by basename,
-so a global `allow git status ANY` also matches a binary named `git` in a
-project-trusted dir; name system tools by absolute path to keep them apart.
+gate is `under-cwd`, and then only for directories inside the project directory
+(the one containing `.shizo`). The argument may be relative to that directory,
+so `trust node_modules/.bin` needs no absolute path. Any other project `trust`
+line (gate off, malformed, or outside the project directory) is ignored and
+logged. The check compares paths without following symlinks, so a trusted
+directory that is a symlink may lead elsewhere; `shizo validate` warns when it
+leads out of the project. A trusted dir alone allows nothing: commands from it
+still need an allow rule, still lose to any deny, and still hit the
+unconditional denials. Bare-name allow rules match by basename, so a global
+`allow git status ANY` also matches a binary named `git` in a project-trusted
+dir; name system tools by absolute path to keep them apart.
 
 ### `project-trust <off|under-cwd>`
 
@@ -61,14 +63,15 @@ Optional, may appear once. Controls whether the project tier may add trusted
 directories:
 
 - `off` (default) — every project-tier `trust` line is ignored and logged.
-- `under-cwd` — project `trust` dirs are honored, but only when they resolve
-  inside the project directory; escaping dirs are ignored and logged.
+- `under-cwd` — project `trust` dirs inside the project directory are honored;
+  all others are ignored and logged.
 
 The authority to widen the trusted set stays in the global tier; the specific
-dirs go in the (attested) project file. There is deliberately no mode that
-honors arbitrary dirs — that would put unfenced widening in the
-attacker-editable tier. Attestation covers the `trust` line, not the binaries
-in the directory; read the supply-chain risk in
+dirs go in the project file. There is deliberately no mode that honors arbitrary
+dirs — that would put unfenced widening in the attacker-editable tier. Under
+`sandbox nono`, attestation covers the `trust` line but not the binaries in the
+directory. Under `sandbox dangerously-none` nothing is attested, so the agent
+can add a `trust` line itself. Read the supply-chain risk in
 [`ARCHITECTURE.md`](ARCHITECTURE.md#residual-risks) before enabling the gate.
 
 ### `sandbox <nono|dangerously-none>`

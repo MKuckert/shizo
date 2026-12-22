@@ -138,8 +138,8 @@ sandbox).
 
 Under `project-trust under-cwd`, a project `.shizo` may say
 `trust node_modules/.bin` (relative to the project directory). Its commands
-still need an allow rule. The line is attested, the binaries in the directory
-are not: anything that lands there runs under the matching allow rules,
+still need an allow rule. `sandbox nono` attests the line, but never the
+binaries in the directory: anything that lands there runs under the matching allow rules,
 including bare-name global ones. Recommend the gate only when the operator
 accepts that.
 

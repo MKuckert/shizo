@@ -198,7 +198,7 @@ func readGlobalAttestation(root string) (tierNorm, map[string]string, string) {
 	if err != nil {
 		return tierNorm{}, nil, "global rules unreadable: " + err.Error()
 	}
-	norm, reason, ok := normalizeTier(string(data), false, "", "")
+	norm, reason, ok := normalizeTier(string(data), tierScope{})
 	if !ok {
 		return tierNorm{}, nil, "global rules failed to normalize for attestation: " + reason
 	}
@@ -234,9 +234,9 @@ func printAttested(stdout io.Writer, tier, path, recordPath string) {
 // and the file's own directory (the fence base).
 func normalizeForAttest(content, abs string, global bool) (tierNorm, string, bool) {
 	if global {
-		return normalizeTier(content, false, "", "")
+		return normalizeTier(content, tierScope{})
 	}
-	return normalizeTier(content, true, projectTrustGateFor(globalRulesPath()), filepath.Dir(abs))
+	return normalizeTier(content, projectScope(projectTrustGateFor(globalRulesPath()), abs))
 }
 
 // attestPath records operator approval of the tier at path (global or project)

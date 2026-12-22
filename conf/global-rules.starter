@@ -25,7 +25,8 @@ sandbox nono
 # - off: (default) project `trust` lines are ignored and logged
 # - under-cwd: project `trust` dirs are honored, but only inside the project
 #   directory (e.g. node_modules/.bin); a command from such a dir still needs
-#   an allow rule, and the project file must be re-attested when it changes
+#   an allow rule. Attestation (sandbox nono only) covers the trust line, never
+#   the binaries in the directory
 # project-trust off
 
 # Trusted directories for executable binary (resolved via the inherited PATH, no realpath).

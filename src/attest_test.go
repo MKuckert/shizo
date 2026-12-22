@@ -19,7 +19,7 @@ func attestGlobal(t *testing.T, root, content string) {
 	t.Helper()
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("NONO_CAP_FILE", "") // probe is sandbox-only; most tests aren't
-	norm, reason, ok := normalizeTier(content, false, "", "")
+	norm, reason, ok := normalizeTier(content, tierScope{})
 	if !ok {
 		t.Fatalf("attestGlobal: fixture content failed to normalize: %s", reason)
 	}
@@ -36,13 +36,13 @@ func attestGlobal(t *testing.T, root, content string) {
 // attestProject writes a passing attestation record for a project tier at
 // path, under root's attestation store. gate is the global project-trust mode
 // in effect; the fence base is path's own directory.
-func attestProject(t *testing.T, root, path, content, gate string) {
+func attestProject(t *testing.T, root, path, content string, gate trustGate) {
 	t.Helper()
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		t.Fatalf("attestProject: %s", err)
 	}
-	norm, reason, ok := normalizeTier(content, true, gate, filepath.Dir(abs))
+	norm, reason, ok := normalizeTier(content, projectScope(gate, abs))
 	if !ok {
 		t.Fatalf("attestProject: fixture content failed to normalize: %s", reason)
 	}
@@ -63,11 +63,11 @@ func TestNormalizeTierDeterministic(t *testing.T) {
 		"sandbox   nono\n\n# trust dirs, reversed order\ntrust /usr/bin\ntrust /bin\n" +
 		"deny git push ANY\nallow git status ANY\n"
 
-	na, reason, ok := normalizeTier(a, false, "", "")
+	na, reason, ok := normalizeTier(a, tierScope{})
 	if !ok {
 		t.Fatalf("a: %s", reason)
 	}
-	nb, reason, ok := normalizeTier(b, false, "", "")
+	nb, reason, ok := normalizeTier(b, tierScope{})
 	if !ok {
 		t.Fatalf("b: %s", reason)
 	}
@@ -80,17 +80,17 @@ func TestNormalizeTierDeterministic(t *testing.T) {
 }
 
 func TestNormalizeTierRejectsMalformed(t *testing.T) {
-	if _, _, ok := normalizeTier("wat is this\n", false, "", ""); ok {
+	if _, _, ok := normalizeTier("wat is this\n", tierScope{}); ok {
 		t.Error("malformed line should fail to normalize")
 	}
-	if _, _, ok := normalizeTier("allow git status ANY\n", false, "", ""); ok {
+	if _, _, ok := normalizeTier("allow git status ANY\n", tierScope{}); ok {
 		t.Error("global tier missing sandbox should fail to normalize")
 	}
 }
 
 func TestNormalizeTierRuleChangeAltersHash(t *testing.T) {
-	na, _, _ := normalizeTier("sandbox nono\nallow git status ANY\n", false, "", "")
-	nb, _, _ := normalizeTier("sandbox nono\nallow git status HAS -s\n", false, "", "")
+	na, _, _ := normalizeTier("sandbox nono\nallow git status ANY\n", tierScope{})
+	nb, _, _ := normalizeTier("sandbox nono\nallow git status HAS -s\n", tierScope{})
 	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
 		t.Error("a real rule change must change the hash")
 	}
@@ -100,8 +100,8 @@ func TestNormalizeTierRuleChangeAltersHash(t *testing.T) {
 // arg) and `allow foo a b` (two args) are different match rules and must not
 // collide, or a tamper could rewrite one as the other undetected.
 func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
-	na, r1, ok1 := normalizeTier("sandbox nono\nallow foo 'a b'\n", false, "", "")
-	nb, r2, ok2 := normalizeTier("sandbox nono\nallow foo a b\n", false, "", "")
+	na, r1, ok1 := normalizeTier("sandbox nono\nallow foo 'a b'\n", tierScope{})
+	nb, r2, ok2 := normalizeTier("sandbox nono\nallow foo a b\n", tierScope{})
 	if !ok1 || !ok2 {
 		t.Fatalf("normalize failed: %s / %s", r1, r2)
 	}
@@ -109,8 +109,8 @@ func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
 		t.Errorf("token-boundary change collided: %q == %q", na.canonical, nb.canonical)
 	}
 	// A literal argument spelled ANY must not collide with the ANY keyword.
-	nc, _, _ := normalizeTier("sandbox nono\nallow foo 'ANY'\n", false, "", "")
-	nd, _, _ := normalizeTier("sandbox nono\nallow foo ANY\n", false, "", "")
+	nc, _, _ := normalizeTier("sandbox nono\nallow foo 'ANY'\n", tierScope{})
+	nd, _, _ := normalizeTier("sandbox nono\nallow foo ANY\n", tierScope{})
 	if hashCanonical(nc.canonical) == hashCanonical(nd.canonical) {
 		t.Error("literal 'ANY' collided with the ANY keyword")
 	}
@@ -588,7 +588,7 @@ func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
 	// Rewrite the advisory block to the changed rules, keeping the old hash.
 	abs, _ := filepath.Abs(proj)
 	rec, _ := readAttestRecord(projectAttestPath(root, abs))
-	norm, _, _ := normalizeTier(changed, true, "off", projDir)
+	norm, _, _ := normalizeTier(changed, tierScope{true, "off", projDir})
 	if err := writeAttestRecord(projectAttestPath(root, abs), rec, norm.canonical); err != nil {
 		t.Fatal(err)
 	}
@@ -650,11 +650,11 @@ func TestRunAttestRejectsMalformedRules(t *testing.T) {
 
 func TestProjectTrustLineFlipsHash(t *testing.T) {
 	base := "/repo"
-	na, _, ok := normalizeTier("deny rm ANY\n", true, "under-cwd", base)
+	na, _, ok := normalizeTier("deny rm ANY\n", tierScope{true, "under-cwd", base})
 	if !ok {
 		t.Fatal("normalize a")
 	}
-	nb, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", true, "under-cwd", base)
+	nb, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", tierScope{true, "under-cwd", base})
 	if !ok {
 		t.Fatal("normalize b")
 	}
@@ -662,7 +662,7 @@ func TestProjectTrustLineFlipsHash(t *testing.T) {
 		t.Error("an honored project trust line must change the canonical hash")
 	}
 	// Gate off: the same line is ignored, so it must not enter the hash.
-	nc, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", true, "off", base)
+	nc, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", tierScope{true, "off", base})
 	if !ok {
 		t.Fatal("normalize c")
 	}
@@ -672,11 +672,11 @@ func TestProjectTrustLineFlipsHash(t *testing.T) {
 }
 
 func TestGlobalProjectTrustFlipsHash(t *testing.T) {
-	a, _, ok := normalizeTier("sandbox nono\nallow ls ANY\n", false, "", "")
+	a, _, ok := normalizeTier("sandbox nono\nallow ls ANY\n", tierScope{})
 	if !ok {
 		t.Fatal("normalize a")
 	}
-	b, _, ok := normalizeTier("sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", false, "", "")
+	b, _, ok := normalizeTier("sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", tierScope{})
 	if !ok {
 		t.Fatal("normalize b")
 	}
@@ -774,8 +774,8 @@ func TestRunAttestProjectTrustGateOff(t *testing.T) {
 
 func TestProjectTrustDuplicateTrustLinesStableHash(t *testing.T) {
 	base := t.TempDir()
-	one, _, ok1 := normalizeTier("trust node_modules/.bin\n", true, "under-cwd", base)
-	both, _, ok2 := normalizeTier("trust node_modules/.bin\ntrust ./node_modules/.bin\n", true, "under-cwd", base)
+	one, _, ok1 := normalizeTier("trust node_modules/.bin\n", tierScope{true, "under-cwd", base})
+	both, _, ok2 := normalizeTier("trust node_modules/.bin\ntrust ./node_modules/.bin\n", tierScope{true, "under-cwd", base})
 	if !ok1 || !ok2 {
 		t.Fatalf("normalize failed")
 	}

@@ -91,6 +91,6 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 		outcome, logs = decide(in.ToolInput.Command, in.Cwd, cfg, currentEnviron())
 	}
 
-	logDecision(in, outcome, logs) // best effort; never changes the decision
+	logDecision(in, outcome, logs, cfg.ignoredTexts()) // best effort; never changes the decision
 	return h.Emit(stdout, in, cfg, outcome)
 }

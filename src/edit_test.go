@@ -24,7 +24,7 @@ func writeEditor(t *testing.T, dir, body string) string {
 // rather than on loadConfig (whose root gate differs per environment).
 func checkAttestRecord(t *testing.T, path, content string, project bool) map[string]string {
 	t.Helper()
-	norm, reason, ok := normalizeTier(content, project, "off", "")
+	norm, reason, ok := normalizeTier(content, tierScope{project: project, gate: gateOff})
 	if !ok {
 		t.Fatalf("checkAttestRecord: %s", reason)
 	}

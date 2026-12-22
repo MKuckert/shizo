@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,25 @@ func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
 	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", ".", "node_modules/.bin/dep-cli", "build")
 	if rc != 0 || !strings.Contains(out, "decision: allow") {
 		t.Errorf("relative --cwd should honor project trust: rc=%d out=%q", rc, out)
+	}
+}
+
+// Project directives without effect are logged (EVALUATION.md "Logging");
+// `test --json` prints the log shape.
+func TestTestJSONListsIgnoredDirectives(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("SHIZO_DIR", root)
+	writeFile(t, root, "global/rules", "sandbox dangerously-none\nproject-trust under-cwd\n")
+	projDir := t.TempDir()
+	writeFile(t, projDir, ".shizo", "trust /tmp/evil\nstdin allow\ntrust bin\n")
+
+	var out, errb bytes.Buffer
+	runTest([]string{"--json", "--cwd", projDir, "true"}, strings.NewReader(""), &out, &errb)
+	var got logLine
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("%v: %s", err, out.String())
+	}
+	if want := []string{"trust /tmp/evil", "stdin allow"}; !slices.Equal(got.Ignored, want) {
+		t.Errorf("ignored = %q, want %q", got.Ignored, want)
 	}
 }

@@ -320,8 +320,8 @@ func TestProjectTrustDirective(t *testing.T) {
 		t.Errorf("absent project-trust should default to off: %+v", cfg)
 	}
 
-	for _, mode := range []string{"off", "under-cwd"} {
-		body := "project-trust " + mode + "\nsandbox nono\nallow ls ANY\n"
+	for _, mode := range []trustGate{gateOff, gateUnderCwd} {
+		body := "project-trust " + string(mode) + "\nsandbox nono\nallow ls ANY\n"
 		g := writeFile(t, dir, "b/rules", body)
 		attestGlobal(t, dir, body)
 		if cfg := loadConfig(g, "", installRoot()); cfg.denyAll || cfg.projectTrust != mode {
@@ -354,7 +354,7 @@ func TestProjectTrustDirectiveIgnoredInProjectTier(t *testing.T) {
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
-	if len(cfg.ignored) != 1 || !strings.Contains(cfg.ignored[0], "project-trust") {
+	if len(cfg.ignored) != 1 || !strings.Contains(cfg.ignored[0].text, "project-trust") {
 		t.Errorf("a project project-trust line should be ignored and logged: %+v", cfg.ignored)
 	}
 }
@@ -418,6 +418,7 @@ func TestProjectTrustEscapesIgnored(t *testing.T) {
 		"trust /tmp/evil",                       // absolute, outside
 		"trust ../sibling/bin",                  // relative escape
 		"trust node_modules/.bin/../../../evil", // dot-dot escape
+		"trust ''",                              // malformed: not the project root
 	}
 	for _, line := range cases {
 		projBody := line + "\n"
@@ -485,7 +486,7 @@ func TestProjectTrustRelativeProjectPath(t *testing.T) {
 // and absolute spellings of a root-level dir must both be honored.
 func TestProjectTrustRootBaseDir(t *testing.T) {
 	for _, line := range []string{"trust bin", "trust /bin"} {
-		norm, reason, ok := normalizeTier(line+"\n", true, "under-cwd", "/")
+		norm, reason, ok := normalizeTier(line+"\n", tierScope{true, "under-cwd", "/"})
 		if !ok {
 			t.Fatalf("%s: %s", line, reason)
 		}

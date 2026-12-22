@@ -857,7 +857,7 @@ func TestProjectTrustGateOffDoesNotResolve(t *testing.T) {
 
 // A `cd` anywhere denies a relative path into a project-trusted dir: the hook
 // verified the project's copy, but the shell may run one outside the fence —
-// in a loop, even when the cd follows the call (PR #2 review).
+// in a loop, even when the cd follows the call (EVALUATION.md step 10).
 func TestProjectTrustRelativeExecWithCd(t *testing.T) {
 	bin := t.TempDir()
 	mkExe(t, bin, "git")

@@ -15,17 +15,68 @@ type config struct {
 	returnMode   string // "decision" (default) or "automode"
 	sandboxMode  string // "nono" or "dangerously-none" — required in the global tier, no default
 	stdinDefault string // "allow" (default), "ask", or "deny"
-	projectTrust string // "off" (default) or "under-cwd" — global gate for project-tier trust
+	projectTrust trustGate
 	allowRules   []rule
 	denyRules    []rule
 	askRules     []rule
-	ignored      []string // ignored project-tier directive lines (logged)
+	ignored      []ignoredLine // project-tier directives without effect (logged)
 	denyAll      bool
 	denyReason   string
 }
 
+// newConfig returns the directive defaults every tier parse starts from.
+func newConfig() *config {
+	return &config{returnMode: "decision", projectTrust: gateOff}
+}
+
 func denyAllConfig(reason string) *config {
-	return &config{returnMode: "decision", projectTrust: "off", denyAll: true, denyReason: reason}
+	cfg := newConfig()
+	cfg.denyAll, cfg.denyReason = true, reason
+	return cfg
+}
+
+const globalOnlyReason = "directive ignored in project tier (global-tier only)"
+
+// ignoredLine is a project-tier directive the loader dropped, and why.
+type ignoredLine struct {
+	text   string
+	reason string
+}
+
+// ignoredTexts lists the ignored lines for the decision log.
+func (c *config) ignoredTexts() []string {
+	var out []string
+	for _, ig := range c.ignored {
+		out = append(out, ig.text)
+	}
+	return out
+}
+
+// trustGate is the global project-trust mode (docs/RULES.md: project-trust).
+type trustGate string
+
+const (
+	gateOff      trustGate = "off"
+	gateUnderCwd trustGate = "under-cwd"
+)
+
+// tierScope says which tier a file is parsed as. The zero value is the global
+// tier; gate and baseDir decide which of a project tier's trust lines count.
+type tierScope struct {
+	project bool
+	gate    trustGate
+	baseDir string // the fence base: the project file's absolute directory
+}
+
+// projectScope is the one place the fence base is derived, so the loader, the
+// attestation check, and the operator commands agree on it. A path that cannot
+// be made absolute leaves no base, and nothing is honored.
+func projectScope(gate trustGate, rulesPath string) tierScope {
+	sc := tierScope{project: true, gate: gate}
+	if abs, err := filepath.Abs(rulesPath); err == nil {
+		sc.baseDir = filepath.Dir(abs)
+	}
+	return sc
 }
 
 // euidFn is the effective-UID source, overridable in tests.
@@ -45,21 +96,13 @@ func rootBlocksNono(euid int, mode string) string {
 // PATH that no longer matches the attested trust-dir snapshot) also yields
 // deny-all — see attest_verify.go and plans/drafts/PLAN-rule-attestation.md.
 func loadConfig(globalPath, projectPath, root string) *config {
-	cfg := &config{returnMode: "decision", projectTrust: "off"}
-
-	// The project tier's fence base is its directory; a relative path would make
-	// it "." and within() would reject every subdir, so resolve it first.
-	if projectPath != "" {
-		if abs, err := filepath.Abs(projectPath); err == nil {
-			projectPath = abs
-		}
-	}
+	cfg := newConfig()
 
 	globalData, err := os.ReadFile(globalPath)
 	if err != nil {
 		return denyAllConfig("global rules unreadable (" + globalPath + "): " + err.Error())
 	}
-	if reason, ok := parseTier(cfg, string(globalData), false, "", ""); !ok {
+	if reason, ok := parseTier(cfg, string(globalData), tierScope{}); !ok {
 		return denyAllConfig(reason)
 	}
 	// sandbox is required in the global tier — absence fails closed (§3).
@@ -77,11 +120,9 @@ func loadConfig(globalPath, projectPath, root string) *config {
 		if err == nil {
 			projectPresent = true
 			projectData = data
-			// The project tier's fence base is its own directory: the hook only
-			// ever loads <cwd>/.shizo, so that directory is the cwd the fence
-			// applies to (docs/RULES.md: project-trust).
-			if reason, ok := parseTier(cfg, string(data), true, cfg.projectTrust,
-				filepath.Dir(filepath.Clean(projectPath))); !ok {
+			// The hook only ever loads <cwd>/.shizo, so the file's directory is
+			// the cwd the fence applies to (docs/RULES.md: project-trust).
+			if reason, ok := parseTier(cfg, string(data), projectScope(cfg.projectTrust, projectPath)); !ok {
 				return denyAllConfig(reason)
 			}
 		} else if !os.IsNotExist(err) {
@@ -121,7 +162,7 @@ func verifyAttestation(cfg *config, globalData []byte, projectPath string, proje
 		}
 	}
 
-	gNorm, reason, ok := normalizeTier(string(globalData), false, "", "")
+	gNorm, reason, ok := normalizeTier(string(globalData), tierScope{})
 	if !ok {
 		return "global rules failed to normalize for attestation: " + reason
 	}
@@ -142,7 +183,7 @@ func verifyAttestation(cfg *config, globalData []byte, projectPath string, proje
 	}
 	// The project canonical must honor the same gate and fence the loader used,
 	// or an attacker-added trust line would fall outside the attested hash.
-	pNorm, reason, ok := normalizeTier(string(projectData), true, cfg.projectTrust, filepath.Dir(abs))
+	pNorm, reason, ok := normalizeTier(string(projectData), projectScope(cfg.projectTrust, abs))
 	if !ok {
 		return "project rules failed to normalize for attestation: " + reason
 	}
@@ -156,32 +197,44 @@ func verifyAttestation(cfg *config, globalData []byte, projectPath string, proje
 // projectTrustGateFor parses the resolved global tier and returns its
 // project-trust mode. Unreadable or malformed content yields "off" (fail-closed:
 // an attested canonical never covers a dir the live loader would ignore).
-func projectTrustGateFor(globalPath string) string {
+func projectTrustGateFor(globalPath string) trustGate {
 	data, err := os.ReadFile(globalPath)
 	if err != nil {
-		return "off"
+		return gateOff
 	}
-	cfg := &config{returnMode: "decision", projectTrust: "off"}
-	if _, ok := parseTier(cfg, string(data), false, "", ""); !ok {
-		return "off"
+	cfg := newConfig()
+	if _, ok := parseTier(cfg, string(data), tierScope{}); !ok {
+		return gateOff
 	}
 	return cfg.projectTrust
 }
 
-// projectTrustDir resolves a project-tier trust argument against baseDir and
-// reports whether it stays inside the under-cwd fence (docs/RULES.md:
-// project-trust).
-func projectTrustDir(arg, baseDir string) (string, bool) {
-	dir := arg
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(baseDir, dir)
-	} else {
-		dir = filepath.Clean(dir)
+// projectTrustDir resolves a project-tier trust argument against baseDir. A
+// non-empty reason says why the line is ignored (docs/RULES.md: project-trust).
+func projectTrustDir(toks []ruleToken, sc tierScope) (dir, reason string) {
+	if len(toks) != 2 || toks[1].kind != tokLiteral || toks[1].text == "" {
+		return "", "malformed line (expected `trust <dir>`; a dir with spaces must be quoted)"
 	}
-	// A /.shizo fences against the root, where within()'s "//" prefix matches
-	// nothing. Special-cased here, not in within(): write containment must keep
-	// denying under a root cwd or TMPDIR.
-	return dir, within(dir, baseDir) || filepath.Clean(baseDir) == string(os.PathSeparator)
+	if sc.gate != gateUnderCwd {
+		return "", "the global project-trust gate is off"
+	}
+	dir = toks[1].text
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(sc.baseDir, dir)
+	}
+	dir = filepath.Clean(dir)
+	if !insideFence(dir, sc.baseDir) {
+		return "", "the directory must be inside the project directory (under-cwd fence)"
+	}
+	return dir, ""
+}
+
+// insideFence reports whether dir is baseDir or below it. A /.shizo fences
+// against the root, where within()'s "//" prefix matches nothing. Special-cased
+// here, not in within(): write containment must keep denying under a root cwd
+// or TMPDIR.
+func insideFence(dir, baseDir string) bool {
+	return within(dir, baseDir) || baseDir == string(os.PathSeparator)
 }
 
 // tierState carries the per-file "seen" flags across parseLine calls: rules must
@@ -195,17 +248,15 @@ type tierState struct {
 }
 
 // parseTier folds one rules file into cfg. Returns (reason, false) on the first
-// malformed line (fail-closed §2 step 2). project restricts loosening directives;
-// gate and baseDir are the global project-trust mode and the project rules file's
-// directory, used only for a project tier's trust lines.
-func parseTier(cfg *config, content string, project bool, gate, baseDir string) (string, bool) {
+// malformed line (fail-closed §2 step 2). A project scope restricts loosening directives.
+func parseTier(cfg *config, content string, sc tierScope) (string, bool) {
 	var st tierState
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
-		if reason, ok := parseLine(cfg, trimmed, project, &st, gate, baseDir); !ok {
+		if reason, ok := parseLine(cfg, trimmed, sc, &st); !ok {
 			return reason, false
 		}
 	}
@@ -215,9 +266,8 @@ func parseTier(cfg *config, content string, project bool, gate, baseDir string) 
 // parseLine folds one non-blank, non-comment rule line into cfg, updating st.
 // Returns (reason, false) on a malformed or misplaced line. Pure over cfg/st —
 // both the fail-closed loader (parseTier) and the validator (validateTier) drive
-// it, so its verdict is identical in both. gate/baseDir apply to a project tier's
-// trust lines only (docs/RULES.md: project-trust).
-func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, baseDir string) (string, bool) {
+// it, so its verdict is identical in both.
+func parseLine(cfg *config, trimmed string, sc tierScope, st *tierState) (string, bool) {
 	toks, err := parseRuleWords(trimmed)
 	if err != nil {
 		return "malformed rule line: " + trimmed + " (" + err.Error() + ")", false
@@ -233,17 +283,13 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, b
 
 	switch head.text {
 	case "trust":
-		if project {
-			// Under the global `project-trust under-cwd` gate a project trust dir
-			// is honored when it resolves inside the project directory; anything
-			// else (gate off, escaping dir, malformed line) is ignored and logged.
-			if gate == "under-cwd" && len(toks) == 2 && toks[1].kind == tokLiteral {
-				if dir, ok := projectTrustDir(toks[1].text, baseDir); ok {
-					cfg.trusted = append(cfg.trusted, dir)
-					return "", true
-				}
+		if sc.project {
+			dir, reason := projectTrustDir(toks, sc)
+			if reason != "" {
+				cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, "project trust is ignored: " + reason})
+				return "", true
 			}
-			cfg.ignored = append(cfg.ignored, trimmed)
+			cfg.trusted = append(cfg.trusted, dir)
 			return "", true
 		}
 		if st.sawRule {
@@ -255,8 +301,8 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, b
 		cfg.trusted = append(cfg.trusted, toks[1].text)
 
 	case "project-trust":
-		if project {
-			cfg.ignored = append(cfg.ignored, trimmed)
+		if sc.project {
+			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
 			return "", true
 		}
 		if st.sawRule {
@@ -266,15 +312,15 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, b
 			return "duplicate project-trust: " + trimmed, false
 		}
 		if len(toks) != 2 || toks[1].kind != tokLiteral ||
-			(toks[1].text != "off" && toks[1].text != "under-cwd") {
+			(toks[1].text != string(gateOff) && toks[1].text != string(gateUnderCwd)) {
 			return "project-trust must be off or under-cwd: " + trimmed, false
 		}
-		cfg.projectTrust = toks[1].text
+		cfg.projectTrust = trustGate(toks[1].text)
 		st.sawProjectTrust = true
 
 	case "returntype":
-		if project {
-			cfg.ignored = append(cfg.ignored, trimmed)
+		if sc.project {
+			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
 			return "", true
 		}
 		if st.sawRule {
@@ -290,8 +336,8 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, b
 		st.sawReturntype = true
 
 	case "sandbox":
-		if project {
-			cfg.ignored = append(cfg.ignored, trimmed)
+		if sc.project {
+			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
 			return "", true
 		}
 		if st.sawRule {
@@ -308,8 +354,8 @@ func parseLine(cfg *config, trimmed string, project bool, st *tierState, gate, b
 		st.sawSandbox = true
 
 	case "stdin":
-		if project {
-			cfg.ignored = append(cfg.ignored, trimmed)
+		if sc.project {
+			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
 			return "", true
 		}
 		if st.sawRule {

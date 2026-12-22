@@ -40,7 +40,7 @@ revisited if either behavior changes.
 | Canonical paths        | Do not use `realpath`; deny command paths containing `..` or starting with `~`      | Policies refer to stable lookup paths rather than versioned symlink targets, and only paths whose text names the file that runs are checked |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears anywhere | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
 | Policy tiers           | Required global tier plus optional cwd project tier                                | Repositories can add policy, but a global deny remains absolute                    |
-| Loosening controls     | `trust`, `sandbox`, and `returntype` are global-only; a project `trust` is honored only under the global `project-trust under-cwd` gate, fenced to the project directory | A project cannot alter the execution boundary or output mode; per-repo trust stays inside the repo tree |
+| Loosening controls     | `trust`, `sandbox`, `stdin`, `returntype`, and `project-trust` are global-only; a project `trust` is honored only under the global `project-trust under-cwd` gate, fenced to the project directory | A project cannot alter the execution boundary or output mode; per-repo trust stays inside the repo tree |
 | Project integrity      | Hash normalized tiers, including honored project `trust` lines, and verify a read-only attestation store | Workspace edits fail closed until approved by an operator                          |
 | Installation           | Engine, rules, and attestations below `$HOME/.shizo`, read-only in the sandbox | The agent cannot replace the gate; its registration is protected by the profile    |
 | Embedded docs          | `docs/*.md` compiled into the binary through a root-level embed package      | `shizo docs` serves the design reference from a bare release install, no source checkout needed |
@@ -139,15 +139,18 @@ that can edit both policy and records makes verification meaningless.
   rule text, not directory contents, so an attested `trust node_modules/.bin`
   blesses whatever binary lands there afterward: a poisoned dependency, or a
   file the agent writes itself, since the project tree is writable in the
-  sandbox. The fence is lexical, so a trusted directory may be a symlink that
-  leads out of the project. Allow rules with a bare name match by basename, so a
-  global `allow git status ANY` also admits a `git` in a project-trusted
-  directory — called by path, or by bare name when `PATH` lists that directory
-  first. The global `PATH` snapshot does not cover project directories, so such
-  an ordering change goes unnoticed. The operator opts into all of this per
-  machine. Leaving the gate `off` avoids it; under the gate, writing no allow
-  rule for repo-local tools keeps them at `ask`, provided the allow rules for
-  system tools name absolute paths (`allow /usr/bin/git status ANY`).
+  sandbox. Under `dangerously-none`, which skips attestation, the agent can add
+  the `trust` line too. The fence is lexical, so a trusted directory may be a
+  symlink that leads out of the project; `shizo validate` warns about one, but
+  the hook does not check for a later swap. Allow rules with a bare name match
+  by basename, so a global `allow git status ANY` also admits a `git` in a
+  project-trusted directory — called by path, or by bare name when `PATH` lists
+  that directory first. The global `PATH` snapshot does not cover project
+  directories, so such an ordering change goes unnoticed. The operator opts into
+  all of this per machine. Leaving the gate `off` avoids it; under the gate,
+  writing no allow rule for repo-local tools keeps them at `ask`, provided the
+  allow rules for system tools name absolute paths (`allow /usr/bin/git status
+  ANY`).
 - Write containment admits any redirect below `cwd`, so an allowed `echo` can
   rewrite `.git/config` or `.claude/settings.json` unless the sandbox keeps them
   read-only. A writable workspace turns auto-allowed `git` subcommands into
@@ -188,12 +191,13 @@ fail closed.
 
 ## Validation
 
-`shizo validate` is an operator-only linter, separate from hook evaluation.
-It reuses the runtime line parser but continues after errors to report all of
-them. Its semantic warnings are deliberately conservative: duplicates, ignored
-project directives (including `trust` lines the gate or fence drops), absent
-trust directories, rules for unconditional-deny or safe-builtin commands, and
-allow rules provably covered by a deny. Uncertain shadowing is not reported.
+`shizo validate` is an operator-only linter, separate from hook evaluation. It
+reuses the runtime line parser but continues after errors to report all of them.
+Its semantic warnings are deliberately conservative: duplicates, ignored project
+directives (including `trust` lines the gate or fence drops), absent trust
+directories, project trust directories that a symlink leads elsewhere, rules for
+unconditional-deny or safe-builtin commands, and allow rules provably covered by
+a deny. Uncertain shadowing is not reported.
 
 ## Recovery
 

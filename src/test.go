@@ -112,6 +112,7 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			Commands: logs,
 			Decision: outcome.Kind.String(),
 			Reason:   outcome.Reason,
+			Ignored:  cfg.ignoredTexts(),
 		}, "", "  ")
 		fmt.Fprintln(stdout, string(b))
 	} else {
