@@ -50,6 +50,11 @@ type environ struct {
 	sandboxed bool     // NONO_CAP_FILE present
 }
 
+// heredocReason names the ways out, so that an agent rewrites the command
+// instead of trying other heredoc spellings.
+const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
+	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
+
 // decide runs the evaluation pipeline §2 steps 2-13 and returns the aggregated
 // outcome plus per-command log records.
 func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
@@ -64,18 +69,21 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	}
 
 	// step 4 — parse
-	f, err := syntax.NewParser().Parse(strings.NewReader(command), "command")
+	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
 	if err != nil {
 		return Outcome{kindDeny, "parse error: " + err.Error()}, nil
 	}
 
-	// steps 4-8 — extract
+	// steps 5-8 — extract
 	ex := extract(f)
 	if ex.hasFuncDecl {
 		return Outcome{kindDeny, "function declarations are not allowed (a function may shadow a trusted name)"}, nil
 	}
-	if ex.hasOpenHdoc {
-		return Outcome{kindDeny, "unclosed here-document (bash may end it earlier and run the rest)"}, nil
+	if ex.hasHeredoc {
+		return Outcome{kindDeny, heredocReason}, nil
+	}
+	if m := boundaryMismatch(command, f); m != "" {
+		return Outcome{kindDeny, m + " is not allowed (bash may end it earlier and run the rest)"}, nil
 	}
 	for _, x := range ex.funsubs {
 		if !plainFunsub(command, x) {
@@ -138,7 +146,7 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 
 	// step 7 over every word in the AST, argv included. An argv expansion was
 	// already denied above with a reason naming the command, which escalate
-	// keeps; this catches the rest ([[ ]], case, loop lists, redirects, heredocs).
+	// keeps; this catches the rest ([[ ]], case, loop lists, redirects).
 	if ex.hasExpansion {
 		out = escalate(out, Outcome{kindDeny, "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"})
 	}
