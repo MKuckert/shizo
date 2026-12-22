@@ -289,7 +289,9 @@ shizo info --cwd DIR --project-rules-path
 ```
 
 `info` prints where this install resolves its rules, attestations, logs, engine,
-and hook command, so scripts and troubleshooting need not hardcode `~/.shizo`.
+and hook command, so scripts and troubleshooting need not hardcode `~/.shizo`. It
+also prints the source hashes that installed pi and OpenCode extensions compare
+with their own to warn when they are out of date.
 
 ### Read the docs
 

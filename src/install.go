@@ -35,8 +35,9 @@ Claude Code settings file, merging into whatever is already there; it writes
 the wrapper next to the binary from the embedded source if missing.
 pi-extension copies the embedded pi extension into pi's extension directory
 with the materialized wrapper path written in (docs/PI.md), and creates
-shizo.sh next to the binary if missing; a previous render with a stale path
-is updated in place, any other existing file is refused.
+shizo.sh next to the binary if missing. The file ends in a checksum marker: an
+untouched previous install (older source, stale wrapper path) is updated in
+place, a hand-edited or foreign file is refused.
 opencode-plugin copies the embedded OpenCode plugin into OpenCode's plugin
 directory with the same idempotent render (docs/OPENCODE.md).
 claude-skill writes the embedded shizo agent skill for Claude Code;
@@ -230,57 +231,56 @@ func brewOptDir(dir string) string {
 	return filepath.Join(filepath.Dir(cellar), "opt", filepath.Base(formula), "bin")
 }
 
-// wrapperPlaceholder is the quoted token in the embedded agent extensions that
-// renderExtension replaces with the materialized wrapper path, so the installed
-// extension spawns the wrapper this install wrote (docs/PI.md,
-// docs/OPENCODE.md).
-const wrapperPlaceholder = `"__SHIZO_WRAPPER__"`
+// Quoted tokens in the embedded agent extensions that renderExtension
+// replaces: the materialized wrapper path, so the installed extension spawns
+// the wrapper this install wrote, and the source hash it compares with
+// `shizo info` to notice it is stale (docs/PI.md, docs/OPENCODE.md).
+const (
+	wrapperPlaceholder = `"__SHIZO_WRAPPER__"`
+	sourcePlaceholder  = `"__SHIZO_SOURCE__"`
+)
 
-// renderExtension returns src with the materialized wrapper path substituted
-// for the placeholder. The path is JSON-quoted, a valid TS and JS string
-// literal that escapes any special characters.
+// extensionMarkerFmt is the trailing checksum line of a rendered extension, a
+// comment in both TS and JS (see withMarker).
+const extensionMarkerFmt = "// shizo install: sha256=%x\n"
+
+// sourceHash identifies an embedded extension source. A content hash, not the
+// version: `version` is "dev" for every plain build, and most releases leave
+// the extensions unchanged. Pure.
+func sourceHash(src []byte) string {
+	return fmt.Sprintf("%x", sha256.Sum256(src))
+}
+
+// renderExtension returns src with its own hash and the materialized wrapper
+// path substituted for the placeholders, followed by a checksum marker. The
+// path is JSON-quoted, a valid TS and JS string literal that escapes any
+// special characters. Pure.
 func renderExtension(src []byte, wrapperPath string) ([]byte, error) {
-	if n := bytes.Count(src, []byte(wrapperPlaceholder)); n != 1 {
-		return nil, fmt.Errorf("embedded extension has %d placeholders, want 1", n)
+	for _, ph := range []string{wrapperPlaceholder, sourcePlaceholder} {
+		if n := bytes.Count(src, []byte(ph)); n != 1 {
+			return nil, fmt.Errorf("embedded extension has %d %s placeholders, want 1", n, ph)
+		}
 	}
 	quoted, err := json.Marshal(wrapperPath)
 	if err != nil {
 		return nil, err
 	}
-	return bytes.Replace(src, []byte(wrapperPlaceholder), quoted, 1), nil
+	b := bytes.Replace(src, []byte(sourcePlaceholder), []byte(`"`+sourceHash(src)+`"`), 1)
+	b = bytes.Replace(b, []byte(wrapperPlaceholder), quoted, 1)
+	return withMarker(b, extensionMarkerFmt), nil
 }
 
-// renderedWrapperPath returns the wrapper path substituted into a rendered
-// extension, and true if b is exactly such a render — the embedded source
-// with the placeholder replaced by one JSON string. Anything else (a hand
-// edit, another tool's file) is not a render.
-func renderedWrapperPath(src, b []byte) (string, bool) {
-	ph := []byte(wrapperPlaceholder)
-	i := bytes.Index(src, ph)
-	if i < 0 {
-		return "", false
-	}
-	pre, post := src[:i], src[i+len(ph):]
-	if !bytes.HasPrefix(b, pre) || !bytes.HasSuffix(b, post) {
-		return "", false
-	}
-	if len(b) < len(pre)+len(post) {
-		return "", false
-	}
-	var path string
-	if err := json.Unmarshal(b[len(pre):len(b)-len(post)], &path); err != nil {
-		return "", false
-	}
-	return path, true
-}
+// isExtensionRender reports whether b is an untouched extension render from
+// any shizo version (see hasMarker). Pure.
+func isExtensionRender(b []byte) bool { return hasMarker(b, extensionMarkerFmt) }
 
 // installExtension copies the embedded agent extension into target with the
 // materialized wrapper path written in (docs/PI.md, docs/OPENCODE.md). The
 // extension spawns that wrapper on every shell call, so a bare release binary
 // self-installs completely — including on a no-op re-run. Idempotent: an
-// identical regular file is left alone; a previous render with a different
-// wrapper path (the binary moved) is updated in place; any other existing
-// file is refused, never overwritten. Stale symlinks from older installs are
+// identical regular file is left alone; an untouched previous render
+// (isExtensionRender: an older source, or the binary moved) is updated in
+// place; any other existing file is refused, never overwritten. Stale symlinks from older installs are
 // replaced by the regular copy so they cannot dangle. The replacement is
 // written to a temp file and renamed into place, so an existing extension is
 // never missing or partially written.
@@ -306,12 +306,13 @@ func installExtension(project, global string, src []byte, kind string, useGlobal
 			return 1
 		}
 		if !bytes.Equal(cur, rendered) {
-			if _, ok := renderedWrapperPath(src, cur); !ok {
+			if !isExtensionRender(cur) {
 				fmt.Fprintf(stderr, "install: %s already exists with different content — fix or move it first\n", target)
 				return 1
 			}
-			// A previous render with a different wrapper path (the binary
-			// moved since): update in place, like claude-hook's stale entry.
+			// A previous render of an older source or with a different wrapper
+			// path (the binary moved since): update in place, like
+			// claude-hook's stale entry.
 		} else if fi, lerr := os.Lstat(target); lerr != nil || fi.Mode()&os.ModeSymlink == 0 {
 			fmt.Fprintf(stdout, "already installed -> %s\n", target)
 			return 0
@@ -363,25 +364,32 @@ func atomicWrite(target string, b []byte) error {
 // goes at the end, as an HTML comment markdown renderers hide.
 const skillMarkerFmt = "<!-- shizo install: sha256=%x -->\n"
 
-// renderSkill returns src (newline-terminated) followed by its checksum
-// marker. Pure.
-func renderSkill(src []byte) []byte {
+// renderSkill returns src followed by its checksum marker. Pure.
+func renderSkill(src []byte) []byte { return withMarker(src, skillMarkerFmt) }
+
+// isSkillRender reports whether b is an untouched skill render from any shizo
+// version (see hasMarker). Pure.
+func isSkillRender(b []byte) bool { return hasMarker(b, skillMarkerFmt) }
+
+// withMarker returns src (newline-terminated) followed by a marker line: format
+// applied to the sha256 of every byte before it. Pure.
+func withMarker(src []byte, format string) []byte {
 	body := append([]byte{}, src...)
 	if len(body) > 0 && body[len(body)-1] != '\n' {
 		body = append(body, '\n')
 	}
-	return fmt.Appendf(body, skillMarkerFmt, sha256.Sum256(body))
+	return fmt.Appendf(body, format, sha256.Sum256(body))
 }
 
-// isSkillRender reports whether b is an untouched render from any shizo
-// version: its last line is a marker whose hash matches everything before
-// it. A hand edit anywhere, a missing marker, or a foreign file is not. Pure.
-func isSkillRender(b []byte) bool {
+// hasMarker reports whether b's last line is a marker whose hash matches
+// everything before it. A hand edit anywhere, a missing marker, or a foreign
+// file is not. Pure.
+func hasMarker(b []byte, format string) bool {
 	if len(b) == 0 || b[len(b)-1] != '\n' {
 		return false
 	}
 	body := b[:bytes.LastIndexByte(b[:len(b)-1], '\n')+1]
-	return bytes.Equal(b[len(body):], fmt.Appendf(nil, skillMarkerFmt, sha256.Sum256(body)))
+	return bytes.Equal(b[len(body):], fmt.Appendf(nil, format, sha256.Sum256(body)))
 }
 
 // skillTarget is <root>/skills/shizo/SKILL.md, root (.claude or .agents)

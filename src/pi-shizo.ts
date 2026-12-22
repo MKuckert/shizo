@@ -2,13 +2,22 @@
 // Routes every bash tool call through the shizo.sh hook wrapper: allow and deny
 // are enforced; ask and "no decision" fall back to a user confirm. Fail-closed:
 // any wrapper failure, unparseable output, or confirm-less (headless) ask blocks.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 
 // `shizo install pi-extension` substitutes the wrapper path it materialized
 // for __SHIZO_WRAPPER__ (docs/PI.md); SHIZO_HOOK still overrides at runtime.
 const HOOK = process.env.SHIZO_HOOK ?? "__SHIZO_WRAPPER__";
+
+// `shizo install pi-extension` also stamps the sha256 of the source this copy was
+// rendered from; `shizo info` reports the hash of the source built into the
+// installed binary (docs/PI.md).
+const SOURCE = "__SHIZO_SOURCE__";
+const HASH = /^[0-9a-f]{64}$/;
+const STALE =
+  "shizo: this extension is out of date — re-run `shizo install pi-extension` (add --global for a global install) and restart pi";
 
 type Verdict = { kind: "allow" | "deny" | "ask" | "none"; reason: string };
 
@@ -45,7 +54,33 @@ function runHook(command: string, cwd: string, sessionId: string): Promise<Verdi
   });
 }
 
+// Compares SOURCE with the binary next to the wrapper. Advisory only: anything
+// but a definite mismatch — no binary, one without this key, a timeout, an
+// unrendered source — is "not stale". A non-absolute HOOK is skipped, since its
+// sibling would resolve to a project-controlled ./shizo.
+function isStale(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!HASH.test(SOURCE) || !path.isAbsolute(HOOK)) return resolve(false);
+    const bin = path.join(path.dirname(HOOK), "shizo");
+    execFile(bin, ["info", "--pi-extension-hash"], { timeout: 5000 }, (err, stdout) => {
+      const want = String(stdout).trim();
+      resolve(!err && HASH.test(want) && want !== SOURCE);
+    });
+  });
+}
+
 export default function (pi: ExtensionAPI) {
+  // Once per session (/reload continues one), never awaited, no part in the
+  // gate decision. Without a UI there is nobody to warn.
+  pi.on("session_start", (event, ctx) => {
+    if (event.reason === "reload" || !ctx.hasUI) return;
+    isStale()
+      .then((stale) => {
+        if (stale) ctx.ui.notify(STALE, "warning");
+      })
+      .catch(() => {}); // e.g. ctx went stale: the session was replaced
+  });
+
   pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
 
