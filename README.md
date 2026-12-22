@@ -32,10 +32,13 @@ The design depends on two deployment properties:
   the sandbox protects the engine, global rules, and attestations from writes
   while limiting filesystem and network reach. `shizo` supplements that
   boundary; it does not replace it.
-- **Shell state does not persist between tool calls** and hook input `cwd`
-  reflects the command's actual working directory. These properties make it
+- **Variables and functions do not persist between tool calls** and hook input
+  `cwd` reflects the command's actual working directory. These properties make it
   practical to reject assignments and functions and meaningful to enforce
-  redirect containment and relative-path resolution.
+  redirect containment and relative-path resolution. A `cd` may persist: Claude
+  Code carries it over to later calls, and the project tier is read only from
+  `cwd`, so set `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` under `env` in its
+  `settings.json` to keep project rules in force.
 
 Together, the sandbox and the static rule layer produce three outcomes:
 - **allow** for known-safe commands (no prompt),
@@ -303,6 +306,10 @@ warnings instead of failures — `--strict` promotes them. A path that cannot
 even be inspected (permission error, symlink loop) is a failed warning with
 the diagnostic, not a skip. A writable project tier is informational:
 attestation backstops it, and any tamper flips the hash into a deny-all.
+
+Run from a Claude Code session, selfcheck also warns when
+`CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` is off. It can only judge the
+environment it inherits, so elsewhere the check reports `N/A`.
 
 ### Resolved paths
 

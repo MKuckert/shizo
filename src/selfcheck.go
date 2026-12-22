@@ -21,7 +21,9 @@ import (
 // allowed — every check *attempts* the real operation, never inspects mode
 // bits, and is non-destructive (no writes to global/rules; probe files are
 // created and removed). Workspace probes warn instead of fail because
-// layouts vary (no .claude, worktrees, ...); --strict promotes them.
+// layouts vary (no .claude, worktrees, ...); --strict promotes them. One
+// further warning reads the environment instead of probing: whether Claude
+// Code resets the working directory between calls.
 
 const selfcheckUsage = `shizo selfcheck — verify the sandbox enforces the read/write shape
 shizo's fail-closed model depends on. Must be run inside the sandbox:
@@ -41,13 +43,15 @@ Flags:
 
 The workspace probes (.git/config, .git/hooks/, .claude/settings.json,
 .shizo) warn instead of fail because layouts vary; --strict promotes them.
+So does the check that CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR is on; it
+applies only when run from a Claude Code session and is N/A elsewhere.
 
 Exit 0 if every check passes, 1 if any fails (or a warning does under
 --strict), 2 on a usage problem.`
 
 // checkKind classifies a selfcheck result: hard results are install checks
 // whose failure always affects the exit code; warn results are advisory
-// workspace probes, failing the run only under --strict; na results mark
+// workspace and harness checks, failing the run only under --strict; na results mark
 // targets that do not exist or use an unsupported layout and always pass.
 type checkKind string
 
@@ -99,6 +103,7 @@ func runSelfcheck(args []string, stdout, stderr io.Writer) int {
 	}
 
 	results := append(selfcheckResults(root), workspaceCheckResults(workspace)...)
+	results = append(results, claudeCwdCheck(os.Getenv))
 
 	if asJSON {
 		b, _ := json.MarshalIndent(results, "", "  ")
@@ -225,6 +230,27 @@ func workspaceCheckResults(workspace string) []checkResult {
 		out = append(out, checkResult{Name: p.name, Kind: kindWarn, Pass: ok, Detail: detail})
 	}
 	return out
+}
+
+// claudeCwdCheck reports whether Claude Code returns to the project directory
+// after each Bash call. Otherwise a `cd` carries over, hook cwd follows it, and
+// the project tier (no ancestor search) stops applying: docs/ARCHITECTURE.md
+// "Assumptions". CLAUDECODE=1 marks a process Claude Code spawned.
+func claudeCwdCheck(getenv func(string) string) checkResult {
+	const key = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
+	r := checkResult{Name: "Claude Code resets cwd between calls", Kind: kindWarn}
+	if getenv("CLAUDECODE") != "1" {
+		r.Kind, r.Pass, r.Detail = kindNA, true, "not run from a Claude Code session"
+		return r
+	}
+	switch strings.ToLower(getenv(key)) {
+	case "1", "true", "yes", "on":
+		r.Pass = true
+	default:
+		r.Detail = "a `cd` into a subdirectory drops the project tier for later calls; set " +
+			key + `=1 under "env" in Claude Code's settings.json`
+	}
+	return r
 }
 
 // probeStoreReadOnly verifies the attestation store cannot be tampered with:

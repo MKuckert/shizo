@@ -32,7 +32,8 @@ calls, and hook `cwd` follows it. Resolution and containment stay correct, but
 the project tier is looked up in `cwd` without an ancestor search, so it stops
 applying once the session has moved into a subdirectory.
 `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` returns to the original directory
-after each call and keeps the project tier in force.
+after each call and keeps the project tier in force; `shizo selfcheck`, run from
+a Claude Code session, warns when it is not set.
 
 ## Design choices
 
