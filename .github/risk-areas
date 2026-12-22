@@ -3,7 +3,7 @@
 # Most critical first; reports keep this order.
 
 area decision-pipeline Turns a command into allow, ask or deny. Check that nothing unverified can reach allow and that a deny still wins.
-file src/policy.go src/extract.go src/match.go src/resolve.go
+file src/policy.go src/boundary.go src/extract.go src/match.go src/resolve.go
 
 area harness-output Delivers the decision to each harness. Check that a deny, a crash and garbage output all still block.
 file src/harness*.go src/shizo.sh src/pi-shizo.ts src/opencode-shizo.js
