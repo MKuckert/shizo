@@ -19,9 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # No checkout: the action reads the diff and the base branch's
-      # .reviewmap.json from the API. Pinned to a reviewed commit (1.18.0),
-      # because it runs with write access to pull requests.
-      - uses: yuvraj-ships/reviewmap@b6574adf6a059ea839e6d6e8681a4fc8d5b65235
+      # .reviewmap.json from the API. Pinned to a reviewed commit (1.16.0),
+      # because it runs with write access to pull requests. The v1 tag and
+      # 1.17.0 to 1.18.0 fail to load: their action.yml is not valid YAML.
+      - uses: yuvraj-ships/reviewmap@9b43f889c6aa5e22762a21b7e3c6cf164e16800a
         with:
           launch-check: false # aimed at web and mobile apps
           scope: false
