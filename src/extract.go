@@ -46,7 +46,7 @@ type extractedCmd struct {
 // writeRedirect is a write-target redirection collected for containment (§2 step 12).
 type writeRedirect struct {
 	target       string // resolved literal target ("" if unverifiable)
-	unverifiable bool   // ParamExp/CmdSubst in the target -> deny
+	unverifiable bool   // expansion, substitution, leading `~`, or glob in the target -> deny
 }
 
 type extraction struct {
@@ -240,6 +240,10 @@ func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
 	text, kind := resolveWord(r.Word, true)
 	if kind != kindLiteral {
 		// ParamExp/CmdSubst target: cannot verify containment -> deny.
+		return writeRedirect{unverifiable: true}, true
+	}
+	// Bash writes `~/x` to $HOME, and `.?/x` may match `../x`.
+	if shape := unquotedShape(r.Word); strings.HasPrefix(shape, "~") || strings.ContainsAny(shape, "*?[") {
 		return writeRedirect{unverifiable: true}, true
 	}
 	return writeRedirect{target: text}, true

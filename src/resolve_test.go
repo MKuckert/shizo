@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -102,6 +103,39 @@ func TestResolveNotFound(t *testing.T) {
 	res := resolveCommand("definitely-not-a-real-binary-xyz", nil, "/", t.TempDir())
 	if res.err == "" {
 		t.Error("missing binary should deny")
+	}
+}
+
+// Bash follows a symlink before `..` and expands `~`, so both would run a
+// different file than the cleaned path (§2 step 10).
+func TestResolveUnresolvablePath(t *testing.T) {
+	cwd := t.TempDir()
+	bin := filepath.Join(cwd, "bin")
+	mkExe(t, bin, "tool")
+	mkExe(t, filepath.Join(cwd, "~", "bin"), "tool")
+	trusted := []string{bin, filepath.Join(cwd, "~", "bin")}
+	for _, tc := range []struct {
+		name string
+		want string // substring of the deny reason; "" resolves
+	}{
+		{"./link/../bin/tool", "'..'"},
+		{"bin/../bin/tool", "'..'"},
+		{"../" + filepath.Base(cwd) + "/bin/tool", "'..'"},
+		{cwd + "/link/../bin/tool", "'..'"},
+		{"~/../bin/tool", "'~'"},
+		{"~/bin/tool", "'~'"},
+		{"~user/bin/tool", "'~'"},
+		{"~+/bin/tool", "'~'"},
+		{"~-/bin/tool", "'~'"},
+		{"./bin/tool", ""},
+		{"bin//./tool", ""},
+		{bin + "/tool", ""},
+		{"./~/bin/tool", ""}, // not leading: Bash keeps it literal
+	} {
+		res := resolveCommand(tc.name, trusted, cwd, "")
+		if tc.want == "" && res.err != "" || tc.want != "" && !strings.Contains(res.err, tc.want) {
+			t.Errorf("%q: got %+v, want reason containing %q", tc.name, res, tc.want)
+		}
 	}
 }
 

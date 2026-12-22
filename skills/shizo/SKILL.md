@@ -192,7 +192,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
   (`{a,b}`, `{1..3}`), `$'\…'` escapes, assignments (`FOO=1 cmd`, `export`),
   function declarations, `${ cmd; }` with quotes, comments, or newlines
   inside (use `$(cmd)`), unclosed heredocs,
-  non-literal write redirects, writes outside `cwd`/`$TMPDIR`/`/tmp` (except
+  command paths with `..` or a leading `~`,
+  non-literal write redirects (`> ~/x`, globs), writes outside `cwd`/`$TMPDIR`/`/tmp` (except
   `/dev/null|stdout|stderr`), any write redirect in a list containing `cd`,
   stdin into a compound command.
 
