@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -348,6 +349,12 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 		{"ls <<-EOF\n\t\\\nEOF\ngit push\nEOF\n", kindDeny},
 		{"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n", kindDeny},
 		{"ls $(ls <<EOF\nx\nEOF)\ngit push\nEOF\n)", kindDeny},
+		{"ls $(ls <<EOF\nx\nEOF )\ngit push\nEOF\n)", kindDeny},
+		{"ls $(ls <<'EOF'\nx\nEOF\t)\ngit push\nEOF\n)", kindDeny},
+		{"ls $(ls <<EOF\nx\nEOFx)\ngit push\nEOF\n)", kindDeny},
+		{"ls $(ls <<EOF\nx\nEOF #)\ngit push\nEOF\n)", kindDeny},
+		{"ls $(ls <<EOF\nx\nEOF \\\n)\ngit push\nEOF\n)", kindDeny},
+		{"ls <(ls <<-EOF\nx\n\tEOF )\ngit push\nEOF\n)", kindDeny},
 		{"ls <<$'EOF'\nEOF\ngit push\n$EOF\n", kindDeny},
 		{"ls `ls <<EOF\nx\nEOF\n`", kindDeny},
 		// a quoted backquote still ends a backquoted substitution
@@ -367,6 +374,7 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 		{"ls <<EOF\nx $(git status) y\nEOF\n", kindAllow},
 		{"ls <<EOF\n\na \\\nb\n\nEOF\ngit status", kindAllow},
 		{"ls <<-EOF\n\ta\n\tEOF\n", kindAllow},
+		{"ls <<EOF\nEOF )\nEOFx\nEOF\n", kindAllow}, // outside $(…) the line must match exactly
 		{"ls <<\\EOF\nx\\\nEOF\n", kindAllow},
 		{"ls <<A <<B\na\nA\nb\nB\n", kindAllow},
 		{"git status -m \"$(ls <<'EOF'\nit's 1) \"x\" `y` # z\nEOF\n)\"", kindAllow},
@@ -384,10 +392,21 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 // fails open in some harnesses.
 func TestPolicyNestedHeredocBudget(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
-	const depth = 1000
-	cmd := strings.Repeat("ls <<E\n$(", depth) + strings.Repeat(")\nE\n", depth)
-	if got, _ := decide(cmd, t.TempDir(), cfg, env); got.Kind != kindDeny {
-		t.Errorf("got %s (%s) want deny", got.Kind, got.Reason)
+	// Distinct delimiters, so that every boundary verifies on its own.
+	nested := func(depth int) string {
+		var open, end strings.Builder
+		for i := range depth {
+			fmt.Fprintf(&open, "ls <<E%d_\n$(", i)
+			fmt.Fprintf(&end, ")\nE%d_\n", depth-1-i)
+		}
+		return open.String() + end.String()
+	}
+	if got, _ := decide(nested(5), t.TempDir(), cfg, env); got.Kind != kindAllow {
+		t.Errorf("shallow: got %s (%s) want allow", got.Kind, got.Reason)
+	}
+	got, _ := decide(nested(1000), t.TempDir(), cfg, env)
+	if got.Kind != kindDeny || !strings.Contains(got.Reason, "deeply nested") {
+		t.Errorf("deep: got %s (%s) want the budget deny", got.Kind, got.Reason)
 	}
 }
 

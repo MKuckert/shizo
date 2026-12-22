@@ -63,7 +63,9 @@ func boundaryMismatch(command string, f *syntax.File) string {
 			}
 			if bquotes > 0 {
 				reason = "here-document inside backquotes"
-			} else if budget < 0 || !hdocEndVerified(command, x, substs > 0) {
+			} else if budget < 0 {
+				reason = "deeply nested here-document"
+			} else if !hdocEndVerified(command, x, substs > 0) {
 				reason = "here-document whose end cannot be verified"
 			}
 		}
@@ -116,8 +118,9 @@ func hdocEndVerified(command string, r *syntax.Redirect, inSubst bool) bool {
 		if line == delim {
 			return strings.Trim(command[pos:end], "\t") == ""
 		}
-		// inside $(…) Bash also accepts the closing parenthesis on that line
-		if inSubst && strings.HasPrefix(line, delim+")") {
+		// Inside $(…) Bash may close at a line that only starts with the
+		// delimiter: `EOF)`, `EOF )`, `EOFx)`, `EOF #)`.
+		if inSubst && strings.HasPrefix(line, delim) {
 			return false
 		}
 		if next >= len(command) {
