@@ -20,11 +20,19 @@ The design depends on two deployment properties:
   should stop, and unfamiliar but statically valid commands should retain a
   human backstop. This produces the `allow`/`deny`/`ask` outcome model.
 
-The Bash integration also assumes that shell state does not persist between tool
-calls and that hook input `cwd` is the command's actual working directory. The
-first makes rejecting assignments and functions practical; the second makes
-relative resolution and redirect containment meaningful. These controls must be
-revisited if either behavior changes.
+The Bash integration also assumes that variables and functions do not persist
+between tool calls and that hook input `cwd` is the command's actual working
+directory. The first makes rejecting assignments and functions practical; the
+second makes relative resolution and redirect containment meaningful. These
+controls must be revisited if either behavior changes.
+
+The working directory itself may persist. In Claude Code's main session, a `cd`
+that ends inside the project or an additional directory carries over to later
+calls, and hook `cwd` follows it. Resolution and containment stay correct, but
+the project tier is looked up in `cwd` without an ancestor search, so it stops
+applying once the session has moved into a subdirectory.
+`CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` returns to the original directory
+after each call and keeps the project tier in force.
 
 ## Design choices
 
@@ -157,6 +165,20 @@ that can edit both policy and records makes verification meaningless.
   arbitrary execution and lets the agent unregister the hook. Containment is
   lexical, so a redirect through a symlink below `cwd` (`link/x`, `link/../x`)
   writes wherever the link leads; only the sandbox limits that.
+- Auto-allowed `git` trusts the configuration of whichever repository it finds,
+  and only the workspace `.git` is kept read-only. An agent that can write a
+  directory can plant a repository there with plain file writes, either as
+  `.git/config` or as a bare layout without a `.git` entry. `cd src/x && git
+  status` then runs its `core.fsmonitor` command. Execution stays inside the
+  sandbox but escapes the rules, including their denies. Neither
+  denying `cd` out of `cwd` nor a rule closes this: the planted repository can
+  sit below `cwd`, the `cd` can be a separate earlier call, and `cd` is a safe
+  builtin that no rule matches. Policies that already allow running code from
+  writable directories, such as a test runner, lose nothing further; stricter
+  ones should leave `git` at `ask`.
+- A `cd` that persists between calls drops the project tier, including its
+  denies, for the calls that follow. Rules that must always hold belong in the
+  global tier.
 - `automode` delegates unmatched commands to Claude Code's classifier, so its
   treatment of unknown commands replaces the guaranteed prompt.
 - OpenCode's permission defaults are permissive, so the plugin blocks an `ask`
