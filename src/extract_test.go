@@ -195,6 +195,14 @@ func TestEnvMutationParserForms(t *testing.T) {
 		// {arr[i]}> stores the fd number in an array element
 		{`: {A[0]}>/dev/null`, "{varname} redirect"},
 		{`: {A[B=1]}>&-`, "{varname} redirect"},
+		{`: {A[$(echo 0)]}>/dev/null`, "{varname} redirect"},
+		{": {A[`echo 0`]}>>f", "{varname} redirect"},
+		{`: {A[$((0))]}<f`, "{varname} redirect"},
+		{`: {A[$(echo 0)]}<>f`, "{varname} redirect"},
+		{`: {A[$(echo 0)]}>&1`, "{varname} redirect"},
+		{`: {A[B[$(echo 0)]]}>f`, "{varname} redirect"},
+		{`: '{A[0]}'>f`, ""},
+		{`: {a,b} >f`, ""},
 		// `#` inside [[ ]] must not hide the operator or what follows
 		{`[[ a#b -eq A=1 ]]`, "[[ -eq ]]"},
 		{`[[ a =~ # ]] && let A=1`, "let"},

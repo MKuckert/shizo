@@ -198,7 +198,8 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `for` and `select` loops, which assign their loop variable; C-style
   `for (( … ))` headers are arithmetic
 - `coproc`, and `{varname}` redirects, which store an fd number in a variable
-  or array element (`{arr[0]}`)
+  or array element (`{arr[0]}`);
+  an argument shaped like `{arr[…]}` in a command with a redirect counts too
 - the safe builtins' assigning forms: `printf -v`, a `printf` format with a
   `%n` conversion (which stores a byte count in the named variable), and
   `test`/`[` with `-v` or `-R`, including a `<subst>` or unquoted glob argument
@@ -210,7 +211,11 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `${ cmd; }` and `${|cmd; }` substitutions that span lines or contain quotes,
   backslashes, `#`, `<<`, or an inner `}`, because shells disagree on where
   such a form ends
-- heredocs without their closing word
+- heredocs without their closing word, inside backquotes, or with a closing line
+  that Bash would find somewhere else than the parser, such as `$(cmd)EOF`
+- backquotes nested in backquotes, and comments inside `$(…)`, `<(…)`, or
+  backquotes
+- a backslash before a CR LF line ending
 - non-literal write redirects
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,
   and `/dev/stderr`

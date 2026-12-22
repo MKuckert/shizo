@@ -126,6 +126,10 @@ func extract(f *syntax.File) extraction {
 			if x.TempFile || x.ReplyVar {
 				ex.funsubs = append(ex.funsubs, x)
 			}
+		case *syntax.Stmt:
+			if splitVarRedirect(x) {
+				mutation("{varname} redirect")
+			}
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
@@ -143,6 +147,24 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 	return ex
+}
+
+// splitVarRedirect reports whether s may hold a `{arr[$(…)]}>file` redirect.
+// The parser recognizes only a literal index and leaves any other as an
+// argument. Any such argument next to any redirect counts: comparing positions
+// would have to see through line continuations.
+func splitVarRedirect(s *syntax.Stmt) bool {
+	c, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok || len(s.Redirs) == 0 {
+		return false
+	}
+	for _, w := range c.Args {
+		shape := unquotedShape(w)
+		if strings.HasPrefix(shape, "{") && strings.HasSuffix(shape, "]}") {
+			return true
+		}
+	}
+	return false
 }
 
 // plainFunsub reports whether every shell ends the `${ cmd; }` at the same `}`

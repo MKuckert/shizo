@@ -117,6 +117,13 @@ that can edit both policy and records makes verification meaningless.
   for the shim admits the builtin. The builtins that assign variables, execute
   code, or change lookup, `cwd`, or process state are unconditionally denied;
   the remaining ones (`type`, `fg`, `kill`, …) are left to policy as harmless.
+- Commands are parsed as Bash and the parser's view is checked against Bash 3.2,
+  5.2, and 5.3. The hook does not learn which shell the harness runs, so no
+  version is enforced; constructs these versions end differently deny instead.
+  Other shells such as zsh are not covered. One Bash 3.2 difference (the version
+  macOS ships) stays open: it ends `$(…)` at an unbalanced `)` in a heredoc body,
+  so later body lines can run. Denying it would block ordinary commit messages
+  passed as `"$(cat <<'EOF' …)"`; use a newer Bash where this matters.
 - Symlink aliasing: `/usr/bin/python` symlinked to `python3` has basename
   `python`, so `deny python3 ANY` does not cover it. Closing this would
   require `realpath`, which introduces TOCTOU races and resolution cost.

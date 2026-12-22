@@ -12,6 +12,10 @@ import (
 // and an environ, for end-to-end decide() tests.
 func policyFixture(t *testing.T, extraRules string) (*config, environ, string) {
 	t.Helper()
+	// The fixture tests decisions, not the root gate: let it load as root too.
+	old := euidFn
+	euidFn = func() int { return 1000 }
+	t.Cleanup(func() { euidFn = old })
 	bin := t.TempDir()
 	for _, name := range []string{"git", "ls", "curl", "find", "grep", "rm"} {
 		mkExe(t, bin, name)
@@ -320,6 +324,70 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 		if got.Kind != tc.want {
 			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
 		}
+	}
+}
+
+// The parser and Bash must agree on where a construct ends (§2 step 5): each
+// denied command makes Bash 3.2, 5.2, or 5.3 run `git push`, which the parser
+// files as data.
+func TestPolicyBoundaryMismatch(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		// `\` CR LF is no line continuation
+		{"git status \\\r\ngit push", kindDeny},
+		// heredoc closed by a line the parser skips, or not closed where it thinks
+		{"ls <<EOF\n$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
+		{"ls <<-EOF\n\t$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
+		{"ls <<EOF\n`git status`EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
+		{"ls <<EOF\n\\\nEOF\ngit push\nEOF\n", kindDeny},
+		{"ls <<EOF\nEO\\\nF\ngit push\nEOF\n", kindDeny},
+		{"ls <<-EOF\n\t\\\nEOF\ngit push\nEOF\n", kindDeny},
+		{"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n", kindDeny},
+		{"ls $(ls <<EOF\nx\nEOF)\ngit push\nEOF\n)", kindDeny},
+		{"ls <<$'EOF'\nEOF\ngit push\n$EOF\n", kindDeny},
+		{"ls `ls <<EOF\nx\nEOF\n`", kindDeny},
+		// a quoted backquote still ends a backquoted substitution
+		{"ls `git status '\n`;git push\n'`", kindDeny},
+		{"ls `git status \"\n`;git push\n\"`", kindDeny},
+		{"ls \"`git status '\n`\";git push\n\"'`\"", kindDeny},
+		{"ls `git status \\`git status '\\`;git push;\\`'\\``", kindDeny},
+		// Bash 3.2 ends $(…) at a parenthesis in a comment
+		{"ls \"$(git status # \\\n))\ngit push)\"", kindDeny},
+		{"ls <(git status # x\n)", kindDeny},
+		// {arr[$(…)]}> assigns an array element
+		{": {PATH[$(echo 0)]}>/dev/null; git status", kindDeny},
+		{": {PATH[$(echo 0)]}\\\n>/dev/null; git status", kindDeny},
+
+		{"git status \\\n -s # x", kindAllow},
+		{"ls <<EOF\nEOF", kindAllow},
+		{"ls <<EOF\nx $(git status) y\nEOF\n", kindAllow},
+		{"ls <<EOF\n\na \\\nb\n\nEOF\ngit status", kindAllow},
+		{"ls <<-EOF\n\ta\n\tEOF\n", kindAllow},
+		{"ls <<\\EOF\nx\\\nEOF\n", kindAllow},
+		{"ls <<A <<B\na\nA\nb\nB\n", kindAllow},
+		{"git status -m \"$(ls <<'EOF'\nit's 1) \"x\" `y` # z\nEOF\n)\"", kindAllow},
+		{"ls `git status`", kindAllow},
+		{"ls {a[0]} x]}", kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// Nested heredocs must not make the boundary check quadratic: a timed-out hook
+// fails open in some harnesses.
+func TestPolicyNestedHeredocBudget(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	const depth = 1000
+	cmd := strings.Repeat("ls <<E\n$(", depth) + strings.Repeat(")\nE\n", depth)
+	if got, _ := decide(cmd, t.TempDir(), cfg, env); got.Kind != kindDeny {
+		t.Errorf("got %s (%s) want deny", got.Kind, got.Reason)
 	}
 }
 

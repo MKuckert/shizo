@@ -64,7 +64,7 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	}
 
 	// step 4 — parse
-	f, err := syntax.NewParser().Parse(strings.NewReader(command), "command")
+	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
 	if err != nil {
 		return Outcome{kindDeny, "parse error: " + err.Error()}, nil
 	}
@@ -76,6 +76,9 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	}
 	if ex.hasOpenHdoc {
 		return Outcome{kindDeny, "unclosed here-document (bash may end it earlier and run the rest)"}, nil
+	}
+	if m := boundaryMismatch(command, f); m != "" {
+		return Outcome{kindDeny, m + " is not allowed (bash may end it earlier and run the rest)"}, nil
 	}
 	for _, x := range ex.funsubs {
 		if !plainFunsub(command, x) {

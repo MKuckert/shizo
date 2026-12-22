@@ -191,7 +191,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
 - Structural denials: `$VAR`/`$((…))` anywhere, brace expansion
   (`{a,b}`, `{1..3}`), `$'\…'` escapes, assignments (`FOO=1 cmd`, `export`),
   function declarations, `${ cmd; }` with quotes, comments, or newlines
-  inside (use `$(cmd)`), unclosed heredocs,
+  inside (use `$(cmd)`), unclosed heredocs, comments inside `$(…)`,
+  nested backquotes, a backslash before CR LF,
   non-literal write redirects, writes outside `cwd`/`$TMPDIR`/`/tmp` (except
   `/dev/null|stdout|stderr`), any write redirect in a list containing `cd`,
   stdin into a compound command.

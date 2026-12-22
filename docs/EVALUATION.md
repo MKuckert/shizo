@@ -22,6 +22,12 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    without quotes, backslashes, `#`, `<<`, or an inner `}`: shells before Bash
    5.3 end it at the first unquoted `}`, so `${ cmd # } | evil` would run `evil`
    there while the parser sees a comment.
+   Other constructs deny when Bash may end them earlier than the parser, since
+   the text after Bash's end would run unchecked: a heredoc is reread line by
+   line and must close at the first line equal to its delimiter, heredocs and
+   nested backquotes inside backquotes deny, as do comments inside a
+   substitution (Bash 3.2 counts their parentheses) and a backslash before a
+   CR LF line ending, which is no line continuation in Bash.
    Stdin-fed commands are identified: the right-hand side of a pipe and commands
    with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a
