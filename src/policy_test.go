@@ -145,11 +145,54 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		{`git status > sub/x`, kindAllow},                         // nested in cwd
 		{`git status >> out.txt`, kindAllow},                      // append
 		{`git status > $DEST`, kindDeny},                          // ParamExp target
+		{`git status > ~/x`, kindDeny},                            // Bash writes to $HOME
+		{`git status >> ~+/x`, kindDeny},                          // $PWD, not tracked
+		{`git status > ~root/x`, kindDeny},                        // another user's home
+		{`git status > .?/x`, kindDeny},                           // may match ../x
+		{`git status > out[1]`, kindDeny},                         // glob
+		{`git status > "~/x"`, kindAllow},                         // quoted: literal
+		{`git status > 'out[1]?'`, kindAllow},                     // quoted: literal
+		{`git status >& /etc/passwd`, kindDeny},                   // >& writes a file unless given an fd
+		{`git status 1>&/etc/passwd`, kindDeny},                   // same with an explicit fd
+		{`git status >& ~/x`, kindDeny},                           // same with a tilde
+		{`git status >& $(git status)`, kindDeny},                 // target unknown
+		{`cd sub && ls >& out.txt`, kindDeny},                     // cd moves the base
+		{`git status >& out.txt`, kindAllow},                      // in cwd
+		{`git status 2>&1`, kindAllow},                            // fd duplication
+		{`cd sub && ls 2>&1`, kindAllow},                          // no file target
+		{`git status >&2`, kindAllow},                             // fd duplication
+		{`git status 3>&1-`, kindAllow},                           // fd move
+		{`git status 2>&-`, kindAllow},                            // fd close
+		{`git status > x~`, kindAllow},                            // not leading: literal
 		{`cd sub && ls > out.txt`, kindDeny},                      // cd moves the base
 		{`ls > out.txt; cd sub`, kindDeny},                        // cd after the write
 		{`for i in 1 2; do ls > out.txt; cd sub; done`, kindDeny}, // later iterations write from sub
 	}
 	for _, tc := range cases {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// A command path Bash resolves differently than its cleaned text (§2 step 10).
+func TestPolicyUnresolvableCommandPath(t *testing.T) {
+	cfg, env, bin := policyFixture(t, "")
+	cwd := filepath.Dir(bin)
+	rel := filepath.Base(bin)
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`./link/../` + rel + `/git status`, kindDeny},
+		{`"link/.."/` + rel + `/git status`, kindDeny},
+		{cwd + `/link/../` + rel + `/git status`, kindDeny},
+		{`~/` + rel + `/git status`, kindDeny},
+		{`./` + rel + `/git status`, kindAllow},
+		{bin + `/git status`, kindAllow},
+		{`git status ../x ~/y`, kindAllow}, // arguments are not resolved
+	} {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
 		if got.Kind != tc.want {
 			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)

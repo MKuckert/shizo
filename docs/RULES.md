@@ -170,7 +170,9 @@ Resolution happens before matching:
    entries are skipped. An absolute path is used directly, and a relative path
    containing `/` is resolved from hook `cwd`. In every case, the executable's
    containing directory must exactly belong to the trusted set. Resolution does
-   not call `realpath` or follow symlinks.
+   not call `realpath` or follow symlinks, so a path that contains `..` or
+   starts with `~` denies: `link/../bin/tool` and `~/bin/tool` may run a file
+   other than their text suggests.
 
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as
@@ -217,7 +219,8 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - backquotes nested in backquotes, and comments inside `$(…)`, `<(…)`, or
   backquotes
 - a backslash before a CR LF line ending
-- non-literal write redirects
+- non-literal write redirects, including an unquoted leading `~` (`> ~/x` writes
+  to `$HOME`) or glob character
 - writes outside `cwd`, `$TMPDIR`, or `/tmp`, except `/dev/null`, `/dev/stdout`,
   and `/dev/stderr`
 - any write redirect or relative command path (`./tool`, `bin/tool`) in a

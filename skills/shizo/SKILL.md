@@ -192,10 +192,11 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
   `{1..3}`), `$'\…'` escapes, assignments (`FOO=1 cmd`, `export`), function
   declarations, `${ cmd; }` with quotes, comments, or newlines inside (use
   `$(cmd)`), heredocs (use a quoted multi-line argument or a file, e.g.
-  `git commit -F`), comments inside `$(…)`, nested backquotes, a backslash before CR
-  LF, non-literal write redirects, writes outside `cwd`/`$TMPDIR`/`/tmp`
-  (except `/dev/null|stdout|stderr`), any write redirect in a list containing
-  `cd`, stdin into a compound command.
+  `git commit -F`), comments inside `$(…)`, nested backquotes,
+  a backslash before CR LF, command paths with `..` or a leading `~`,
+  non-literal write redirects (`> ~/x`, globs), writes outside
+  `cwd`/`$TMPDIR`/`/tmp` (except `/dev/null|stdout|stderr`), any write redirect
+  in a list containing `cd`, stdin into a compound command.
 
 If a desired workflow hits one of these, the answer is to rewrite the command
 (e.g. drop the `FOO=1` prefix, use an absolute path instead of `$HOME`), not a

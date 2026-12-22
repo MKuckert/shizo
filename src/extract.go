@@ -46,7 +46,7 @@ type extractedCmd struct {
 // writeRedirect is a write-target redirection collected for containment (§2 step 12).
 type writeRedirect struct {
 	target       string // resolved literal target ("" if unverifiable)
-	unverifiable bool   // ParamExp/CmdSubst in the target -> deny
+	unverifiable bool   // expansion, substitution, leading `~`, or glob in the target -> deny
 }
 
 type extraction struct {
@@ -256,19 +256,31 @@ func markStdinSinkCmd(cmd syntax.Command, stdinSet, compoundSink map[*syntax.Cal
 }
 
 func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
-	if !isWriteOp(r.Op) {
+	text, kind := resolveWord(r.Word, true)
+	dupFile := r.Op == syntax.DplOut && (kind != kindLiteral || !isFdTarget(text))
+	if !isWriteOp(r.Op) && !dupFile {
 		return writeRedirect{}, false
 	}
-	text, kind := resolveWord(r.Word, true)
 	if kind != kindLiteral {
 		// ParamExp/CmdSubst target: cannot verify containment -> deny.
+		return writeRedirect{unverifiable: true}, true
+	}
+	// Bash writes `~/x` to $HOME, and `.?/x` may match `../x`.
+	if shape := unquotedShape(r.Word); strings.HasPrefix(shape, "~") || strings.ContainsAny(shape, "*?[") {
 		return writeRedirect{unverifiable: true}, true
 	}
 	return writeRedirect{target: text}, true
 }
 
+// isFdTarget reports whether a `>&` target duplicates, moves, or closes a file
+// descriptor (`1`, `1-`, `-`). Bash writes to any other target as a file.
+func isFdTarget(target string) bool {
+	return target != "" && strings.Trim(strings.TrimSuffix(target, "-"), "0123456789") == ""
+}
+
 // isWriteOp reports whether the operator creates/truncates/appends a file target.
-// Fd duplication (<& >&) and heredocs/reads carry no containable file target.
+// `<&`, heredocs, and reads carry no containable file target; `>&` may, see
+// isFdTarget.
 func isWriteOp(op syntax.RedirOperator) bool {
 	switch op {
 	case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.AppClob,

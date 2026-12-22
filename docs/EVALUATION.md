@@ -73,7 +73,10 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     trusted directory. If the command list contains `cd` anywhere — in any
     position, loop, conditional, or subshell — every relative path containing
     `/` denies, since the shell would resolve it against a directory other than
-    `cwd`. The resolved absolute path is carried into step 11.
+    `cwd`. A path with a `..` component or a leading `~` denies: the kernel
+    follows a symlink before it applies `..`, and Bash expands `~`, so either
+    may run another file than the one checked. The resolved absolute path is
+    carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
@@ -81,10 +84,12 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     `STDIN`-marked rule only matches stdin-fed commands. When the result is
     `allow` and the command is stdin-fed, the outcome is downgraded to the
     `stdin` directive's value (`allow` by default).
-12. **Contain writes.** Redirect targets must be literal and stay below `cwd`,
-    `$TMPDIR`, or `/tmp`; `/dev/null`, `/dev/stdout`, and `/dev/stderr` are
-    also valid. If the command list contains `cd`, all write redirects deny.
-    Read redirects are unrestricted.
+12. **Contain writes.** Redirect targets must be literal, without an unquoted
+    leading `~` or glob character, and stay below `cwd`, `$TMPDIR`, or `/tmp`;
+    `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also valid. `>& target`
+    counts as a write unless the target is a file descriptor (`2>&1`, `>&-`).
+    If the command list contains `cd`, all write redirects deny. Read redirects
+    are unrestricted.
 13. **Aggregate and report.** Per-command results become one hook result and log
     record.
 
