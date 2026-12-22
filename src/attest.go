@@ -28,8 +28,10 @@ rules hash. With no --global, attests the project tier at FILE (default:
 <cwd>/.shizo).
 
 Run this outside the sandbox, after reviewing the rules. The hook recomputes
-the hash on every command and denies everything on any divergence. Writes to
-$SHIZO_DIR/attestations/. Never touches the hook pipeline.
+the hash on every command and denies everything on any divergence. A project
+tier's hash covers its honored trust lines, which depend on the global
+project-trust gate. Writes to $SHIZO_DIR/attestations/. Never touches the hook
+pipeline.
 
 --diff writes nothing and works inside the sandbox: it prints the tier's
 changes since its attestation as "- " (attested) and "+ " (current) lines in
@@ -117,14 +119,14 @@ func attestDiff(path string, global bool, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "attest: unreadable: %s: %s\n", path, err)
 		return 2
 	}
-	norm, reason, ok := normalizeTier(string(data), !global)
-	if !ok {
-		fmt.Fprintf(stderr, "attest: %s\n", reason)
-		return 2
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		fmt.Fprintf(stderr, "attest: %s\n", err)
+		return 2
+	}
+	norm, reason, ok := normalizeForAttest(string(data), abs, global)
+	if !ok {
+		fmt.Fprintf(stderr, "attest: %s\n", reason)
 		return 2
 	}
 	root := installRoot()
@@ -196,7 +198,7 @@ func readGlobalAttestation(root string) (tierNorm, map[string]string, string) {
 	if err != nil {
 		return tierNorm{}, nil, "global rules unreadable: " + err.Error()
 	}
-	norm, reason, ok := normalizeTier(string(data), false)
+	norm, reason, ok := normalizeTier(string(data), false, "", "")
 	if !ok {
 		return tierNorm{}, nil, "global rules failed to normalize for attestation: " + reason
 	}
@@ -227,6 +229,16 @@ func printAttested(stdout io.Writer, tier, path, recordPath string) {
 	fmt.Fprintln(stdout, col.success(fmt.Sprintf("attested %s tier %s -> %s", tier, path, recordPath)))
 }
 
+// normalizeForAttest normalizes the tier at abs as the hook would load it: a
+// project tier's honored trust lines depend on the global project-trust gate
+// and the file's own directory (the fence base).
+func normalizeForAttest(content, abs string, global bool) (tierNorm, string, bool) {
+	if global {
+		return normalizeTier(content, false, "", "")
+	}
+	return normalizeTier(content, true, projectTrustGateFor(globalRulesPath()), filepath.Dir(abs))
+}
+
 // attestPath records operator approval of the tier at path (global or project)
 // and returns its name and the record's path. `attest` and `edit` share this
 // one read → normalize → hash → write code path, so an edit's attestation is
@@ -237,14 +249,14 @@ func attestPath(path string, global bool) (tier, recordPath string, err error) {
 		return "", "", fmt.Errorf("unreadable: %s: %s", path, err)
 	}
 
-	norm, reason, ok := normalizeTier(string(data), !global)
-	if !ok {
-		return "", "", errors.New(reason)
-	}
-
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return "", "", err
+	}
+
+	norm, reason, ok := normalizeForAttest(string(data), abs, global)
+	if !ok {
+		return "", "", errors.New(reason)
 	}
 
 	tier = "project"
