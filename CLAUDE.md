@@ -26,6 +26,7 @@ under `plans/`.
 
 ```sh
 make test         # go test ./... from the repo root  — run before every commit
+make risk         # which committed changes touch a risk area
 make build        # -> dist/shizo
 make install      # installs to $HOME/.shizo (never clobbers rules)
 make install PREFIX=/tmp/x   # install elsewhere for verification
@@ -96,6 +97,8 @@ agent skill.
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
 | `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
+| `.github/risk-areas` | map of the code a human must review line by line; update it when mapped files or functions are renamed (`docs/tooling/RISK-AREAS.md`) |
+| `tools/riskareas/` | reports a branch's changes in those areas as PR comment, annotations, and HTML viewer (separate `main` package) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)

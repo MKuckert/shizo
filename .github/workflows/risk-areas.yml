@@ -1,0 +1,66 @@
+name: risk-areas
+
+# Shows changes in the areas of .github/risk-areas on every pull request
+# (docs/tooling/RISK-AREAS.md). Informs only; it never fails for a finding.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # the comment; forks get a read-only token regardless
+
+concurrency:
+  group: risk-areas-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    env:
+      BASE: origin/${{ github.base_ref }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_URL: ${{ github.event.pull_request.html_url }}
+    steps:
+      # The base branch's detector runs, so a pull request cannot weaken the
+      # check it is subject to. The head is only read as git objects.
+      - uses: actions/checkout@v7.0.0
+        with:
+          ref: ${{ github.base_ref }}
+          fetch-depth: 0
+      - run: git fetch --quiet origin "refs/pull/${{ github.event.pull_request.number }}/head"
+      # Only for a base branch without the detector, such as when it is introduced.
+      - run: test -d tools/riskareas || git checkout --quiet "$HEAD" -- tools/riskareas
+      - uses: actions/setup-go@v6.5.0
+        with:
+          go-version-file: go.mod
+      - name: Detect
+        run: |
+          go run ./tools/riskareas -base "$BASE" -head "$HEAD" -pr "$PR_URL" \
+            -md "$RUNNER_TEMP/risk.md" -html "$RUNNER_TEMP/risk-areas.html" -annotate
+          cat "$RUNNER_TEMP/risk.md" >> "$GITHUB_STEP_SUMMARY"
+      - id: viewer
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/risk-areas.html
+          archive: false
+      - name: Comment
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+          VIEWER: ${{ steps.viewer.outputs.artifact-url }}
+        run: |
+          marker='<!-- risk-areas -->'
+          {
+            printf '%s\n' "$marker"
+            cat "$RUNNER_TEMP/risk.md"
+            printf '\n**[Open the focused viewer](%s)**\n' "$VIEWER"
+          } > "$RUNNER_TEMP/comment.md"
+          id=$(gh api --paginate "$COMMENTS" --jq \
+            ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api --silent -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@"$RUNNER_TEMP/comment.md"
+          else
+            gh api --silent "$COMMENTS" -F body=@"$RUNNER_TEMP/comment.md"
+          fi

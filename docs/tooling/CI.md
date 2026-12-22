@@ -2,6 +2,7 @@
 
 CI runs on GitHub Actions (`.github/workflows/ci.yml`): `make test` on every
 push and pull request, the site deploy on `main`, and a release on `v*` tags.
+A separate workflow marks the [risk areas](RISK-AREAS.md) a pull request touches.
 
 ## goreleaser
 

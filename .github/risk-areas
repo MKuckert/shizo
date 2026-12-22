@@ -1,0 +1,36 @@
+# Risk areas: code where a wrong change breaks shizo's security promise, so a
+# human reads every changed line. Format: docs/tooling/RISK-AREAS.md.
+# Most critical first; reports keep this order.
+
+area decision-pipeline Turns a command into allow, ask or deny. Check that nothing unverified can reach allow and that a deny still wins.
+file src/policy.go src/extract.go src/match.go src/resolve.go
+
+area harness-output Delivers the decision to each harness. Check that a deny, a crash and garbage output all still block.
+file src/harness*.go src/shizo.sh src/pi-shizo.ts src/opencode-shizo.js
+symbol src dispatch hookInput
+
+area rule-loading Reads the policy and its environment. Check that every load error denies everything and that a project tier cannot loosen the global one.
+file src/rules.go
+symbol src hookRootFn defaultHookRoot currentEnviron projectRulesPathFor probeLogDir
+
+area attestation Proves an operator approved the rules. Check that no edit or forged record passes as approved.
+file src/attest_verify.go
+symbol src runAttest attestPath readGlobalAttestation writeAttestRecord readAttestRecord attestDirIn probeStoreReadOnly
+
+area gate-registration Decides whether the gate runs at all in this repo, and what agents may do here. Check for new permissions and removed hooks.
+file .claude/settings.json .shizo .sandbox/ opencode.jsonc
+
+area shipped-defaults Policy that users install. Check every new allow for ways to run arbitrary code.
+file conf/global-rules.starter conf/nono-profile.example.json conf/claude-settings.json
+
+area hook-install Edits the user's agent configuration. Check that it registers the right wrapper and keeps foreign settings.
+symbol src ensureWrapper exeDir brewOptDir renderExtension atomicWrite addBashHook writeSettings
+
+area agent-loop-approval Decides which issues an unattended agent may work on. Check that only allowlisted people can approve, and that later edits void it.
+file tools/agentloop/gate.go tools/agent-loop.sh
+
+area supply-chain Dependencies, CI and release. Check new modules, actions, permissions and secrets.
+file go.mod go.sum cmd/ssg/go.mod cmd/ssg/go.sum .goreleaser.yaml .github/workflows/
+
+area risk-areas This map and its detector. Check that no area lost coverage.
+file .github/risk-areas tools/riskareas/

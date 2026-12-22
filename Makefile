@@ -25,7 +25,7 @@ PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64
 
 SSG_SRC := cmd/ssg
 
-.PHONY: build release test install clean site
+.PHONY: build release test risk install clean site
 
 build:
 	mkdir -p "$(DIST)"
@@ -46,6 +46,16 @@ release: clean
 
 test:
 	go test ./...
+
+# Shows committed changes in the areas of .github/risk-areas
+# (docs/tooling/RISK-AREAS.md).
+BASE ?= origin/main
+
+risk:
+	mkdir -p "$(DIST)"
+	go run ./tools/riskareas -base "$(BASE)" -html "$(DIST)/risk-areas.html" -md "$(DIST)/risk-areas.md"
+	@cat "$(DIST)/risk-areas.md"
+	@echo "viewer -> $(DIST)/risk-areas.html"
 
 # Installs the binary + wrapper (read-only), and the starter global rules
 # ONLY if none exist yet — never clobbers an operator's tuned rules.
