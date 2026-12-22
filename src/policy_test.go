@@ -12,6 +12,10 @@ import (
 // and an environ, for end-to-end decide() tests.
 func policyFixture(t *testing.T, extraRules string) (*config, environ, string) {
 	t.Helper()
+	// The fixture tests decisions, not the root gate: let it load as root too.
+	old := euidFn
+	euidFn = func() int { return 1000 }
+	t.Cleanup(func() { euidFn = old })
 	bin := t.TempDir()
 	for _, name := range []string{"git", "ls", "curl", "find", "grep", "rm"} {
 		mkExe(t, bin, name)
@@ -313,8 +317,7 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`printf '100%%n\n'; git status`, // `%%` is a literal percent
 		`[ -f go.mod ] && git status`,
 		`: 2>/dev/null; git status`,
-		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
-		`printf '[%s]*?\n' x; git status`,                  // quoted glob chars: no expansion
+		`printf '[%s]*?\n' x; git status`, // quoted glob chars: no expansion
 		`[ -f '*' ] && git status`,
 		`printf $'%s' x; git status`, // $'…' without escapes is a plain literal
 		`ls -d {} x{} && git status`, // `{}` is no brace expansion
@@ -344,14 +347,6 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 		{`GIT_DIR=/tmp/evil declare y; git status`, kindDeny},
 		{`GIT_DIR=/tmp/evil export y; git status`, kindDeny},
 		{`: {PATH[0]}>/dev/null; git status`, kindDeny},
-		// bash closes the heredoc after the escaped newline and runs `git push`
-		{"git status <<EOF\n\\\nEOF\n\ngit push", kindDeny},
-		{"git status <<EOF\nhi", kindDeny},
-		{"git status <<-'EOF'\n\thi\n", kindDeny},
-		{"ls `git status <<EOF\nhi`", kindDeny},
-		{"ls $(git status <<EOF)\nhi\nEOF\n", kindAllow},
-		{"git status <<EOF\nEOF", kindAllow},
-		{"git status <<A <<-'B'\na\nA\n\tb\n\tB\n", kindAllow},
 		{`ls "$(git status)"`, kindAllow},
 		// a backslash does not continue a comment
 		{"git status # x \\\ngit push", kindDeny},
@@ -362,6 +357,84 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
 		if got.Kind != tc.want {
 			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// The parser and Bash must agree on where a construct ends (§2 step 5): each
+// denied command makes Bash 3.2, 5.2, or 5.3 run `git push`, which the parser
+// files as data.
+func TestPolicyBoundaryMismatch(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		// `\` CR LF is no line continuation
+		{"git status \\\r\ngit push", kindDeny},
+		// a quoted backquote still ends a backquoted substitution
+		{"ls `git status '\n`;git push\n'`", kindDeny},
+		{"ls `git status \"\n`;git push\n\"`", kindDeny},
+		{"ls \"`git status '\n`\";git push\n\"'`\"", kindDeny},
+		{"ls `git status \\`git status '\\`;git push;\\`'\\``", kindDeny},
+		// Bash 3.2 ends $(…) at a parenthesis in a comment
+		{"ls \"$(git status # \\\n))\ngit push)\"", kindDeny},
+		{"ls <(git status # x\n)", kindDeny},
+		// {arr[$(…)]}> assigns an array element
+		{": {PATH[$(echo 0)]}>/dev/null; git status", kindDeny},
+		{": {PATH[$(echo 0)]}\\\n>/dev/null; git status", kindDeny},
+
+		{"git status \\\n -s # x", kindAllow},
+		{"ls `git status`", kindAllow},
+		{"ls {a[0]} x]}", kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// Bash and the parser can end a heredoc at different lines, so every one denies
+// (§2 step 5), with a reason that names the alternatives.
+func TestPolicyHeredocDenied(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		"git status <<EOF\nhi\nEOF\n",
+		"git status <<'EOF'\nhi\nEOF\n",
+		"git status <<-EOF\n\thi\n\tEOF\n",
+		"git status 3<<EOF\nhi\nEOF\n",
+		"git status <<EOF\nEOF",
+		"git status <<EOF\nhi", // unclosed
+		"git status -m \"$(ls <<'EOF'\nmsg\nEOF\n)\"",
+		"ls `ls <<EOF\nx\nEOF\n`",
+		"ls <(ls <<EOF\nx\nEOF\n)",
+		"(ls <<EOF\nx\nEOF\n)",
+		// Bash ends these early and runs `git push`
+		"ls <<EOF\n$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n",
+		"ls <<EOF\n\\\nEOF\ngit push\nEOF\n",
+		"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n",
+		"ls $(ls <<EOF\nx\nEOF )\ngit push\nEOF\n)",
+		"ls $(ls <<'EOF'\nx)\ngit push\nEOF\n)", // Bash 3.2 only
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny || got.Reason != heredocReason {
+			t.Errorf("%q: got %s (%s) want the heredoc deny", cmd, got.Kind, got.Reason)
+		}
+	}
+	// here-strings have no closing line; `<<` in quotes is text; the
+	// alternatives the reason names stay usable
+	for _, cmd := range []string{
+		`git status <<< hi`,
+		`git status "<<EOF"`,
+		"git status -m 'title\n\n- it 1) works\n'",
+		`git status -m title -m body`,
+		`git status -F msg.txt`,
+	} {
+		if got, _ := decide(cmd, cwd, cfg, env); got.Kind != kindAllow {
+			t.Errorf("%q: got %s (%s) want allow", cmd, got.Kind, got.Reason)
 		}
 	}
 }

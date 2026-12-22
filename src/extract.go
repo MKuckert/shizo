@@ -53,14 +53,14 @@ type extraction struct {
 	commands    []extractedCmd
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
-	hasOpenHdoc bool // §2 step 4: a heredoc without its closing word -> deny
+	hasHeredoc  bool // §2 step 5: a `<<` or `<<-` anywhere -> deny
 	// §2 step 5: every `${ cmd;}`/`${|cmd;}`; inner commands are in commands too
 	funsubs []*syntax.CmdSubst
 	// §2 step 8: first syntax that assigns a variable later segments inherit
 	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
 	envMutation string
 	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
-	// subject/pattern, loop word list, redirect target, heredoc body -> deny
+	// subject/pattern, loop word list, redirect target -> deny
 	hasExpansion bool
 }
 
@@ -126,6 +126,10 @@ func extract(f *syntax.File) extraction {
 			if x.TempFile || x.ReplyVar {
 				ex.funsubs = append(ex.funsubs, x)
 			}
+		case *syntax.Stmt:
+			if splitVarRedirect(x) {
+				mutation("{varname} redirect")
+			}
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
@@ -133,8 +137,8 @@ func extract(f *syntax.File) extraction {
 				// `{NAME}>file` stores the allocated fd number in NAME
 				mutation("{varname} redirect")
 			}
-			if (x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc) && !x.ClosePos.IsValid() {
-				ex.hasOpenHdoc = true
+			if x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc {
+				ex.hasHeredoc = true
 			}
 			if w, ok := classifyRedirect(x); ok {
 				ex.writes = append(ex.writes, w)
@@ -143,6 +147,24 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 	return ex
+}
+
+// splitVarRedirect reports whether s may hold a `{arr[$(…)]}>file` redirect.
+// The parser recognizes only a literal index and leaves any other as an
+// argument. Any such argument next to any redirect counts: comparing positions
+// would have to see through line continuations.
+func splitVarRedirect(s *syntax.Stmt) bool {
+	c, ok := s.Cmd.(*syntax.CallExpr)
+	if !ok || len(s.Redirs) == 0 {
+		return false
+	}
+	for _, w := range c.Args {
+		shape := unquotedShape(w)
+		if strings.HasPrefix(shape, "{") && strings.HasSuffix(shape, "]}") {
+			return true
+		}
+	}
+	return false
 }
 
 // plainFunsub reports whether every shell ends the `${ cmd; }` at the same `}`
