@@ -149,7 +149,7 @@ to need later fixes [1].
 
 | Tool | Team defines critical code | Marks places inside the change | Gap compared with focus |
 | --- | --- | --- | --- |
-| [Review Map](https://github.com/yuvraj-ships/reviewmap) | Yes: paths with a level, read from the base branch | Yes, lines | No note on what to check per path, no symbols, GitHub only as documented |
+| [Review Map](https://github.com/yuvraj-ships/reviewmap) | Yes: paths with a level and a checklist of what to check, read from the base branch | Whole files; single lines only for its general rules | No symbols, follows only the new path of a rename, GitHub only |
 | [diff-sommelier](https://github.com/rwrife/diff-sommelier) | Yes: path patterns with points and a reason | Yes, ranks hunks | Mixes the team's list with general heuristics; no critical symbols |
 | [Claude Approvals](https://code.claude.com/docs/en/approvals-policy) | Yes: paths with a purpose, read from the default branch | Not described | Decides who must approve, not where to look. Paid plans, GitHub only |
 | Copilot approvals [2] | Paths it may approve | Not found | Same |
@@ -158,16 +158,17 @@ to need later fixes [1].
 | RADAR at Meta [4] | Not found | No, rates whole changes | Internal. Approves low-risk changes automatically |
 
 Review Map and diff-sommelier are very young: one star and none, 34 and 25
-commits. I read their documentation but did not run them.
+commits. I ran Review Map over 22 pull requests of this repository and read its
+source. diff-sommelier I know only from its documentation.
 
-**What is left for focus** is narrow: a reason and a review question for each
-area, symbol precision, and independence from platform and vendor. That justifies
+**What is left for focus** is narrow: symbol precision, marking the critical lines
+themselves, hints about unmapped files, and independence from platform and vendor. That justifies
 a small tool. It does not yet justify a product.
 
 | Option | For | Against |
 | --- | --- | --- |
 | **A. Pilot with the existing detector, files only** (recommended) | Little new code; tests the map itself | One more tool to look after |
-| B. Adopt Review Map | Nothing to build; also has general risk rules | Unproven project; the review question is missing |
+| B. Adopt Review Map | Nothing to build; also has general risk rules | Unproven project; marks whole files |
 | C. Contribute the missing parts to B | Shared upkeep | Depends on its maintainer; no GitLab |
 | D. CODEOWNERS or an approval policy only | Built in, can block a merge | Points at people and files, not at lines |
 | E. Let AI rank every change, no map | No upkeep; finds unmapped risk | Not repeatable, can be steered, and the team never states what matters |
@@ -191,8 +192,8 @@ lists and AI review instructions these tools expect, so a team maintains one lis
 ## Sources and confidence
 
 **Checked directly:** the figures in section 2 (a copy of the detector run over
-the pull requests, with the map from PR #51), and the documentation of Review Map,
-diff-sommelier and Claude Approvals.
+the pull requests, with the map from PR #51), Review Map's source and output, and
+the documentation of diff-sommelier and Claude Approvals.
 
 **From search summaries only,** because the originals were not reachable:
 

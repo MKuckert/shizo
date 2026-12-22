@@ -97,6 +97,7 @@ agent skill.
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
 | `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
+| `.reviewmap.json` | files a human must review closely and what to check there; update it when gate files are added or renamed (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)
