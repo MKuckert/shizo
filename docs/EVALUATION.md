@@ -17,9 +17,11 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    earlier and run the lines after it.
 5. **Walk the complete AST.** Commands and redirects are collected from lists,
    pipelines, substitutions, subshells, loops, conditionals, cases, and function
-   bodies. Any function declaration denies because it can shadow a trusted name,
-   and so does a `${ cmd; }` or `${|cmd; }` substitution, which runs its commands
-   in the current shell instead of a subshell.
+   bodies. Any function declaration denies because it can shadow a trusted name.
+   A `${ cmd; }` or `${|cmd; }` substitution denies unless it is a single line
+   without quotes, backslashes, `#`, `<<`, or an inner `}`: shells before Bash
+   5.3 end it at the first unquoted `}`, so `${ cmd # } | evil` would run `evil`
+   there while the parser sees a comment.
    Stdin-fed commands are identified: the right-hand side of a pipe and commands
    with an fd 0 redirect (`<`, `<<`, `<<-`, `<<<`, `<>`) are marked. When stdin
    feeds a compound command (block, subshell, loop, conditional) rather than a

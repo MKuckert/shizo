@@ -77,8 +77,10 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	if ex.hasOpenHdoc {
 		return Outcome{kindDeny, "unclosed here-document (bash may end it earlier and run the rest)"}, nil
 	}
-	if ex.hasFunsub {
-		return Outcome{kindDeny, "'${ …; }' command substitution is not allowed (it runs in the current shell)"}, nil
+	for _, x := range ex.funsubs {
+		if !plainFunsub(command, x) {
+			return Outcome{kindDeny, "'${ …; }' may only hold a single line without quotes, escapes, comments, heredocs, or '}' (shells disagree on where it ends)"}, nil
+		}
 	}
 	if ex.envMutation != "" {
 		return Outcome{kindDeny, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"}, nil

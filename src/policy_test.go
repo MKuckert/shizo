@@ -309,15 +309,50 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 		{"ls $(git status <<EOF)\nhi\nEOF\n", kindAllow},
 		{"git status <<EOF\nEOF", kindAllow},
 		{"git status <<A <<-'B'\na\nA\n\tb\n\tB\n", kindAllow},
-		{`ls ${ git status; }`, kindDeny},
-		{`ls "${ git status; }"`, kindDeny},
-		{`ls "${| git status; }"x`, kindDeny},
 		{`ls "$(git status)"`, kindAllow},
 		// a backslash does not continue a comment
 		{"git status # x \\\ngit push", kindDeny},
 		{`[[ a =~ # ]] && git push`, kindDeny},
 		{`[[ a == b#c ]] && git push`, kindDeny},
 		{`[[ a == b#c ]] && git status`, kindAllow},
+	} {
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// `${ cmd; }` is checked like `$(cmd)`, but only in the plain form that every
+// shell ends at the same `}` (§2 step 5).
+func TestPolicyFunsub(t *testing.T) {
+	cfg, env, _ := policyFixture(t, "")
+	cwd := t.TempDir()
+	for _, tc := range []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`ls ${ git status; }`, kindAllow},
+		{`ls "${ git status; }"`, kindAllow},
+		{`ls "a${| git status; }b"`, kindAllow},
+		{`ls ${ git status | git status; }x`, kindAllow},
+		{`ls "${ git commit; }"`, kindUndecided},
+		{`ls "${ git push; }"`, kindDeny},
+		{`ls ${ git status; } | git push`, kindDeny},
+		{`${ git status; }`, kindDeny}, // command name
+		// it runs in the current shell: assignments and cd still count
+		{`ls "${ PATH=/tmp/evil; }"; git status`, kindDeny},
+		{`ls "${ export A=1; }"; git status`, kindDeny},
+		{`ls "${ cd /tmp; }"; ./x`, kindDeny},
+		// older shells close at the first `}` and run what follows
+		{"ls ${ git status # } | git push\n}", kindDeny},
+		{"ls \"${ git status # }\" | git push\n}\"", kindDeny},
+		{"ls ${ git status <<X } | git push\nX\n}", kindDeny},
+		{`ls ${ git status } ; }`, kindDeny},
+		{`ls "${ git status '"'; }"`, kindDeny},
+		{`ls ${ git status \}; }`, kindDeny},
+		{"ls ${ git status\n}", kindDeny},
+		{`ls ${ ls ${ git status; }; }`, kindDeny},
 	} {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
 		if got.Kind != tc.want {

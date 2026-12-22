@@ -190,7 +190,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
 - Always-allowed builtins: `cd echo printf pwd true false test [ :`.
 - Structural denials: `$VAR`/`$((…))` anywhere, brace expansion
   (`{a,b}`, `{1..3}`), `$'\…'` escapes, assignments (`FOO=1 cmd`, `export`),
-  function declarations, `${ cmd; }` substitutions, unclosed heredocs,
+  function declarations, `${ cmd; }` with quotes, comments, or newlines
+  inside (use `$(cmd)`), unclosed heredocs,
   non-literal write redirects, writes outside `cwd`/`$TMPDIR`/`/tmp` (except
   `/dev/null|stdout|stderr`), any write redirect in a list containing `cd`,
   stdin into a compound command.

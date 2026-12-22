@@ -54,7 +54,8 @@ type extraction struct {
 	writes      []writeRedirect
 	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
 	hasOpenHdoc bool // §2 step 4: a heredoc without its closing word -> deny
-	hasFunsub   bool // §2 step 5: `${ cmd;}` or `${|cmd;}` anywhere -> deny
+	// §2 step 5: every `${ cmd;}`/`${|cmd;}`; inner commands are in commands too
+	funsubs []*syntax.CmdSubst
 	// §2 step 8: first syntax that assigns a variable later segments inherit
 	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
 	envMutation string
@@ -123,7 +124,7 @@ func extract(f *syntax.File) extraction {
 			ex.hasExpansion = true
 		case *syntax.CmdSubst:
 			if x.TempFile || x.ReplyVar {
-				ex.hasFunsub = true
+				ex.funsubs = append(ex.funsubs, x)
 			}
 		case *syntax.CallExpr:
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
@@ -142,6 +143,20 @@ func extract(f *syntax.File) extraction {
 		return true
 	})
 	return ex
+}
+
+// plainFunsub reports whether every shell ends the `${ cmd; }` at the same `}`
+// (§2 step 5). Before Bash 5.3 the form is a bad substitution that ends at the
+// first unquoted `}`, so `${ cmd # } | evil` would run evil. Quotes, escapes,
+// comments, heredocs, and newlines all shift where a shell looks for it.
+// command is the source f was parsed from.
+func plainFunsub(command string, x *syntax.CmdSubst) bool {
+	start, end := x.Left.Offset(), x.Right.Offset()
+	if !x.Right.IsValid() || start > end || end > uint(len(command)) {
+		return false
+	}
+	src := command[start:end]
+	return !strings.ContainsAny(src, "}#'\"`\\\r\n") && !strings.Contains(src, "<<")
 }
 
 // isVarTestFlag reports whether a test operator names a variable (`-v NAME`,
