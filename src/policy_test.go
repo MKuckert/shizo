@@ -726,7 +726,7 @@ func TestProjectTighteningApplies(t *testing.T) {
 	projDir := t.TempDir()
 	projBody := "deny rm ANY\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody)
+	attestProject(t, dir, proj, projBody, "off")
 	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), installRoot())
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 
@@ -784,5 +784,158 @@ func TestPolicyFlagSpellings(t *testing.T) {
 		if got.Kind != tc.want {
 			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
 		}
+	}
+}
+
+func TestProjectTrustNeedsAllowRule(t *testing.T) {
+	bin := t.TempDir()
+	mkExe(t, bin, "git")
+	dir := t.TempDir()
+	body := "project-trust under-cwd\nsandbox nono\ntrust " + bin + "\nallow git status ANY\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+
+	projDir := t.TempDir()
+	pbin := filepath.Join(projDir, "node_modules", ".bin")
+	if err := os.MkdirAll(pbin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mkExe(t, pbin, "tool")
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+
+	// No allow rule: resolves in the project-trusted dir but unmatched -> ask.
+	projBody := "trust node_modules/.bin\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody, "under-cwd")
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	if got, _ := decide("./node_modules/.bin/tool", projDir, cfg, env); got.Kind != kindUndecided {
+		t.Errorf("trusted but unmatched should ask, got %s (%s)", got.Kind, got.Reason)
+	}
+
+	// With an allow rule: allow.
+	projBody = "trust node_modules/.bin\nallow tool ANY\n"
+	proj = writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody, "under-cwd")
+	cfg = loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	if got, _ := decide("./node_modules/.bin/tool", projDir, cfg, env); got.Kind != kindAllow {
+		t.Errorf("trusted + allowed should allow, got %s (%s)", got.Kind, got.Reason)
+	}
+}
+
+func TestProjectTrustGateOffDoesNotResolve(t *testing.T) {
+	bin := t.TempDir()
+	mkExe(t, bin, "git")
+	dir := t.TempDir()
+	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n" // gate off
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+
+	projDir := t.TempDir()
+	pbin := filepath.Join(projDir, "node_modules", ".bin")
+	if err := os.MkdirAll(pbin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mkExe(t, pbin, "tool")
+	projBody := "trust node_modules/.bin\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody, "off")
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+	if got, _ := decide("./node_modules/.bin/tool", projDir, cfg, env); got.Kind != kindDeny {
+		t.Errorf("gate off: project trust dir must not resolve, got %s (%s)", got.Kind, got.Reason)
+	}
+}
+
+// A `cd` anywhere denies a relative path into a project-trusted dir: the hook
+// verified the project's copy, but the shell may run one outside the fence —
+// in a loop, even when the cd follows the call (EVALUATION.md step 10).
+func TestProjectTrustRelativeExecWithCd(t *testing.T) {
+	bin := t.TempDir()
+	mkExe(t, bin, "git")
+	dir := t.TempDir()
+	body := "project-trust under-cwd\nsandbox nono\ntrust " + bin + "\nallow git status ANY\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+
+	projDir := t.TempDir()
+	pbin := filepath.Join(projDir, "node_modules", ".bin")
+	if err := os.MkdirAll(pbin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mkExe(t, pbin, "tool")
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+
+	projBody := "trust node_modules/.bin\nallow tool ANY\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody, "under-cwd")
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+
+	cases := []struct {
+		cmd  string
+		want OutcomeKind
+	}{
+		{`for i in 1 2; do ./node_modules/.bin/tool; cd /outside; done`, kindDeny},
+		{`while true; do ./node_modules/.bin/tool; cd /outside; done`, kindDeny},
+		{`until false; do ./node_modules/.bin/tool; cd /outside; done`, kindDeny},
+		{`cd /outside && ./node_modules/.bin/tool`, kindDeny},
+		{`./node_modules/.bin/tool && cd /outside`, kindDeny},
+		{`if true; then cd /outside; fi; node_modules/.bin/tool`, kindDeny},
+		// unaffected
+		{`./node_modules/.bin/tool`, kindAllow},
+		{`cd /outside && ` + filepath.Join(pbin, "tool"), kindAllow},
+	}
+	for _, tc := range cases {
+		if got, _ := decide(tc.cmd, projDir, cfg, env); got.Kind != tc.want {
+			t.Errorf("%q: got %s (%s) want %v", tc.cmd, got.Kind, got.Reason, tc.want)
+		}
+	}
+}
+
+// Trusting a project dir loosens nothing else: unconditional and environment-
+// mutation denials, and any deny rule, still win over a project allow.
+func TestProjectTrustKeepsDenials(t *testing.T) {
+	dir := t.TempDir()
+	body := "project-trust under-cwd\nsandbox nono\ndeny blocked ANY\n"
+	g := writeFile(t, dir, "rules", body)
+	attestGlobal(t, dir, body)
+	projDir := t.TempDir()
+	for _, name := range []string{"tool", "blocked", "env", "export"} {
+		mkExe(t, projDir, name)
+	}
+	projBody := "trust .\nallow tool ANY\nallow blocked ANY\nallow env ANY\nallow export ANY\n"
+	proj := writeFile(t, projDir, ".shizo", projBody)
+	attestProject(t, dir, proj, projBody, "under-cwd")
+	cfg := loadConfig(g, proj, installRoot())
+	if cfg.denyAll {
+		t.Fatal(cfg.denyReason)
+	}
+	env := environ{path: "", tmpdirs: []string{"/tmp"}, sandboxed: true}
+	if got, _ := decide("./tool", projDir, cfg, env); got.Kind != kindAllow {
+		t.Fatalf("./tool: got %s (%s)", got.Kind, got.Reason)
+	}
+	for _, cmd := range []string{"./blocked", "./env", "./export", "export PATH=/x; ./tool", "PATH=/x ./tool"} {
+		if got, _ := decide(cmd, projDir, cfg, env); got.Kind != kindDeny {
+			t.Errorf("%q: got %s (%s) want deny", cmd, got.Kind, got.Reason)
+		}
+	}
+}
+
+// Fencing a /.shizo against the root must not reach write containment: a root
+// cwd or TMPDIR still admits no write.
+func TestRootBaseContainsNoWrites(t *testing.T) {
+	if contained("/etc/passwd", "/", []string{"/"}) {
+		t.Error("a root cwd/TMPDIR must not contain /etc/passwd")
 	}
 }

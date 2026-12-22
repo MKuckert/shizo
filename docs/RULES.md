@@ -8,7 +8,7 @@ never executed. Shell-style quoting is handled by mvdan's word parser.
 | Tier | Location | Required | Directives |
 | --- | --- | --- | --- |
 | Global | `$SHIZO_DIR/global/rules`, otherwise `$HOME/.shizo/global/rules` | yes | honored |
-| Project | `<cwd>/.shizo` (no ancestor search) | no | ignored and logged |
+| Project | `<cwd>/.shizo` (no ancestor search) | no | `trust` honored under the global `project-trust` gate; others ignored and logged |
 
 An unreadable or malformed required/present tier denies every command. Project
 allows can change `ask` to `allow`, and project denies can tighten policy, but no
@@ -32,15 +32,47 @@ malformed line fails the complete load.
 
 ## Directives
 
-Directives are global-only because they can loosen policy. In a project tier
-they are ignored and logged.
+Directives can loosen policy, so only the global tier may set them; in a
+project tier they are ignored and logged. The operator can delegate one of them:
+under the global [`project-trust under-cwd`](#project-trust-offunder-cwd) gate,
+a project may use `trust` for directories inside its own tree.
 
-### `trust <absolute-directory>`
+### `trust <dir>`
 
 Adds one directory to the trusted executable set. It is repeatable and does not
 modify `PATH` order: lookup uses inherited `PATH`, then checks whether the
-result's containing directory is trusted. The argument must be one absolute
-path.
+result's containing directory is trusted. In the global tier the argument must
+be one absolute path.
+
+In the project tier, `trust` is honored only when the global `project-trust`
+gate is `under-cwd`, and then only for directories inside the project directory
+(the one containing `.shizo`). The argument may be relative to that directory,
+so `trust node_modules/.bin` needs no absolute path. Any other project `trust`
+line (gate off, malformed, or outside the project directory) is ignored and
+logged. The check compares paths without following symlinks, so a trusted
+directory that is a symlink may lead elsewhere; `shizo validate` warns when it
+leads out of the project. A trusted dir alone allows nothing: commands from it
+still need an allow rule, still lose to any deny, and still hit the
+unconditional denials. Bare-name allow rules match by basename, so a global
+`allow git status ANY` also matches a binary named `git` in a project-trusted
+dir; name system tools by absolute path to keep them apart.
+
+### `project-trust <off|under-cwd>`
+
+Optional, may appear once. Controls whether the project tier may add trusted
+directories:
+
+- `off` (default) — every project-tier `trust` line is ignored and logged.
+- `under-cwd` — project `trust` dirs inside the project directory are honored;
+  all others are ignored and logged.
+
+The authority to widen the trusted set stays in the global tier; the specific
+dirs go in the project file. There is deliberately no mode that honors arbitrary
+dirs — that would put unfenced widening in the attacker-editable tier. Under
+`sandbox nono`, attestation covers the `trust` line but not the binaries in the
+directory. Under `sandbox dangerously-none` nothing is attested, so the agent
+can add a `trust` line itself. Read the supply-chain risk in
+[`ARCHITECTURE.md`](ARCHITECTURE.md#residual-risks) before enabling the gate.
 
 ### `sandbox <nono|dangerously-none>`
 
@@ -283,7 +315,16 @@ skips attestation, so the tier stays unattested and keeps denying everything.
 
 Normalization parses the tier, removes comments and whitespace, sorts rules,
 serializes them canonically, and hashes the result with SHA-256. Cosmetic edits
-therefore do not require approval. Records live under
+therefore do not require approval. The canonical serialization is versioned in
+the record (`norm-version`); a format change invalidates existing records and
+requires re-attestation. For a project tier the canonical form also includes
+every `trust` line the loader would honor under the current gate and fence, so
+adding such a line to an attested file breaks its hash, and so does turning the
+gate on for a file that already has one; a line the loader ignores changes
+nothing. Project records store no `PATH` snapshot: project
+trust dirs resolve against the project directory (stored absolute in the
+canonical form) and are typically absent from `PATH`, so the within-cwd fence
+plus the rules hash is the control. Records live under
 `$SHIZO_DIR/attestations/`; the global record also stores trusted entries
 from live `PATH` in search order, and every record keeps a copy of the
 normalized rules it approved.

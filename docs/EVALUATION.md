@@ -7,8 +7,9 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
 1. **Read input.** Malformed hook JSON and a missing or empty command deny.
 2. **Load policy.** The global tier is required; the project tier is optional.
    Any unreadable or malformed present tier denies everything. Under `sandbox
-   nono`, each tier must match its attestation and the global trusted-`PATH`
-   snapshot must match the live environment.
+   nono`, each tier must match its attestation (a project tier's hash covers
+   its honored `trust` lines) and the global trusted-`PATH` snapshot must match
+   the live environment.
 3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE`. Only the global
    `sandbox dangerously-none` directive disables this check.
 4. **Parse Bash.** A `mvdan.cc/sh/v3/syntax` parse error denies with its source
@@ -70,7 +71,9 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
    so an unresolvable or untrusted spelling still denies.
 10. **Resolve commands.** Safe builtins are accepted directly. Other commands
     must resolve through inherited `PATH` or from `cwd` to an executable in a
-    trusted directory. If the command list contains `cd` anywhere — in any
+    trusted directory: the global `trust` directories plus, when the global
+    `project-trust` gate is `under-cwd`, project-tier `trust` directories inside
+    the hook's `cwd`. If the command list contains `cd` anywhere — in any
     position, loop, conditional, or subshell — every relative path containing
     `/` denies, since the shell would resolve it against a directory other than
     `cwd`. A path with a `..` component or a leading `~` denies: the kernel
@@ -133,10 +136,12 @@ Hook mode appends one object per invocation to
 ```
 
 `cwd` is the hook's working directory — the same one that selects the project
-tier — so decisions can be grouped per project, e.g.
-`jq 'select(.cwd|startswith("/path/to/project"))'`. It is omitted when the
-harness sends none. `shizo test --json` prints the same shape for the cwd it
-evaluated against, with an empty `session_id`.
+tier — so decisions can be grouped per project, e.g. `jq
+'select(.cwd|startswith("/path/to/project"))'`. It is omitted when the harness
+sends none. `ignored_directives` lists the project-tier lines that had no
+effect, such as a `trust` line the gate or fence drops; it is omitted when there
+are none or when the policy failed to load. `shizo test --json` prints the same
+shape for the cwd it evaluated against, with an empty `session_id`.
 
 The wrapper refuses to start if the log directory is not writable; the direct
 entrypoints (`shizo hook codex`/`copilot`) run the same preflight in-process

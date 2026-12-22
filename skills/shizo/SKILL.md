@@ -116,7 +116,7 @@ Details: `README.md#example-sandbox-profile`, `docs/ARCHITECTURE.md`.
 | Tier | Location | Directives |
 | --- | --- | --- |
 | Global (required) | `$HOME/.shizo/global/rules` (`shizo info --global-rules-path`) | honored, must precede all rules |
-| Project (optional) | `<cwd>/.shizo` — no ancestor search | ignored and logged |
+| Project (optional) | `<cwd>/.shizo` — no ancestor search | ignored and logged, except `trust` under the global `project-trust` gate |
 
 A malformed line anywhere fails the **whole** tier → every command denied.
 A project tier can add denies and asks, and its allows can turn an unmatched
@@ -128,12 +128,20 @@ command into `allow`, but nothing in it overrides a global `deny`.
 sandbox nono              # required, exactly once; or dangerously-none (no gate, allows root)
 trust /opt/homebrew/bin   # repeatable, one absolute dir; resolved binary's dir must match exactly
 stdin ask                 # allow (default) | ask | deny — downgrade allowed commands fed by pipe/redirect
+project-trust off         # off (default) | under-cwd — honor project `trust` dirs inside the project directory
 returntype decision       # decision (default) | automode — unmatched defers to Claude Code's classifier
 ```
 
 `trust` does not reorder `PATH` and does not follow symlinks: trust the
 directory the `PATH` lookup actually lands in (`command -v tool` outside the
 sandbox).
+
+Under `project-trust under-cwd`, a project `.shizo` may say
+`trust node_modules/.bin` (relative to the project directory). Its commands
+still need an allow rule. `sandbox nono` attests the line, but never the
+binaries in the directory: anything that lands there runs under the matching allow rules,
+including bare-name global ones. Recommend the gate only when the operator
+accepts that.
 
 ### Rule lines
 

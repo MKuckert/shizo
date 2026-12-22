@@ -242,9 +242,10 @@ type logLine struct {
 	Commands  []cmdLog `json:"commands"`
 	Decision  string   `json:"decision"`
 	Reason    string   `json:"reason"`
+	Ignored   []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
 }
 
-func logDecision(in hookInput, outcome Outcome, cmds []cmdLog) {
+func logDecision(in hookInput, outcome Outcome, cmds []cmdLog, ignored []string) {
 	dir := logDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
@@ -260,6 +261,7 @@ func logDecision(in hookInput, outcome Outcome, cmds []cmdLog) {
 		Commands:  cmds,
 		Decision:  outcome.Kind.String(),
 		Reason:    outcome.Reason,
+		Ignored:   ignored,
 	}
 	b, err := json.Marshal(ll)
 	if err != nil {
