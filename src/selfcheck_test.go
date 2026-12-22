@@ -666,3 +666,45 @@ func TestRunSelfcheckRootFlag(t *testing.T) {
 		t.Errorf("--root with no value: rc=%d, want 2", rc)
 	}
 }
+
+func TestClaudeCwdCheck(t *testing.T) {
+	const key = "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"
+	cases := []struct {
+		name string
+		env  map[string]string
+		pass bool
+		kind checkKind
+	}{
+		{"outside Claude Code", nil, true, kindNA},
+		{"outside Claude Code, set", map[string]string{key: "1"}, true, kindNA},
+		{"unset", map[string]string{"CLAUDECODE": "1"}, false, kindWarn},
+		{"empty", map[string]string{"CLAUDECODE": "1", key: ""}, false, kindWarn},
+		{"off", map[string]string{"CLAUDECODE": "1", key: "0"}, false, kindWarn},
+		{"unknown value", map[string]string{"CLAUDECODE": "1", key: "maybe"}, false, kindWarn},
+		{"1", map[string]string{"CLAUDECODE": "1", key: "1"}, true, kindWarn},
+		{"True", map[string]string{"CLAUDECODE": "1", key: "True"}, true, kindWarn},
+		{"yes", map[string]string{"CLAUDECODE": "1", key: "yes"}, true, kindWarn},
+		{"on", map[string]string{"CLAUDECODE": "1", key: "on"}, true, kindWarn},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			r := claudeCwdCheck(func(k string) string { return c.env[k] })
+			if r.Pass != c.pass || r.Kind != c.kind {
+				t.Errorf("got pass=%v kind=%s, want pass=%v kind=%s", r.Pass, r.Kind, c.pass, c.kind)
+			}
+			if !r.Pass && !strings.Contains(r.Detail, key+"=1") {
+				t.Errorf("detail %q does not name the fix", r.Detail)
+			}
+		})
+	}
+}
+
+func TestRunSelfcheckIncludesClaudeCwd(t *testing.T) {
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR", "")
+	var out, errb bytes.Buffer
+	runSelfcheck([]string{"--root", t.TempDir(), "--workspace", t.TempDir()}, &out, &errb)
+	if !strings.Contains(out.String(), "WARN Claude Code resets cwd between calls") {
+		t.Errorf("missing cwd warning:\n%s", out.String())
+	}
+}
