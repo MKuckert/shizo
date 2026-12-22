@@ -120,10 +120,7 @@ that can edit both policy and records makes verification meaningless.
 - Commands are parsed as Bash and the parser's view is checked against Bash 3.2,
   5.2, and 5.3. The hook does not learn which shell the harness runs, so no
   version is enforced; constructs these versions end differently deny instead.
-  Other shells such as zsh are not covered. One Bash 3.2 difference (the version
-  macOS ships) stays open: it ends `$(…)` at an unbalanced `)` in a heredoc body,
-  so later body lines can run. Denying it would block ordinary commit messages
-  passed as `"$(cat <<'EOF' …)"`; use a newer Bash where this matters.
+  Other shells such as zsh are not covered.
 - Symlink aliasing: `/usr/bin/python` symlinked to `python3` has basename
   `python`, so `deny python3 ANY` does not cover it. Closing this would
   require `realpath`, which introduces TOCTOU races and resolution cost.
@@ -146,6 +143,11 @@ that can edit both policy and records makes verification meaningless.
 - Hook timeouts fail open in the harnesses that time them out (Claude Code,
   Copilot CLI): a stalled hook is dropped and the call proceeds through the
   harness's normal permission flow.
+- Denying heredocs blocks the common `git commit -m "$(cat <<'EOF' …)"`.
+  Verifying where one ends means reimplementing the line rules of every Bash
+  version, which is more surface than the convenience is worth: a quoted
+  multi-line argument or a file (`git commit -F`) does the same job, and the
+  deny reason says so.
 - Rejecting assignments and dynamic words blocks legitimate forms such as
   `FOO=1 make`, `git commit -m "$MSG"`, `for f in a b; do …; done`,
   `mkdir -p src/{a,b}`, and `printf $'a\tb'`. Decoding `$'…'` escapes exactly

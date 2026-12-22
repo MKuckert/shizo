@@ -54,7 +54,7 @@ unknown values fail the tier.
 ### `stdin <allow|ask|deny>`
 
 Controls the outcome when a rule-allowed command receives piped or redirected
-stdin (`<`, `<<`, `<<<`, `<>` on fd 0, or the right-hand side of a pipe).
+stdin (`<`, `<<<`, `<>` on fd 0, or the right-hand side of a pipe).
 `allow` is the default and passes stdin-fed commands through normally. `ask`
 downgrades an allowed stdin-fed command to `ask`, and `deny` downgrades it to
 `deny`. This provides a blanket safety net against interpreter-via-stdin
@@ -186,7 +186,7 @@ a later, allowed segment of the same command runs under — `export
 PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 
 - parameter or arithmetic expansion in any word: argv, redirect targets,
-  unquoted heredoc bodies, `[[ ]]` operands, `case` words, and loop lists
+  `[[ ]]` operands, `case` words, and loop lists
   (`${X:=v}` and `$((X=v))` assign)
 - unquoted brace expansion (`{--hard,}`, `{1..3}`), `$'…'` strings with a
   backslash escape, and `$"…"` locale strings, in argv or redirect targets:
@@ -211,8 +211,9 @@ PATH=/tmp/evil; git status` would otherwise run an attacker's `git`:
 - `${ cmd; }` and `${|cmd; }` substitutions that span lines or contain quotes,
   backslashes, `#`, `<<`, or an inner `}`, because shells disagree on where
   such a form ends
-- heredocs without their closing word, inside backquotes, or with a closing line
-  that Bash would find somewhere else than the parser, such as `$(cmd)EOF`
+- heredocs (`<<`, `<<-`), because Bash may end one at another line than the
+  parser; pass a quoted multi-line argument or a file instead. Here-strings
+  (`<<<`) are allowed
 - backquotes nested in backquotes, and comments inside `$(…)`, `<(…)`, or
   backquotes
 - a backslash before a CR LF line ending

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -275,8 +274,7 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`printf '100%%n\n'; git status`, // `%%` is a literal percent
 		`[ -f go.mod ] && git status`,
 		`: 2>/dev/null; git status`,
-		"git status <<'EOF'\n${GIT_DIR:=/tmp/evil}\nEOF\n", // quoted heredoc: no expansion
-		`printf '[%s]*?\n' x; git status`,                  // quoted glob chars: no expansion
+		`printf '[%s]*?\n' x; git status`, // quoted glob chars: no expansion
 		`[ -f '*' ] && git status`,
 		`printf $'%s' x; git status`, // $'…' without escapes is a plain literal
 		`ls -d {} x{} && git status`, // `{}` is no brace expansion
@@ -306,14 +304,6 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 		{`GIT_DIR=/tmp/evil declare y; git status`, kindDeny},
 		{`GIT_DIR=/tmp/evil export y; git status`, kindDeny},
 		{`: {PATH[0]}>/dev/null; git status`, kindDeny},
-		// bash closes the heredoc after the escaped newline and runs `git push`
-		{"git status <<EOF\n\\\nEOF\n\ngit push", kindDeny},
-		{"git status <<EOF\nhi", kindDeny},
-		{"git status <<-'EOF'\n\thi\n", kindDeny},
-		{"ls `git status <<EOF\nhi`", kindDeny},
-		{"ls $(git status <<EOF)\nhi\nEOF\n", kindAllow},
-		{"git status <<EOF\nEOF", kindAllow},
-		{"git status <<A <<-'B'\na\nA\n\tb\n\tB\n", kindAllow},
 		{`ls "$(git status)"`, kindAllow},
 		// a backslash does not continue a comment
 		{"git status # x \\\ngit push", kindDeny},
@@ -340,23 +330,6 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 	}{
 		// `\` CR LF is no line continuation
 		{"git status \\\r\ngit push", kindDeny},
-		// heredoc closed by a line the parser skips, or not closed where it thinks
-		{"ls <<EOF\n$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
-		{"ls <<-EOF\n\t$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
-		{"ls <<EOF\n`git status`EOF\nls <<'X'\nEOF\ngit push\nX\n", kindDeny},
-		{"ls <<EOF\n\\\nEOF\ngit push\nEOF\n", kindDeny},
-		{"ls <<EOF\nEO\\\nF\ngit push\nEOF\n", kindDeny},
-		{"ls <<-EOF\n\t\\\nEOF\ngit push\nEOF\n", kindDeny},
-		{"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n", kindDeny},
-		{"ls $(ls <<EOF\nx\nEOF)\ngit push\nEOF\n)", kindDeny},
-		{"ls $(ls <<EOF\nx\nEOF )\ngit push\nEOF\n)", kindDeny},
-		{"ls $(ls <<'EOF'\nx\nEOF\t)\ngit push\nEOF\n)", kindDeny},
-		{"ls $(ls <<EOF\nx\nEOFx)\ngit push\nEOF\n)", kindDeny},
-		{"ls $(ls <<EOF\nx\nEOF #)\ngit push\nEOF\n)", kindDeny},
-		{"ls $(ls <<EOF\nx\nEOF \\\n)\ngit push\nEOF\n)", kindDeny},
-		{"ls <(ls <<-EOF\nx\n\tEOF )\ngit push\nEOF\n)", kindDeny},
-		{"ls <<$'EOF'\nEOF\ngit push\n$EOF\n", kindDeny},
-		{"ls `ls <<EOF\nx\nEOF\n`", kindDeny},
 		// a quoted backquote still ends a backquoted substitution
 		{"ls `git status '\n`;git push\n'`", kindDeny},
 		{"ls `git status \"\n`;git push\n\"`", kindDeny},
@@ -370,14 +343,6 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 		{": {PATH[$(echo 0)]}\\\n>/dev/null; git status", kindDeny},
 
 		{"git status \\\n -s # x", kindAllow},
-		{"ls <<EOF\nEOF", kindAllow},
-		{"ls <<EOF\nx $(git status) y\nEOF\n", kindAllow},
-		{"ls <<EOF\n\na \\\nb\n\nEOF\ngit status", kindAllow},
-		{"ls <<-EOF\n\ta\n\tEOF\n", kindAllow},
-		{"ls <<EOF\nEOF )\nEOFx\nEOF\n", kindAllow}, // outside $(…) the line must match exactly
-		{"ls <<\\EOF\nx\\\nEOF\n", kindAllow},
-		{"ls <<A <<B\na\nA\nb\nB\n", kindAllow},
-		{"git status -m \"$(ls <<'EOF'\nit's 1) \"x\" `y` # z\nEOF\n)\"", kindAllow},
 		{"ls `git status`", kindAllow},
 		{"ls {a[0]} x]}", kindAllow},
 	} {
@@ -388,25 +353,46 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 	}
 }
 
-// Nested heredocs must not make the boundary check quadratic: a timed-out hook
-// fails open in some harnesses.
-func TestPolicyNestedHeredocBudget(t *testing.T) {
+// Bash and the parser can end a heredoc at different lines, so every one denies
+// (§2 step 5), with a reason that names the alternatives.
+func TestPolicyHeredocDenied(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
-	// Distinct delimiters, so that every boundary verifies on its own.
-	nested := func(depth int) string {
-		var open, end strings.Builder
-		for i := range depth {
-			fmt.Fprintf(&open, "ls <<E%d_\n$(", i)
-			fmt.Fprintf(&end, ")\nE%d_\n", depth-1-i)
+	cwd := t.TempDir()
+	for _, cmd := range []string{
+		"git status <<EOF\nhi\nEOF\n",
+		"git status <<'EOF'\nhi\nEOF\n",
+		"git status <<-EOF\n\thi\n\tEOF\n",
+		"git status 3<<EOF\nhi\nEOF\n",
+		"git status <<EOF\nEOF",
+		"git status <<EOF\nhi", // unclosed
+		"git status -m \"$(ls <<'EOF'\nmsg\nEOF\n)\"",
+		"ls `ls <<EOF\nx\nEOF\n`",
+		"ls <(ls <<EOF\nx\nEOF\n)",
+		"(ls <<EOF\nx\nEOF\n)",
+		// Bash ends these early and runs `git push`
+		"ls <<EOF\n$(git status)EOF\nls <<'X'\nEOF\ngit push\nX\n",
+		"ls <<EOF\n\\\nEOF\ngit push\nEOF\n",
+		"ls <<EOF\n$(git status '\nEOF\ngit push\n')\nEOF\n",
+		"ls $(ls <<EOF\nx\nEOF )\ngit push\nEOF\n)",
+		"ls $(ls <<'EOF'\nx)\ngit push\nEOF\n)", // Bash 3.2 only
+	} {
+		got, _ := decide(cmd, cwd, cfg, env)
+		if got.Kind != kindDeny || got.Reason != heredocReason {
+			t.Errorf("%q: got %s (%s) want the heredoc deny", cmd, got.Kind, got.Reason)
 		}
-		return open.String() + end.String()
 	}
-	if got, _ := decide(nested(5), t.TempDir(), cfg, env); got.Kind != kindAllow {
-		t.Errorf("shallow: got %s (%s) want allow", got.Kind, got.Reason)
-	}
-	got, _ := decide(nested(1000), t.TempDir(), cfg, env)
-	if got.Kind != kindDeny || !strings.Contains(got.Reason, "deeply nested") {
-		t.Errorf("deep: got %s (%s) want the budget deny", got.Kind, got.Reason)
+	// here-strings have no closing line; `<<` in quotes is text; the
+	// alternatives the reason names stay usable
+	for _, cmd := range []string{
+		`git status <<< hi`,
+		`git status "<<EOF"`,
+		"git status -m 'title\n\n- it 1) works\n'",
+		`git status -m title -m body`,
+		`git status -F msg.txt`,
+	} {
+		if got, _ := decide(cmd, cwd, cfg, env); got.Kind != kindAllow {
+			t.Errorf("%q: got %s (%s) want allow", cmd, got.Kind, got.Reason)
+		}
 	}
 }
 
