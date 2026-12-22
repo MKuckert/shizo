@@ -48,8 +48,43 @@ if ! gh auth status >/dev/null 2>&1; then
   exit 1
 fi
 
-trap 'rm -rf "$CLONE"' EXIT
-rm -rf "$CLONE"
+# report_failure takes the picked issue out of the pool and comments on it
+# with OUTCOME, the agent's final message if it got that far, and retry
+# guidance. It runs at most once per run.
+N=""
+REPORTED=""
+report_failure() {
+  REPORTED=1
+  local msg="The agent loop run \`$RUN_ID\` did not finish this issue. $1
+"
+  # Its last words, quoted and capped: the agent's reason for stopping.
+  if [[ -s "$AGENT_OUT" ]]; then
+    msg+="
+The agent's final message:
+
+$(tail -c 3000 "$AGENT_OUT" | sed 's/^/> /')
+"
+  fi
+  msg+="
+The host log is \`logs/$RUN_ID.log\` in the loop's state directory. The issue moved from \`ready-for-agent\` to \`ready-for-human\`. To try again, remove \`ready-for-human\` and re-apply \`ready-for-agent\`."
+  if ! "$GATE" fail --repo "$REPO" "$N" "$msg"; then
+    log "could not report the failure on #$N"
+  fi
+  log "failed run for #$N"
+}
+
+# Once an issue is picked, any exit that did not report an outcome (a host
+# step failing under set -e, say) still reports it: otherwise the issue would
+# stay ready-for-agent and every later run would pick it again.
+on_exit() {
+  local status=$?
+  if [[ -n "$N" && -z "$REPORTED" ]]; then
+    report_failure "The run stopped on the host with status $status before the agent finished."
+  fi
+  rm -rf "$CLONE"
+}
+trap on_exit EXIT
+rm -rf "$CLONE" "$AGENT_OUT"
 
 # The gate is built from main of a fresh clone, before the agent touches it,
 # so the code that decides is always the reviewed and merged one. (The
@@ -114,6 +149,7 @@ link_rc=0
 "$GATE" link --repo "$REPO" --head "$BRANCH" "$N" || link_rc=$?
 
 if [[ "$rc" -eq 0 && "$link_rc" -eq 0 ]]; then
+  REPORTED=1
   log "done: PR from $BRANCH links #$N"
   exit 0
 fi
@@ -123,20 +159,5 @@ case "$link_rc" in
   3) outcome="It exited with status $rc and opened no PR." ;;
   *) outcome="It exited with status $rc; checking for its PR failed (gate exit $link_rc)." ;;
 esac
-MSG="The agent loop run \`$RUN_ID\` did not finish this issue. $outcome
-"
-# Its last words, quoted and capped: the agent's reason for stopping.
-if [[ -s "$AGENT_OUT" ]]; then
-  MSG+="
-The agent's final message:
-
-$(tail -c 3000 "$AGENT_OUT" | sed 's/^/> /')
-"
-fi
-MSG+="
-The host log is \`logs/$RUN_ID.log\` in the loop's state directory. The issue moved from \`ready-for-agent\` to \`ready-for-human\`. To try again, remove \`ready-for-human\` and re-apply \`ready-for-agent\`."
-if ! "$GATE" fail --repo "$REPO" "$N" "$MSG"; then
-  log "could not report the failure on #$N"
-fi
-log "failed run for #$N"
+report_failure "$outcome"
 exit 1

@@ -51,7 +51,7 @@ The prompt goes to `run_harness.sh` as an argument with `-p` first. Only then do
 
 ### Result
 
-After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome, the run id, and the agent's final message, which the prompt asks to be a short reason for stopping (quoted, capped at 3000 bytes). Nothing the agent posts this way reaches further than the PR it may open anyway. Removing `ready-for-human` and re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
+After the agent exits, `agentloop link` looks for an open PR from the run's branch and appends `Closes #n` to its body. The run succeeded only if the agent exited 0 and that PR exists. Otherwise, and also when a host step fails after the pick (attesting the clone's tier, say), `agentloop fail` removes `ready-for-agent`, adds `ready-for-human`, and comments on the issue with the outcome, the run id, and the agent's final message, which the prompt asks to be a short reason for stopping (quoted, capped at 3000 bytes). Nothing the agent posts this way reaches further than the PR it may open anyway. Removing `ready-for-human` and re-applying `ready-for-agent` puts the issue back in the pool. A PR the agent did open stays open for a human to judge, and keeps later runs gated until it is closed.
 
 ## Setup
 
