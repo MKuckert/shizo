@@ -160,9 +160,11 @@ func readTierFile(path string) (tierFile, error) {
 // approves. A record the diff cannot rely on counts as none, so that everything
 // is shown as added.
 func changesSinceAttested(abs string, global bool, norm tierNorm) (header string, lines []string, err error) {
-	tier, recordPath := "project", projectAttestPath(installRoot(), abs)
+	var tier, recordPath string
 	if global {
 		tier, recordPath = "global", globalAttestPath(installRoot())
+	} else {
+		tier, recordPath = "project", projectAttestPath(installRoot(), abs)
 	}
 	data, err := os.ReadFile(recordPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
