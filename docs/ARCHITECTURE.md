@@ -170,13 +170,15 @@ that can edit both policy and records makes verification meaningless.
   and only the workspace `.git` is kept read-only. An agent that can write a
   directory can plant a repository there with plain file writes, either as
   `.git/config` or as a bare layout without a `.git` entry. `cd src/x && git
-  status` then runs its `core.fsmonitor` command. Execution stays inside the
-  sandbox but escapes the rules, including their denies. Neither
-  denying `cd` out of `cwd` nor a rule closes this: the planted repository can
-  sit below `cwd`, the `cd` can be a separate earlier call, and `cd` is a safe
-  builtin that no rule matches. Policies that already allow running code from
-  writable directories, such as a test runner, lose nothing further; stricter
-  ones should leave `git` at `ask`.
+  status` then runs its `core.fsmonitor` command, and so does a plain `git
+  status` whose per-call `workdir` (Codex, OpenCode) is `src/x`. Execution stays
+  inside the sandbox but escapes the rules, including their denies. Neither
+  denying `cd` out of `cwd` nor a rule on `cd` closes this: the planted
+  repository can sit below `cwd`, the `cd` can be a separate earlier call or
+  absent altogether, and `cd` is a safe builtin that no rule matches. Policies
+  that already allow running code from writable directories, such as a test
+  runner, lose nothing further; stricter ones should keep `git` at `ask`: `ask git
+  ANY` in the global tier overrides any allow and holds in every directory.
 - A `cd` that persists between calls drops the project tier, including its
   denies, for the calls that follow. Rules that must always hold belong in the
   global tier.
