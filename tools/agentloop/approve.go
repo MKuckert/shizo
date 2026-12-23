@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -13,12 +14,12 @@ import (
 // pick runs the open-PR gate, then returns the first candidate that passes
 // the prompt-injection and blocker checks.
 func (c client) pick(labelers []string) (*issue, error) {
-	var open []pull
-	if err := c.getJSON(c.path("/pulls?state=open&per_page=1"), &open); err != nil {
+	open, err := getPages[pull](c, c.path("/pulls?state=open"))
+	if err != nil {
 		return nil, err
 	}
-	if len(open) > 0 {
-		return nil, fmt.Errorf("%w: PR #%d is open", errNothing, open[0].Number)
+	if i := slices.IndexFunc(open, pull.gates); i >= 0 {
+		return nil, fmt.Errorf("%w: PR #%d is open", errNothing, open[i].Number)
 	}
 	all, err := getPages[issue](c, c.path("/issues?state=open&labels=%s", labelReady))
 	if err != nil {
