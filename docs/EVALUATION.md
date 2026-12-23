@@ -142,10 +142,11 @@ Hook mode appends one object per invocation to
 `cwd` is the command's working directory and `project_dir` the session's project
 directory, which selects the project tier. Decisions can thus be grouped per
 project, e.g. `jq 'select(.project_dir == "/path/to/project")'`. Either is
-omitted when it is unknown. `ignored_directives` lists the project-tier lines that had no
-effect, such as a `trust` line the gate or fence drops; it is omitted when there
-are none or when the policy failed to load. `shizo test --json` prints the same
-shape for the directories it evaluated against, with an empty `session_id`.
+omitted when it is unknown. `ignored_directives` lists the project-tier lines
+that had no effect, such as a `trust` line the gate or fence drops; it is omitted
+when there are none or when the policy failed to load. `shizo test --json` prints
+the same shape for the directories it evaluated against, with an empty
+`session_id`.
 
 The wrapper refuses to start if the log directory is not writable; the direct
 entrypoints (`shizo hook codex`/`copilot`) run the same preflight in-process

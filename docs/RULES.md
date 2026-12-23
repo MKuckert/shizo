@@ -57,9 +57,8 @@ gate is `under-cwd`, and then only for directories inside the project directory
 (the one containing `.shizo`). The argument may be relative to that directory,
 so `trust node_modules/.bin` needs no absolute path. In a worktree entered
 mid-session it still names the original checkout's directory, so the worktree's
-own tools are not trusted. Any other project `trust`
-line (gate off, malformed, or outside the project directory) is ignored and
-logged. The check compares paths without following symlinks, so a trusted
+own tools are not trusted. Any other project `trust` line (gate off, malformed,
+or outside the project directory) is ignored and logged. The check compares paths without following symlinks, so a trusted
 directory that is a symlink may lead elsewhere; `shizo validate` warns when it
 leads out of the project. A trusted dir alone allows nothing: commands from it
 still need an allow rule, still lose to any deny, and still hit the

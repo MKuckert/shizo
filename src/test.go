@@ -96,9 +96,12 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if abs, err := filepath.Abs(*cwd); err == nil {
 		*cwd = abs
 	}
+	flagSet := false
+	fs.Visit(func(f *flag.Flag) { flagSet = flagSet || f.Name == "project-dir" })
 	switch {
-	case *projectDir != "":
-		if abs, err := filepath.Abs(*projectDir); err == nil {
+	case flagSet:
+		// Given but empty (an unset shell variable, say) denies, like the hook.
+		if abs, err := filepath.Abs(*projectDir); err == nil && *projectDir != "" {
 			*projectDir = abs
 		}
 	case sent.set:

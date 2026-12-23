@@ -118,8 +118,10 @@ so shizo maps ask to deny in all three.
 The pi extension and the OpenCode plugin are copies that upgrading shizo does not
 update. After an upgrade, re-run `shizo install pi-extension` or `shizo install
 opencode-plugin` (with `--global` for a global install) and restart the harness.
-shizo denies every command from a copy that does not send the session's project
-directory, because it cannot tell which project rules apply.
+shizo needs the session's project directory from the copy to pick the project
+rules, and denies every command from one that does not send it. The exception is a
+harness started from inside a Claude Code session: it inherits
+`CLAUDE_PROJECT_DIR`, and such a copy is judged by that session's project rules.
 
 ### Agent instructions
 

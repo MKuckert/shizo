@@ -98,6 +98,8 @@ func TestTestProjectDir(t *testing.T) {
 		{"payload over --cwd", `,"project_dir":"` + proj + `"`, []string{"--cwd", other}, 2, denied, proj},
 		{"flag over payload", `,"project_dir":"` + proj + `"`, []string{"--project-dir", other}, 0, "", other},
 		{"payload without the field", `,"x":0`, nil, 0, "", other},
+		{"flag empty", "", []string{"--project-dir="}, 2, "project directory is missing", ""},
+		{"flag empty over payload", `,"project_dir":"` + proj + `"`, []string{"--project-dir="}, 2, "project directory is missing", ""},
 		{"payload empty", `,"project_dir":""`, nil, 2, "project directory is missing", ""},
 		{"payload relative", `,"project_dir":"x"`, nil, 2, "project directory is missing", "x"},
 	}

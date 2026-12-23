@@ -74,7 +74,8 @@ paths instead of hardcoding `~/.shizo`.
    to refresh an untouched copy; a hand-edited one is refused. Rerun
    `pi-extension` and `opencode-plugin` after an upgrade too, then restart the
    harness: shizo denies every command from a copy that does not send the
-   project directory.
+   project directory, or applies the outer project's rules if the harness was
+   started from inside a Claude Code session.
 
 3. Set up the sandbox (next task), then verify:
 
