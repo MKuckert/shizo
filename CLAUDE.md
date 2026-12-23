@@ -60,6 +60,9 @@ warnings (dead rules, missing trust dirs, shadowed allows, ignored project-tier
 directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 
 - Go 1.27, single external dep (`mvdan.cc/sh/v3`). Unix-only in practice.
+- `make test` needs a non-root user. If `id -u` prints 0 (cloud containers), run it
+  as described in `docs/agents/testing-as-root.md`; never accept the failures or
+  skips that root causes.
 - Tests are table-driven `_test.go` files next to each source file. Add cases
   there; every behavior change needs a test.
 
