@@ -260,10 +260,10 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		// stdin downgrade: an allowed stdin-fed command is subject to the stdin default
 		if cmd.stdinFed {
 			switch cfg.stdinDefault {
-			case "deny":
+			case verbDeny:
 				cl.deny(out, "stdin-fed command downgraded by stdin directive: "+strings.Join(cl.Argv, " "))
 				return
-			case "ask":
+			case verbAsk:
 				cl.settle(out, kindAsk, segmentReason{text: "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})
 				return
 			}

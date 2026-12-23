@@ -23,7 +23,7 @@ type ruleToken struct {
 	end    int  // byte offset after the word
 }
 
-// The verbs a rule can start with.
+// The verbs a rule can start with, also the values of the stdin directive.
 const (
 	verbAllow = "allow"
 	verbAsk   = "ask"
