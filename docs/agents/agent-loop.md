@@ -47,7 +47,7 @@ Blast radius, outbound network and scope-checking in review are the same as for 
 
 ### The agent
 
-The prompt goes to `run_harness.sh` as an argument with `-p` first. Only then does the wrapper add `SANDBOX_COMMAND_DEFAULTS` (auto mode); with the prompt first, the session would be interactive and the run would hang. The prompt asks the agent to branch, implement the task following `CLAUDE.md`, pass `make test`, review the branch with the `code-review` skill and address its findings, then push and open a PR whose body follows the `pr` skill. If tests keep failing, the review leaves a blocking finding, or it cannot finish, it opens no PR. The sandbox profile caps the run at `CLAUDE_CODE_MAX_TURNS=200` with `DISABLE_AUTO_COMPACT=1`.
+The prompt goes to `run_harness.sh` as an argument with `-p` first. Only then does the wrapper add `SANDBOX_COMMAND_DEFAULTS` (auto mode); with the prompt first, the session would be interactive and the run would hang. The prompt asks the agent to branch, implement the task following `AGENTS.md`, pass `make test`, review the branch with the `code-review` skill and address its findings, then push and open a PR whose body follows the `pr` skill. If tests keep failing, the review leaves a blocking finding, or it cannot finish, it opens no PR. The sandbox profile caps the run at `CLAUDE_CODE_MAX_TURNS=200` with `DISABLE_AUTO_COMPACT=1`.
 
 ### Result
 

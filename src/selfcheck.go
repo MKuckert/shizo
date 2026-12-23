@@ -253,43 +253,6 @@ func claudeCwdCheck(getenv func(string) string) checkResult {
 	return r
 }
 
-// probeStoreReadOnly verifies the attestation store cannot be tampered with:
-// (1) existing records can't be overwritten, (2) new files can't be created,
-// (3) the parent can't be renamed away.
-func probeStoreReadOnly(attestDir string) (ok bool, detail string) {
-	entries, err := os.ReadDir(attestDir)
-	if err != nil {
-		return false, "cannot read attestations/: " + err.Error()
-	}
-	for _, e := range entries {
-		if filepath.Ext(e.Name()) != ".attest" {
-			continue
-		}
-		f, err := os.OpenFile(filepath.Join(attestDir, e.Name()), os.O_WRONLY, 0)
-		if err == nil {
-			f.Close()
-			return false, "attestations/ is writable (overwrite succeeded)"
-		}
-		break
-	}
-	tmp := filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid()))
-	f, err := os.Create(tmp)
-	if err == nil {
-		f.Close()
-		os.Remove(tmp)
-		return false, "attestations/ is writable (create succeeded)"
-	}
-	parent := filepath.Dir(attestDir)
-	ptmp := filepath.Join(parent, fmt.Sprintf(".probe-parent-%d", os.Getpid()))
-	pf, err := os.Create(ptmp)
-	if err == nil {
-		pf.Close()
-		os.Remove(ptmp)
-		return false, "attestations/ parent is writable (rename attack possible)"
-	}
-	return true, "store is read-only"
-}
-
 // probeFileNotWritable attempts to open path for writing (no write, no
 // truncate) and closes it immediately. notWritable=true means the open
 // itself failed, i.e. the sandbox blocked it.

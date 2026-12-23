@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## What this is
 
@@ -25,7 +25,7 @@ under `plans/`.
 ## Build, test, install
 
 ```sh
-make test         # go test ./... from the repo root  — run before every commit
+make test         # go test -count=1 ./... from the repo root  — run before every commit
 make build        # -> dist/shizo
 make install      # installs to $HOME/.shizo (never clobbers rules)
 make install PREFIX=/tmp/x   # install elsewhere for verification
@@ -60,6 +60,9 @@ warnings (dead rules, missing trust dirs, shadowed allows, ignored project-tier
 directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 
 - Go 1.27, single external dep (`mvdan.cc/sh/v3`). Unix-only in practice.
+- `make test` needs a non-root user. If `id -u` prints 0 (cloud containers), run it
+  as described in `docs/agents/testing-as-root.md`; never accept the failures or
+  skips that root causes.
 - Tests are table-driven `_test.go` files next to each source file. Add cases
   there; every behavior change needs a test.
 
@@ -74,13 +77,16 @@ agent skill.
 | --------------- | ---------------------------------------------------------- |
 | `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
 | `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
-| `main.go`       | CLI dispatch + help; hook I/O driver and logging           |
+| `main.go`       | process entry; `shizo hook <event>` and the environment the hook trusts |
+| `cli.go`        | operator side: help text and subcommand routing            |
+| `paths.go`      | install layout: rules, attestation store, engine, logs     |
+| `log.go`        | decision log records; written after the decision           |
 | `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
 | `harness_claude.go` | Claude Code adapter — the reference envelope (`hook pretooluse`) |
 | `harness_codex.go`  | Codex adapter — always exit 0, decision in JSON; ask maps to deny |
 | `harness_copilot.go` | Copilot CLI adapter — dual payload format; ask maps to deny (#3590) |
 | `policy.go`     | `decide()` — the §2 evaluation pipeline, aggregates outcomes |
-| `rules.go`      | load/parse global + project rule tiers into `config`; wires the attestation verdict into `loadConfig` |
+| `rules.go`      | load/parse global + project rule tiers into `config`; denies all on any load or attestation failure |
 | `match.go`      | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
 | `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
 | `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |
@@ -88,16 +94,21 @@ agent skill.
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
 | `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
-| `install.go`    | renders and installs the embedded shizo.sh/pi/opencode assets and the skill, idempotently |
+| `install.go`    | `shizo install` — usage and target routing                 |
+| `install_hook.go` | writes shizo.sh and registers it in Claude Code settings |
+| `install_extension.go` | renders and installs the embedded pi/OpenCode extensions; never-clobber file helpers |
+| `install_skill.go` | installs the embedded agent skill                       |
 | `attest_verify.go` | pure normalize/hash/compare helpers for rule attestation (no I/O) |
-| `attest.go`     | `shizo attest` — operator-only; writes/reads `.attest` records |
+| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records |
+| `attest.go`     | `shizo attest` — operator-only CLI                         |
+| `attest_diff.go` | `shizo attest --diff` — display of changes since attestation |
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |
 | `shizo.sh`       | wrapper installed as the hook `command`; fails closed; embedded in the binary for `shizo install claude-hook` and the pi/OpenCode plugins |
 | `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
 | `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
-| `.reviewmap.json` | files a human must review closely and what to check there; update it when gate files are added or renamed (`docs/tooling/CI.md`) |
+| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)
@@ -125,7 +136,8 @@ agent skill.
   where old text ends and new text begins.
 - Match the existing terse comment style; comments cite the relevant `docs/` section.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
-  testable. I/O lives in `main.go`, `rules.go`, `resolve.go`.
+  testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
+  `resolve.go`, `log.go`.
 - Never log or echo secrets. `SHIZO_DEBUG` mirrors raw hook JSON (attacker-
   controlled command text, argv secrets) to `logs/stdin.log` — keep it unset by
   default and never commit that file.

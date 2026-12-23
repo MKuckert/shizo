@@ -13,7 +13,7 @@ import (
 
 // Rule attestation (docs/RULES.md "Attestation", plans/drafts/PLAN-rule-attestation.md).
 // Pure normalize/hash/compare helpers — no I/O — so they're unit-testable
-// independent of the record store and the loadConfig wiring in rules.go.
+// independent of the record store (attest_record.go).
 
 const (
 	attestSchema = "1"
@@ -153,115 +153,6 @@ func checkRecord(tier string, norm tierNorm, record map[string]string) string {
 	return ""
 }
 
-// diffLines returns a minimal set of changed lines between two canonical
-// forms, removals as "- line" and additions as "+ line", in order. Myers'
-// linear-space O(ND) diff (the one GNU diff and git use): the current tier is
-// agent-writable, so memory must stay O(N+M), never an N×M table.
-func diffLines(attested, current []string) []string {
-	var out []string
-	diffRange(attested, current, &out)
-	return out
-}
-
-// diffRange trims the common prefix and suffix, then splits at a middle-snake
-// point and recurses. After trimming, both sides non-empty implies an edit
-// distance of at least 2, so each half is strictly smaller and recursion ends.
-func diffRange(a, b []string, out *[]string) {
-	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-		a, b = a[1:], b[1:]
-	}
-	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
-		a, b = a[:len(a)-1], b[:len(b)-1]
-	}
-	x, y := -1, -1
-	if len(a) > 0 && len(b) > 0 {
-		x, y = middleSnake(a, b)
-	}
-	if x < 0 {
-		// One side is empty, or nothing is shared: all removals, then additions.
-		for _, l := range a {
-			*out = append(*out, "- "+l)
-		}
-		for _, l := range b {
-			*out = append(*out, "+ "+l)
-		}
-		return
-	}
-	diffRange(a[:x], b[:y], out)
-	diffRange(a[x:], b[y:], out)
-}
-
-// middleSnake runs the forward and reverse Myers searches until their
-// D-paths overlap and returns that point on an optimal edit path, or (-1, -1)
-// when a and b share no line. Two diagonal vectors of len(a)+len(b) entries
-// are the only allocation. Ported from diff-match-patch's bisect.
-func middleSnake(a, b []string) (int, int) {
-	n, m := len(a), len(b)
-	maxD := (n + m + 1) / 2
-	off, vLen := maxD, 2*maxD+2 // +2: room for v[off±(d+1)], also when maxD is 1
-	v1, v2 := make([]int, vLen), make([]int, vLen)
-	for i := range v1 {
-		v1[i], v2[i] = -1, -1
-	}
-	v1[off+1], v2[off+1] = 0, 0
-	delta := n - m
-	front := delta%2 != 0 // odd delta: the forward search detects the overlap
-	k1start, k1end, k2start, k2end := 0, 0, 0, 0
-	for d := 0; d < maxD; d++ {
-		for k1 := -d + k1start; k1 <= d-k1end; k1 += 2 {
-			i := off + k1
-			var x1 int
-			if k1 == -d || (k1 != d && v1[i-1] < v1[i+1]) {
-				x1 = v1[i+1]
-			} else {
-				x1 = v1[i-1] + 1
-			}
-			y1 := x1 - k1
-			for x1 < n && y1 < m && a[x1] == b[y1] {
-				x1, y1 = x1+1, y1+1
-			}
-			v1[i] = x1
-			switch {
-			case x1 > n:
-				k1end += 2 // ran off the right edge
-			case y1 > m:
-				k1start += 2 // ran off the bottom edge
-			case front:
-				if j := off + delta - k1; j >= 0 && j < vLen && v2[j] != -1 && x1 >= n-v2[j] {
-					return x1, y1
-				}
-			}
-		}
-		for k2 := -d + k2start; k2 <= d-k2end; k2 += 2 {
-			i := off + k2
-			var x2 int
-			if k2 == -d || (k2 != d && v2[i-1] < v2[i+1]) {
-				x2 = v2[i+1]
-			} else {
-				x2 = v2[i-1] + 1
-			}
-			y2 := x2 - k2
-			for x2 < n && y2 < m && a[n-x2-1] == b[m-y2-1] {
-				x2, y2 = x2+1, y2+1
-			}
-			v2[i] = x2
-			switch {
-			case x2 > n:
-				k2end += 2
-			case y2 > m:
-				k2start += 2
-			case !front:
-				if j := off + delta - k2; j >= 0 && j < vLen && v1[j] != -1 {
-					if x1 := v1[j]; x1 >= n-x2 {
-						return x1, off + x1 - j
-					}
-				}
-			}
-		}
-	}
-	return -1, -1
-}
-
 // checkGlobalRecord is checkRecord plus the global tier's trusted-PATH
 // snapshot (RULES.md §6). Shared by loadConfig and `attest --diff` so their
 // verdicts can't drift.
@@ -273,16 +164,6 @@ func checkGlobalRecord(norm tierNorm, record map[string]string, pathEnv string) 
 		return "PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`"
 	}
 	return ""
-}
-
-// pathDriftLines renders a global record's trusted-PATH snapshot against the
-// live one as diff lines, or nothing when they match.
-func pathDriftLines(norm tierNorm, record map[string]string, pathEnv string) []string {
-	rec, live := record["normalized-path"], normalizedPath(pathEnv, norm.trusted)
-	if rec == live {
-		return nil
-	}
-	return []string{"- PATH " + rec, "+ PATH " + live}
 }
 
 // parseAttestFields reads the bare `key value` header of a record, stopping at
@@ -303,21 +184,6 @@ func parseAttestFields(content string) map[string]string {
 		}
 	}
 	return fields
-}
-
-// parseAttestRules returns the advisory canonical rules block after a record's
-// `rules` marker, one canonical line per entry. Advisory only — `attest --diff`
-// displays it, the verdict never reads it.
-func parseAttestRules(content string) []string {
-	_, block, ok := strings.Cut(content, "\nrules\n")
-	if !ok {
-		return nil
-	}
-	block = strings.TrimSuffix(block, "\n")
-	if block == "" {
-		return nil
-	}
-	return strings.Split(block, "\n")
 }
 
 // globalAttestPath and projectAttestPath locate a tier's record under the

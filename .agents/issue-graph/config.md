@@ -3,7 +3,7 @@
 Spec version: 1
 
 ## Tracker
-GitHub Issues, repo `MKuckert/shizo` (from `docs/agents/issue-tracker.md`, referenced by `CLAUDE.md`).
+GitHub Issues, repo `MKuckert/shizo` (from `docs/agents/issue-tracker.md`, referenced by `AGENTS.md`).
 
 ## Access
 Local CLI `gh` (own login; check with `gh auth status`). The helper calls

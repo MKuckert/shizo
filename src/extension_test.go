@@ -78,9 +78,7 @@ const (
 
 func TestExtensionStalenessWarning(t *testing.T) {
 	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node not found")
-	}
+	needs(t, err == nil, "node not found")
 	probe := filepath.Join(t.TempDir(), "probe.ts")
 	if err := os.WriteFile(probe, []byte("const x: number = 0; process.exit(x);\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -119,9 +117,7 @@ func TestExtensionStalenessWarning(t *testing.T) {
 			{"relative hook", answer(other), allowWrapper, true, false},
 		} {
 			t.Run(h.host+"/"+c.name, func(t *testing.T) {
-				if strings.HasSuffix(h.file, ".ts") && !tsOK {
-					t.Skip("this node cannot load TypeScript")
-				}
+				needs(t, tsOK || !strings.HasSuffix(h.file, ".ts"), "this node cannot load TypeScript")
 				t.Parallel()
 				dir := t.TempDir()
 				write := func(name, body string, mode os.FileMode) {
