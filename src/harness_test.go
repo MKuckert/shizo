@@ -541,3 +541,39 @@ func TestUnusableProjectDirDenies(t *testing.T) {
 		}
 	}
 }
+
+// A rule's reason reaches the agent (or the human confirming) through every
+// adapter; pi and OpenCode: TestExtensionShowsReason.
+func TestRuleReasonReachesHarness(t *testing.T) {
+	setupRun(t, "deny git reset HAS --hard reason \"use 'git stash' or 'git restore <file>' instead\"\nask git push ANY reason \"pushes are reviewed\"\n")
+	proj := t.TempDir()
+	t.Setenv("CLAUDE_PROJECT_DIR", proj)
+	t.Chdir(proj)
+	const (
+		deny = "denied by rule: deny git reset HAS --hard — use 'git stash' or 'git restore <file>' instead"
+		ask  = "ask rule: ask git push ANY — pushes are reviewed"
+	)
+	for _, h := range []struct {
+		h        Harness
+		denyExit int
+		askWire  string // Codex and Copilot turn an ask into a deny
+	}{{claudeHarness{}, 2, "ask"}, {codexHarness{}, 0, "deny"}, {copilotHarness{}, 2, "deny"}} {
+		for _, c := range []struct{ command, decision, reason string }{
+			{"git reset --hard", "deny", deny},
+			{"git push", h.askWire, ask},
+		} {
+			rc, out := runWithH(t, h.h, hookPayload(t, c.command, proj, ""))
+			var top map[string]any
+			if err := json.Unmarshal([]byte(out), &top); err != nil {
+				t.Fatalf("%s %s: %v\n%s", h.h.Name(), c.command, err, out)
+			}
+			if nested, ok := top["hookSpecificOutput"].(map[string]any); ok {
+				top = nested
+			}
+			reason, _ := top["permissionDecisionReason"].(string)
+			if top["permissionDecision"] != c.decision || !strings.HasSuffix(reason, c.reason) || (c.decision == "deny" && rc != h.denyExit) {
+				t.Errorf("%s %s: rc=%d %s", h.h.Name(), c.command, rc, out)
+			}
+		}
+	}
+}

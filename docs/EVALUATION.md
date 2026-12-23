@@ -87,6 +87,7 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
     allows. A match yields `deny`, `ask`, or `allow`; no match yields `ask`. A
+    rule's [reason text](RULES.md#reasons) plays no part in matching. A
     `STDIN`-marked rule only matches stdin-fed commands. When the result is
     `allow` and the command is stdin-fed, the outcome is downgraded to the
     `stdin` directive's value (`allow` by default).
@@ -114,10 +115,19 @@ middle levels both report `ask` on the wire and in the log; they differ only in
 automode, where an invocation that is merely unmatched defers while one matched
 by an explicit `ask` rule always asks.
 
-A `deny` reason names the first denying command. An `ask` reason names every
-command that needs confirmation, in order and separated by `; ` — e.g.
-`no rule matches: curl z; ask rule: ask rm ANY` — so the operator approving a
-multi-line chain sees each culprit without reading the whole script.
+The reported reason names every command that has the winning decision, in order
+and separated by `; `: all denying commands for a `deny`, whether a rule or a
+structural check denied them, and all commands that need confirmation for an
+`ask` — e.g. `no rule matches: curl z; ask rule: ask rm ANY`. The operator
+approving a multi-line chain, or the agent rewriting a denied one, thus sees each
+culprit at once. Commands with a weaker decision are left out, and a denied write
+redirect, or an expansion outside argv, is named only when no command denied.
+
+A rule's own [reason text](RULES.md#reasons) follows the rule after ` — `. When
+one command matches several deny rules (or several ask rules), the first is
+named, and so is every further one that has a reason. Repeated entries appear
+once, and so does a reason text that several rules share: after its first
+appearance only the rule is named.
 
 ## Logging
 
@@ -139,14 +149,15 @@ Hook mode appends one object per invocation to
 }
 ```
 
-`cwd` is the command's working directory and `project_dir` the session's project
-directory, which selects the project tier. Decisions can thus be grouped per
-project, e.g. `jq 'select(.project_dir == "/path/to/project")'`. Either is
+A command's `rule` is the matched rule without its reason text, which `reason`
+holds. `cwd` is the command's working directory and `project_dir` the session's
+project directory, which selects the project tier. Decisions can thus be grouped
+per project, e.g. `jq 'select(.project_dir == "/path/to/project")'`. Either is
 omitted when it is unknown. `ignored_directives` lists the project-tier lines
-that had no effect, such as a `trust` line the gate or fence drops; it is omitted
-when there are none or when the policy failed to load. `shizo test --json` prints
-the same shape for the directories it evaluated against, with an empty
-`session_id`.
+that had no effect, such as a `trust` line the gate or fence drops; it is
+omitted when there are none or when the policy failed to load. `shizo test
+--json` prints the same shape for the directories it evaluated against, with an
+empty `session_id`.
 
 The wrapper refuses to start if the log directory is not writable; the direct
 entrypoints (`shizo hook codex`/`copilot`) run the same preflight in-process

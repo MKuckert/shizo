@@ -14,12 +14,13 @@ import (
 // where node is missing or cannot load TypeScript.
 
 // extensionDriver loads the extension at argv[2] as host argv[3], makes two
-// gated calls in session s1 and one in s2, then prints decisions and warnings.
+// gated calls in session s1 and one in s2, then prints decisions, warnings, and
+// the texts pi asked the user to confirm.
 const extensionDriver = `
 import { pathToFileURL } from "node:url";
 const [file, host, wantWarnings] = process.argv.slice(2);
 const mod = (await import(pathToFileURL(file).href)).default;
-const warnings = [], decisions = [];
+const warnings = [], decisions = [], prompts = [];
 const command = "git status", directory = process.cwd();
 const attempt = async (fn) => {
   try {
@@ -36,7 +37,7 @@ if (host.startsWith("pi")) {
     cwd: directory,
     hasUI: host !== "pi-headless",
     sessionManager: { getSessionId: () => "s" },
-    ui: { notify: (m, level) => warnings.push(level + ": " + m), confirm: async () => false },
+    ui: { notify: (m, level) => warnings.push(level + ": " + m), confirm: async (_title, text) => (prompts.push(text), false) },
   };
   const call = () => attempt(() => on.tool_call({ toolName: "bash", input: { command } }, ctx));
   on.session_start({ reason: "startup" }, ctx);
@@ -67,7 +68,7 @@ if (host.startsWith("pi")) {
 // Wait for the expected warnings, then a little longer for unexpected ones.
 for (let i = 0; i < 200 && warnings.length < Number(wantWarnings); i++) await new Promise((r) => setTimeout(r, 25));
 await new Promise((r) => setTimeout(r, 300));
-console.log(JSON.stringify({ decisions, warnings }));
+console.log(JSON.stringify({ decisions, warnings, prompts }));
 process.exit(0);
 `
 
@@ -236,31 +237,7 @@ if (host === "pi") {
 		t.Run(c.host+" "+c.dir+" "+c.workdir, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			src, file := embeddedOpencodePlugin, "shizo.js"
-			if c.host == "pi" {
-				src, file = embeddedPiExtension, "shizo.ts"
-			}
-			wrapper := writeFile(t, dir, "shizo.sh", "#!/bin/sh\ncat >'"+dir+"/payload'\nprintf '{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}'\n")
-			if err := os.Chmod(wrapper, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			rendered, err := renderExtension(src, wrapper)
-			if err != nil {
-				t.Fatal(err)
-			}
-			writeFile(t, dir, file, string(rendered))
-			writeFile(t, dir, "driver.mjs", driver)
-			const pkg = "node_modules/@earendil-works/pi-coding-agent/"
-			writeFile(t, dir, pkg+"package.json", `{"type":"module","exports":"./index.js"}`)
-			writeFile(t, dir, pkg+"index.js", "export const isToolCallEventType = (t, e) => e.toolName === t;\n")
-
-			cmd := exec.Command(node, "driver.mjs", filepath.Join(dir, file), c.host, c.dir, c.workdir)
-			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "SHIZO_HOOK="+wrapper)
-			if out, err := cmd.CombinedOutput(); err != nil {
-				needs(t, !strings.Contains(string(out), "ERR_UNKNOWN_FILE_EXTENSION"), "this node cannot load TypeScript")
-				t.Fatalf("driver: %v\n%s", err, out)
-			}
+			runExtension(t, node, dir, driver, c.host, "cat >'"+dir+"/payload'\nprintf '{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}'", c.dir, c.workdir)
 			b, err := os.ReadFile(filepath.Join(dir, "payload"))
 			if err != nil {
 				t.Fatal(err)
@@ -271,6 +248,78 @@ if (host === "pi") {
 			}
 			if got["project_dir"] != c.wantProject || (c.wantCwd != "" && got["cwd"] != c.wantCwd) {
 				t.Errorf("payload %s: want cwd %q, project_dir %q", b, c.wantCwd, c.wantProject)
+			}
+		})
+	}
+}
+
+// runExtension renders the extension for host into dir with a wrapper running
+// the given script, runs driver on it, and returns the driver's output.
+func runExtension(t *testing.T, node, dir, driver, host, script string, args ...string) []byte {
+	t.Helper()
+	src, file := embeddedOpencodePlugin, "shizo.js"
+	if strings.HasPrefix(host, "pi") {
+		src, file = embeddedPiExtension, "shizo.ts"
+	}
+	wrapper := writeFile(t, dir, "shizo.sh", "#!/bin/sh\n"+script+"\n")
+	if err := os.Chmod(wrapper, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := renderExtension(src, wrapper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, file, string(rendered))
+	writeFile(t, dir, "driver.mjs", driver)
+	const pkg = "node_modules/@earendil-works/pi-coding-agent/"
+	writeFile(t, dir, pkg+"package.json", `{"type":"module","exports":"./index.js"}`)
+	writeFile(t, dir, pkg+"index.js", "export const isToolCallEventType = (t, e) => e.toolName === t;\n")
+
+	cmd := exec.Command(node, append([]string{"driver.mjs", filepath.Join(dir, file), host}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "SHIZO_HOOK="+wrapper)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		needs(t, !strings.Contains(string(out), "ERR_UNKNOWN_FILE_EXTENSION"), "this node cannot load TypeScript")
+		t.Fatalf("driver: %v\n%s", err, out)
+	}
+	return out
+}
+
+// A rule's reason, as the hook emits it, reaches the model through the pi and
+// OpenCode plugins, and the user where pi can ask (docs/RULES.md "Reasons").
+func TestExtensionShowsReason(t *testing.T) {
+	node, err := exec.LookPath("node")
+	needs(t, err == nil, "node not found")
+	setupRun(t, "deny git status ANY reason \"use 'git log <ref>' instead\"\nask git push ANY reason \"pushes are reviewed\"\n")
+	t.Setenv("PATH", os.Getenv("PATH")+":/usr/bin:/bin")
+	const (
+		deny = "denied by rule: deny git status ANY — use 'git log <ref>' instead"
+		ask  = "ask rule: ask git push ANY — pushes are reviewed"
+	)
+	for _, c := range []struct{ host, command, decision, prompt string }{
+		{"pi", "git status", "block: shizo: " + deny, ""},
+		{"pi", "git push", "block: shizo: declined by user", ask},
+		{"pi-headless", "git push", "block: shizo: needs confirmation (" + ask + "); no UI", ""},
+		{"opencode1", "git status", "block: shizo: " + deny, ""},
+		{"opencode1", "git push", "block: shizo: " + ask + " — OpenCode's", ""},
+		{"opencode2", "git status", "block: shizo: " + deny, ""},
+		{"opencode2", "git push", "block: shizo: " + ask + " — OpenCode's", ""},
+	} {
+		t.Run(c.host+" "+c.command, func(t *testing.T) {
+			dir := t.TempDir()
+			rc, body := runWithH(t, claudeHarness{}, hookPayload(t, c.command, dir, dir))
+			writeFile(t, dir, "body", body)
+			out := runExtension(t, node, dir, extensionDriver, c.host, "cat >/dev/null; cat '"+dir+"/body'; exit "+itoa(rc), "0")
+			var got struct{ Decisions, Prompts []string }
+			if err := json.Unmarshal(out, &got); err != nil {
+				t.Fatalf("driver output %q: %v", out, err)
+			}
+			if len(got.Decisions) == 0 || !strings.HasPrefix(got.Decisions[0], c.decision) {
+				t.Errorf("decisions = %q, want %q", got.Decisions, c.decision)
+			}
+			if c.prompt != "" && (len(got.Prompts) == 0 || !strings.Contains(got.Prompts[0], c.prompt)) {
+				t.Errorf("prompts = %q, want %q", got.Prompts, c.prompt)
 			}
 		})
 	}

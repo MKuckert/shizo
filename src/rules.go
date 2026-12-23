@@ -4,8 +4,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/syntax"
 )
@@ -351,6 +354,10 @@ func parseLine(cfg *config, trimmed string, sc tierScope, st *tierState) (string
 
 // buildRule validates the token stream of an allow/deny/ask line (§4.1).
 func buildRule(action string, toks []ruleToken, raw string) (rule, string, bool) {
+	toks, text, reason, msg := cutReason(action, toks, raw)
+	if msg != "" {
+		return rule{}, msg, false
+	}
 	if len(toks) == 0 {
 		return rule{}, "rule needs at least one token: " + raw, false
 	}
@@ -405,12 +412,44 @@ func buildRule(action string, toks []ruleToken, raw string) (rule, string, bool)
 		}
 	}
 
-	return rule{action: action, tokens: toks, raw: raw, stdinOnly: stdinOnly}, "", true
+	return rule{action: action, tokens: toks, raw: raw, text: text, reason: reason, stdinOnly: stdinOnly}, "", true
+}
+
+// cutReason splits the trailing `reason "<text>"` clause off a rule's tokens
+// (docs/RULES.md "Reasons"). text is raw without the clause. A non-empty msg
+// is the load error of a malformed clause.
+func cutReason(action string, toks []ruleToken, raw string) (rest []ruleToken, text, reason, msg string) {
+	idx := slices.IndexFunc(toks, func(t ruleToken) bool { return t.kind == tokREASON })
+	switch {
+	case idx < 0:
+		return toks, raw, "", ""
+	case action == "allow":
+		return nil, "", "", "only deny and ask rules take a reason (single-quote a literal 'reason'): " + raw
+	case idx == len(toks)-1 || !toks[idx+1].quoted:
+		return nil, "", "", "reason needs one quoted text after it (single-quote a literal 'reason'): " + raw
+	case idx != len(toks)-2:
+		return nil, "", "", "reason \"<text>\" must be the last part of a rule: " + raw
+	}
+	reason = toks[idx+1].text
+	if strings.TrimSpace(reason) == "" {
+		return nil, "", "", "reason must not be empty: " + raw
+	}
+	// Harnesses and `shizo test` show the text as is: a control or bidi
+	// character could hide or rewrite the rest of the message.
+	if !printable(reason) {
+		return nil, "", "", "reason must not contain control or invisible characters: " + strconv.Quote(raw)
+	}
+	return toks[:idx], strings.TrimSpace(raw[:toks[idx].pos]), reason, ""
+}
+
+func printable(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) < 0
 }
 
 // parseRuleWords splits one rule line into tokens using the shell parser,
 // so config quoting matches command quoting. A bare literal ANY/HAS is the
-// keyword; a quoted 'ANY'/'HAS' is an ordinary literal argument.
+// keyword; a quoted 'ANY'/'HAS' is an ordinary literal argument. `reason` is a
+// keyword only in a rule, so `trust reason` still names a directory.
 func parseRuleWords(line string) ([]ruleToken, error) {
 	p := syntax.NewParser()
 	var toks []ruleToken
@@ -418,20 +457,48 @@ func parseRuleWords(line string) ([]ruleToken, error) {
 		if err != nil {
 			return nil, err
 		}
-		if kw, ok := keyword(w); ok {
-			toks = append(toks, ruleToken{kind: kw})
+		pos := int(w.Pos().Offset())
+		if kw, ok := keyword(w); ok && (kw != tokREASON || startsRule(toks)) {
+			toks = append(toks, ruleToken{kind: kw, pos: pos})
 			continue
 		}
 		text, kind := resolveWord(w, true)
 		if kind != kindLiteral {
 			return nil, fmt.Errorf("non-literal token in rule")
 		}
-		toks = append(toks, ruleToken{text: text, kind: tokLiteral})
+		toks = append(toks, ruleToken{text: text, kind: tokLiteral, quoted: quotedWord(w), pos: pos})
 	}
 	return toks, nil
 }
 
-// keyword returns the keyword kind if w is a bare (unquoted) ANY, HAS, or STDIN literal.
+// startsRule reports whether the tokens read so far open an allow/ask/deny line.
+func startsRule(toks []ruleToken) bool {
+	if len(toks) == 0 || toks[0].kind != tokLiteral {
+		return false
+	}
+	switch toks[0].text {
+	case "allow", "ask", "deny":
+		return true
+	}
+	return false
+}
+
+// quotedWord reports whether w is exactly one '…' or "…" string.
+func quotedWord(w *syntax.Word) bool {
+	if len(w.Parts) != 1 {
+		return false
+	}
+	switch x := w.Parts[0].(type) {
+	case *syntax.SglQuoted:
+		return !x.Dollar
+	case *syntax.DblQuoted:
+		return !x.Dollar
+	}
+	return false
+}
+
+// keyword returns the keyword kind if w is a bare (unquoted) ANY, HAS, STDIN, or
+// reason literal.
 func keyword(w *syntax.Word) (tokKind, bool) {
 	if len(w.Parts) != 1 {
 		return 0, false
@@ -447,6 +514,8 @@ func keyword(w *syntax.Word) (tokKind, bool) {
 		return tokHAS, true
 	case "STDIN":
 		return tokSTDIN, true
+	case "reason":
+		return tokREASON, true
 	}
 	return 0, false
 }

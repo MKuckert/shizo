@@ -5,7 +5,7 @@ description: >
   Bash/shell tool of Claude Code, Codex, Copilot CLI, pi, and OpenCode. Use when
   installing shizo (brew or source) or registering its hook/extension/plugin,
   writing or reviewing global/project rule files (allow/ask/deny, ANY, HAS,
-  STDIN, trust, sandbox, stdin, returntype), configuring the nono sandbox
+  STDIN, reason, trust, sandbox, stdin, returntype), configuring the nono sandbox
   profile, attesting or validating rules, debugging a denied or asked command,
   or running selfcheck. Triggers: "shizo", "install shizo", ".shizo", "rules",
   "allow rule", "deny rule", "sandbox", "nono", "denied", "command blocked",
@@ -155,8 +155,8 @@ accepts that.
 ```text
 # comment — only when '#' is the first non-blank character
 allow [STDIN] <command> [token ...] [ANY | HAS <flag>]
-ask   [STDIN] <command> [token ...] [ANY | HAS <flag>]
-deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
+ask   [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
+deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
 - **Precedence:** any deny (global or project) → `deny`; else any ask →
@@ -168,15 +168,19 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
   `git status -sb`. Matching is case-sensitive.
 - **`ANY`** — 0..n tokens at one position, max one per rule:
   `allow git log ANY`, `allow ddev ANY phpunit`.
-- **`HAS <flag>`** — one flag anywhere after the literal prefix; must be last,
-  max one. `--opt` also matches `--opt=val`; a two-char short flag matches
+- **`HAS <flag>`** — one flag anywhere after the literal prefix; must be last
+  (only a `reason` may follow), max one. `--opt` also matches `--opt=val`; a two-char short flag matches
   bundles (`HAS -f` hits `-rf`); `HAS --x=exec` pins the value;
   `HAS --output=` accepts any value.
 - `ANY` and `HAS` never share a rule.
 - **`STDIN`** — first token after the verb; the rule matches only stdin-fed
   commands (pipe RHS, `<`, `<<<`): `deny STDIN python3 ANY` blocks
   `curl … | python3` but not `python3 script.py`.
-- Single-quote a literal `'ANY'`, `'HAS'`, `'STDIN'`. Other quoting follows
+- **`reason "<text>"`** — on `deny`/`ask` only, always last: one quoted, literal,
+  non-empty string, shown after the matched rule. Say what to do instead:
+  `deny git reset HAS --hard reason "use 'git stash' or 'git restore <file>' instead"`.
+  It never affects matching, but changing it needs a re-attest.
+- Single-quote a literal `'ANY'`, `'HAS'`, `'STDIN'`, `'reason'`. Other quoting follows
   shell word rules.
 
 ### Authoring recipes
@@ -189,6 +193,10 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>]
   program (`--pre`, `-exec`, `--compress-program`, `--checkpoint-action`, …).
 - **Human-in-the-loop:** `ask git commit ANY` forces a prompt even if a
   broader allow exists.
+- **Exec wrappers** (`timeout`, `nice`, `time`, `flock`, `busybox`, …) hide the
+  command they run: `allow timeout ANY` allows every command behind it. The
+  starter rules deny them with a reason; keep those denies and run the command
+  directly. The Bash keyword (`time go test`) needs no rule.
 - **Interpreters/shells** (`python3`, `bash`, `node`, `make`, `npm`, …) run
   arbitrary code; keep them denied or `ask`. If they must run, prefer exact
   argv (`allow make test`) over `ANY`, and add `deny STDIN <interp> ANY`.
@@ -223,6 +231,7 @@ rule.
 - Directive after the first rule, or any directive missing/duplicated →
   whole tier fails.
 - `HAS` not last, two `ANY`s, or `ANY` + `HAS` in one rule → load error.
+- `reason` on an `allow` rule, without quotes, empty, or not last → load error.
 - `deny rm HAS -rf` misses `rm -r -f` and `rm -fr`; add `HAS -r` / `HAS
   --recursive` denies (or deny `rm ANY`) when it matters.
 - Expecting a project `allow` to beat a global `deny` — it never does.
@@ -277,8 +286,8 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `command '…' is unconditionally denied` | by design; rewrite the command |
    | `command resolves outside trusted directories` | add `trust <dir>` if that dir is safe |
    | `command not found` | not in `PATH` |
-   | `denied by rule:` | a global or project deny matched — the rule is printed |
-   | `ask rule:` | an `ask` rule matched |
+   | `denied by rule:` | a global or project deny matched — the rule is printed, then the operator's reason after ` — `; follow that reason instead of retrying variants |
+   | `ask rule:` | an `ask` rule matched — printed the same way |
    | `no rule matches:` | unmatched → ask; add a narrow `allow` |
    | `stdin-fed command downgraded` | `stdin ask\|deny` downgrades every allowed stdin-fed command, `allow STDIN` included; pass the input as a file argument instead of piping, or switch to `stdin allow` plus targeted `deny STDIN` rules |
    | `unresolvable word`, `assignment prefix`, `function declarations`, `write redirect …`, `stdin feeds a compound command`, `parse error` | structural — rewrite the command |

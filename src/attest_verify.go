@@ -97,7 +97,9 @@ func sortedRuleLines(rules []rule) []string {
 // Every literal is strconv.Quote'd and keywords stay bare, so the encoding is
 // injective: `allow foo 'a b'` (one arg) and `allow foo a b` (two args) — and a
 // literal argument spelled ANY/HAS vs the keyword — never collide. Without this
-// a tamper that changes token boundaries would hash identically and pass.
+// a tamper that changes token boundaries would hash identically and pass. The
+// bare `reason` keyword is written only for a rule that has one, so it cannot
+// collide with a quoted literal and a tier without reasons keeps its hash.
 func serializeRule(r rule) string {
 	parts := []string{r.action}
 	if r.stdinOnly {
@@ -112,6 +114,9 @@ func serializeRule(r rule) string {
 		default:
 			parts = append(parts, strconv.Quote(t.text))
 		}
+	}
+	if r.reason != "" {
+		parts = append(parts, "reason", strconv.Quote(r.reason))
 	}
 	return strings.Join(parts, " ")
 }

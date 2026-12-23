@@ -305,3 +305,27 @@ func TestHookDeniesWhenStoreWritable(t *testing.T) {
 		t.Errorf("writable store: decision=%s", decisionOf(t, out))
 	}
 }
+
+// Editing only a reason voids the attestation, in either tier.
+func TestReasonChangeInvalidatesAttestation(t *testing.T) {
+	dir := t.TempDir()
+	global := "sandbox nono\ndeny git push ANY reason \"ask first\"\n"
+	project := "ask rm ANY reason \"check the path\"\n"
+	g, p := writeFile(t, dir, "global/rules", global), writeFile(t, dir, "repo/.shizo", project)
+	attestGlobal(t, dir, global)
+	attestProject(t, dir, p, project, gateOff)
+	if cfg := loadConfig(g, p, dir); cfg.denyAll {
+		t.Fatalf("attested tiers: %s", cfg.denyReason)
+	}
+	for _, c := range []struct{ file, old, new, want string }{
+		{"global/rules", global, strings.Replace(global, "ask first", "just do it", 1), "global rules changed"},
+		{"global/rules", global, "sandbox nono\ndeny git push ANY\n", "global rules changed"},
+		{"repo/.shizo", project, strings.Replace(project, "check", "ignore", 1), "project rules changed"},
+	} {
+		writeFile(t, dir, c.file, c.new)
+		if cfg := loadConfig(g, p, dir); !cfg.denyAll || !strings.Contains(cfg.denyReason, c.want) {
+			t.Errorf("%q: denyAll=%v (%s), want %q", c.new, cfg.denyAll, cfg.denyReason, c.want)
+		}
+		writeFile(t, dir, c.file, c.old)
+	}
+}

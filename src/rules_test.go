@@ -495,3 +495,109 @@ func TestProjectTrustRootBaseDir(t *testing.T) {
 		}
 	}
 }
+
+// parseRules parses body as a project tier, which needs no directives.
+func parseRules(t *testing.T, body string) *config {
+	t.Helper()
+	cfg := newConfig()
+	if reason, ok := parseTier(cfg, body, tierScope{project: true}); !ok {
+		t.Fatalf("%q: %s", body, reason)
+	}
+	return cfg
+}
+
+// `reason "<text>"` is cut off the matched tokens (docs/RULES.md "Reasons").
+func TestRuleReason(t *testing.T) {
+	cases := []struct {
+		line, text, reason string
+		tokens             int
+	}{
+		{`deny git push ANY`, `deny git push ANY`, ``, 3},
+		{`deny git push ANY reason "ask first"`, `deny git push ANY`, `ask first`, 3},
+		{`deny git reset HAS --hard   reason   'use "git stash"'`, `deny git reset HAS --hard`, `use "git stash"`, 4},
+		{`deny STDIN bash reason "x" # note`, `deny STDIN bash`, `x`, 1},
+		{`ask tool "é ü" reason "naïve — \"quoted\" \$HOME \\ don't # no comment"`, `ask tool "é ü"`, `naïve — "quoted" $HOME \ don't # no comment`, 2},
+		{"deny tool\ta\r reason \"x\"", "deny tool\ta", `x`, 2},
+		{`deny tool HAS 'reason' reason "x"`, `deny tool HAS 'reason'`, `x`, 3},
+		// quoted: a literal argument or command
+		{`deny tool 'reason' "text"`, `deny tool 'reason' "text"`, ``, 3},
+		{`deny tool "reason"`, `deny tool "reason"`, ``, 2},
+		{`deny 'reason' ANY`, `deny 'reason' ANY`, ``, 2},
+		{`deny tool --reason x`, `deny tool --reason x`, ``, 3},
+	}
+	for _, c := range cases {
+		cfg := parseRules(t, c.line)
+		r := append(cfg.denyRules, cfg.askRules...)[0]
+		if r.raw != c.line || r.text != c.text || r.reason != c.reason || len(r.tokens) != c.tokens {
+			t.Errorf("%q: text %q, reason %q, %d tokens; want %q, %q, %d", c.line, r.text, r.reason, len(r.tokens), c.text, c.reason, c.tokens)
+		}
+	}
+}
+
+// Each is a load error in either tier, and `shizo validate` reports it.
+func TestBadReasonDenyAll(t *testing.T) {
+	for _, line := range []string{
+		`deny tool ANY reason`,                // missing
+		`deny tool ANY reason # "text"`,       // missing: a comment
+		`deny tool ANY reason ""`,             // empty
+		`deny tool ANY reason '  '`,           // blank
+		`deny tool ANY reason text`,           // unquoted
+		`deny tool ANY reason te"xt"`,         // partly quoted
+		`deny tool ANY reason "a"'b'`,         // two strings
+		`deny tool ANY reason "a" b`,          // not last
+		`deny tool ANY reason "a" "b"`,        // not last
+		`deny tool ANY reason "a" reason "b"`, // twice
+		`deny tool ANY reason reason "a"`,     // twice
+		`deny tool reason "a" ANY`,            // before ANY
+		`deny tool reason "a" HAS -x`,         // before HAS
+		`deny tool HAS reason "a"`,            // HAS without its flag
+		`deny reason "a"`,                     // no command
+		`deny reason ANY`,                     // no command
+		`deny STDIN reason "a"`,               // no command
+		`deny tool ANY reason "$x"`,           // non-literal
+		`deny tool ANY reason "$(x)"`,         // non-literal
+		"deny tool ANY reason \"`x`\"",        // non-literal
+		`deny tool ANY reason $'a'`,           // not a plain string
+		`deny tool ANY reason $"a"`,           // not a plain string
+		`deny tool ANY reason "a`,             // unterminated
+		"deny tool ANY reason \"a\x1b[2Kb\"",  // terminal escape
+		"deny tool ANY reason \"a\rb\"",       // carriage return
+		"deny tool ANY reason \"a\u202eb\"",   // bidi override
+		"deny tool ANY reason \"a\u2028b\"",   // line separator
+		"deny tool ANY reason \"a\x9bb\"",     // invalid UTF-8
+		`allow tool ANY reason "a"`,           // allow takes none
+		`allow tool reason`,                   // allow takes none
+		`allow tool reason x`,                 // allow takes none
+		`ask tool ANY reason text`,            // ask is no exception
+	} {
+		dir := t.TempDir()
+		good := "sandbox dangerously-none\nallow git status ANY\n"
+		if cfg := loadConfig(writeFile(t, dir, "ok", good), "", dir); cfg.denyAll {
+			t.Fatal(cfg.denyReason)
+		}
+		if cfg := loadConfig(writeFile(t, dir, "rules", good+line+"\n"), "", dir); !cfg.denyAll {
+			t.Errorf("global tier: %q should deny all", line)
+		}
+		if cfg := loadConfig(filepath.Join(dir, "ok"), writeFile(t, dir, ".shizo", line+"\n"), dir); !cfg.denyAll {
+			t.Errorf("project tier: %q should deny all", line)
+		}
+		f, ok := findingAtLine(validateFile("rules", good+line+"\n", tierScope{}), 3)
+		if !ok || f.level != levelError {
+			t.Errorf("validate: %q: %+v, want an error on line 3", line, f)
+		}
+		if strings.ContainsAny(f.msg, "\x1b\r\x9b\u202e\u2028") && !strings.Contains(f.msg, "malformed") {
+			t.Errorf("validate: %q: message %q is not printable", line, f.msg)
+		}
+	}
+}
+
+// Outside a rule, `reason` is an ordinary word.
+func TestReasonWordInDirective(t *testing.T) {
+	cfg := newConfig()
+	if msg, ok := parseTier(cfg, "trust reason\n", tierScope{true, gateUnderCwd, "/repo"}); !ok {
+		t.Fatal(msg)
+	}
+	if len(cfg.trusted) != 1 || cfg.trusted[0] != "/repo/reason" {
+		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.trusted, cfg.ignored)
+	}
+}
