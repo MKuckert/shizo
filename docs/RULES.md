@@ -392,8 +392,8 @@ before and after it, in the form of `shizo test` and as if inside the sandbox.
 The rule then takes the path of `shizo edit --merge`, described under
 [Attestation](#attestation): the diff, the typed confirmation, and the record. The
 rules are read as they are on disk, attested or not. `add` needs a terminal and
-runs only outside the sandbox. `STDIN` rules, `ANY` in the middle of a rule, and
-the global tier stay with `shizo edit`.
+runs only outside the sandbox. `STDIN` rules, `ANY` in the middle of a rule,
+commands with more than 100 arguments, and the global tier stay with `shizo edit`.
 
 ## Attestation
 

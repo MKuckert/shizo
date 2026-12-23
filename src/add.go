@@ -357,9 +357,15 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 	return opts[0], nil
 }
 
+// maxAddArgs bounds the options, whose size grows with the cube of the arguments.
+const maxAddArgs = 100
+
 // usableOptions lists the rules for s that would change something, at least
 // one. An empty action or mode allows every one.
 func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRule) ([]option, error) {
+	if len(s.argv)-1 > maxAddArgs {
+		return nil, fmt.Errorf("the command has more than %d arguments; write its rule with 'shizo edit'", maxAddArgs)
+	}
 	cmd := s.argv[0]
 	if strings.Contains(cmd, "/") {
 		cmd = s.resolved // a rule cannot hold a relative path

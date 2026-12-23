@@ -148,6 +148,8 @@ func TestRunAdd(t *testing.T) {
 			[]string{"add: no such rule would change anything, because of:\n  global: deny git ANY\n"}},
 		{"covered by the project", "", "allow git ANY\n", []string{"--allow", "--exact", "git push"}, nil, 1, "allow git ANY\n",
 			[]string{"  project: allow git ANY\n"}},
+		{"most arguments", "", "", []string{"--deny", "--exact", "git" + strings.Repeat(" -f", 100)}, []string{"y\n"}, 0, "deny git" + strings.Repeat(" -f", 100) + "\n", nil},
+		{"too many arguments", "", "", []string{"--deny", "--exact", "git" + strings.Repeat(" -f", 101)}, []string{"y\n"}, 1, "", []string{"add: the command has more than 100 arguments; write its rule with 'shizo edit'"}},
 		{"no flag for HAS", "", "", []string{"--deny", "--has", "git push"}, nil, 1, "", []string{"no flag for --has"}},
 		{"exact with a substitution", "", "", []string{"--exact", "--deny", "git $(git a)"}, []string{enter}, 1, "", []string{"a rule cannot hold one of the words"}},
 		{"malformed project tier", "", "allow\n", []string{"git push"}, nil, 1, "allow\n", []string{"add: project tier: rule needs"}},
