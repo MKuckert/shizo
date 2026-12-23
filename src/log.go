@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// Decision log (§4.3). Written after the decision and never changes it.
+// Decision log (§4.3). logDecision runs after the decision and never changes it;
+// decide fills cmdLog and builds an ask's reason text from askReason.
 
 type cmdLog struct {
 	Argv     []string `json:"argv"`

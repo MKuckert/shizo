@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 )
 
-// Install layout (§0). The hook reads its rules and records through these paths.
+// Install layout (§0). installRoot and globalRulesPath follow $SHIZO_DIR and
+// $HOME, so they are for operator commands only: the hook takes its root from
+// hookRootFn (main.go), which an agent's environment cannot redirect.
 
 func installRoot() string {
 	if d := os.Getenv("SHIZO_DIR"); d != "" {

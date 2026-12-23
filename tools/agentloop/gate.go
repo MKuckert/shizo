@@ -3,7 +3,9 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -128,6 +130,46 @@ func splitList(s string) []string {
 	for _, f := range strings.Split(s, ",") {
 		if f = strings.TrimSpace(f); f != "" {
 			out = append(out, f)
+		}
+	}
+	return out
+}
+
+var (
+	blockedHeadingRe = regexp.MustCompile(`(?i)^#+\s*blocked by\s*:?\s*$`)
+	blockedLineRe    = regexp.MustCompile(`(?i)^[*_]*blocked by[*_]*\s*:[*_]*(.*)$`)
+	listItemRe       = regexp.MustCompile(`^[-*]\s*#(\d+)`)
+	issueRefRe       = regexp.MustCompile(`#(\d+)`)
+)
+
+// bodyBlockers reads the fallback dependency convention of
+// docs/agents/issue-tracker.md from an issue body: "Blocked by: #1, #2"
+// lines, and "## Blocked by" sections listing "- #3" items.
+func bodyBlockers(body string) []int {
+	var out []int
+	add := func(ref string) {
+		if n, err := strconv.Atoi(ref); err == nil && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	inSection := false
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case blockedHeadingRe.MatchString(line):
+			inSection = true
+		case strings.HasPrefix(line, "#"):
+			inSection = false
+		case inSection:
+			if m := listItemRe.FindStringSubmatch(line); m != nil {
+				add(m[1])
+			}
+		default:
+			if m := blockedLineRe.FindStringSubmatch(line); m != nil {
+				for _, r := range issueRefRe.FindAllStringSubmatch(m[1], -1) {
+					add(r[1])
+				}
+			}
 		}
 	}
 	return out

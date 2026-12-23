@@ -134,7 +134,7 @@ agent skill.
 - Match the existing terse comment style; comments cite the relevant `docs/` section.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
   testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
-  `resolve.go`.
+  `resolve.go`, `log.go`.
 - Never log or echo secrets. `SHIZO_DEBUG` mirrors raw hook JSON (attacker-
   controlled command text, argv secrets) to `logs/stdin.log` — keep it unset by
   default and never commit that file.

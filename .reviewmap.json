@@ -19,6 +19,7 @@
     "src/paths.go": "high",
     "src/install_hook.go": "high",
     "src/install_extension.go": "high",
+    "src/attest.go": "medium",
     "src/attest_diff.go": "medium",
     "src/selfcheck.go": "medium",
     "src/log.go": "medium",
@@ -40,8 +41,20 @@
   },
   "rules": {
     "placeholder": "off",
-    "expectation-changed": "low"
+    "expectation-changed": "low",
+    "error-handling-removed": "medium"
   },
+  "custom": [
+    {
+      "id": "needs-added",
+      "title": "A test may now be skipped",
+      "why": "needs() skips the test when its condition is false.",
+      "check": "The condition tests the environment and is not simply false.",
+      "pattern": "\\bneeds\\(t,",
+      "paths": ["src/*_test.go"],
+      "severity": "medium"
+    }
+  ],
   "team": {
     "checklists": [
       { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/resolve.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins"] },
