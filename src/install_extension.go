@@ -144,6 +144,12 @@ func installOpencodePlugin(global bool, stdout, stderr io.Writer) int {
 // renamed into place, so an existing file is never missing or partially
 // written. rename does not follow symlinks: a link at target is replaced.
 func atomicWrite(target string, b []byte) error {
+	return atomicReplace(target, b, 0o644, func() error { return nil })
+}
+
+// atomicReplace is atomicWrite with a file mode and a last check, run right
+// before the rename; an error from it leaves target alone.
+func atomicReplace(target string, b []byte, mode os.FileMode, check func() error) error {
 	dir := filepath.Dir(target)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -160,10 +166,12 @@ func atomicWrite(target string, b []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	// CreateTemp makes the file 0600; widen to the usual mode before the
-	// rename, which lands in the same directory and preserves it
-	// (writeSettings pattern).
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	// CreateTemp makes the file 0600; set the wanted mode before the rename,
+	// which lands in the same directory and preserves it (writeSettings pattern).
+	if err := os.Chmod(tmp.Name(), mode); err != nil {
+		return err
+	}
+	if err := check(); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), target)

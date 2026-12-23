@@ -20,6 +20,7 @@ type ruleToken struct {
 	kind   tokKind
 	quoted bool // the whole word is one '…' or "…" string
 	pos    int  // byte offset in the rule line
+	end    int  // byte offset after the word
 }
 
 type rule struct {

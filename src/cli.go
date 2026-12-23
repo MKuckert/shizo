@@ -26,7 +26,7 @@ Commands:
   hook <event> hook mode: read the harness's hook JSON on stdin, emit a decision
   validate    lint rule files (all errors + semantic warnings)
   attest      record operator approval of a rule tier (required before it is trusted)
-  edit        open a rule tier in $EDITOR and attest it afterwards
+  edit        change a rule tier in $EDITOR or merge a draft into it, then attest it
   test        dry-run a command through the evaluation pipeline
   selfcheck   verify the sandbox enforces the install's read/write shape
   install     register the Claude Code hook, pi extension, or opencode plugin,

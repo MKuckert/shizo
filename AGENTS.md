@@ -104,6 +104,8 @@ agent skill.
 | `attest.go`     | `shizo attest` — operator-only CLI                         |
 | `attest_diff.go` | `shizo attest --diff` — display of changes since attestation |
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |
+| `edit_merge.go` | I/O part of `edit --merge`: confirms the diff on the terminal, writes the tier, attests it |
+| `merge.go`      | pure part of `edit --merge`: merges draft rules into a tier's text, pairs the diff |
 | `shizo.sh`       | wrapper installed as the hook `command`; fails closed; embedded in the binary for `shizo install claude-hook` and the pi/OpenCode plugins |
 | `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |

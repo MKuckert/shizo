@@ -269,6 +269,12 @@ func TestRunEditArgErrors(t *testing.T) {
 		{[]string{"--bogus"}, 2, "unknown flag", ""},
 		{[]string{"FILE"}, 2, "too many arguments", ""},
 		{[]string{"--global", "FILE"}, 2, "too many arguments", ""},
+		{[]string{"--merge"}, 2, "needs one FILE", ""},
+		{[]string{"--merge", ""}, 2, "needs one FILE", ""},
+		{[]string{"--merge", "--global"}, 2, "needs one FILE", ""},
+		{[]string{"--merge", "a", "--merge", "b"}, 2, "needs one FILE", ""},
+		{[]string{"--merge", "a", "b"}, 2, "too many arguments", ""},
+		{[]string{"--merge", "/no/such/draft"}, 1, "draft unreadable", ""},
 		{[]string{"-h"}, 0, "", "usage: shizo edit"},
 	}
 	for _, c := range cases {

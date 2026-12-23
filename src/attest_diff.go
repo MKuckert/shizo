@@ -7,7 +7,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // `shizo attest --diff`: shows the operator what changed since a tier was
@@ -125,6 +128,7 @@ func readGlobalAttestation(root string) (tierNorm, map[string]string, string) {
 // additions green when col is enabled (TTY, no NO_COLOR).
 func printDiffLines(w io.Writer, col colorer, lines []string) {
 	for _, l := range lines {
+		l = escapeHidden(l)
 		if strings.HasPrefix(l, "- ") {
 			l = col.error(l)
 		} else {
@@ -132,6 +136,24 @@ func printDiffLines(w io.Writer, col colorer, lines []string) {
 		}
 		fmt.Fprintln(w, l)
 	}
+}
+
+// escapeHidden spells out every character that a terminal would act on or not
+// show, so that agent-writable text cannot hide or rewrite what the operator
+// approves. strconv.IsPrint alone passes some that render as nothing.
+func escapeHidden(s string) string {
+	var b strings.Builder
+	for len(s) > 0 {
+		r, n := utf8.DecodeRuneInString(s)
+		if (r == utf8.RuneError && n == 1) || !strconv.IsPrint(r) ||
+			unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) {
+			b.WriteString(strings.Trim(strconv.QuoteToASCII(s[:n]), `"`))
+		} else {
+			b.WriteString(s[:n])
+		}
+		s = s[n:]
+	}
+	return b.String()
 }
 
 // diffLines returns a minimal set of changed lines between two canonical

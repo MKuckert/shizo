@@ -350,6 +350,27 @@ error) and, when the editor exits cleanly, attests the result through the
 same path as `attest`. An editor that exits non-zero — the user cancelled —
 skips attestation, so the tier stays unattested and keeps denying everything.
 
+`shizo edit [--global] --merge FILE` applies a draft of rules, such as one an
+agent wrote, without an editor. `FILE` holds complete `allow`, `ask`, and `deny`
+lines; its comments are not copied, and a directive or malformed line rejects it
+as a whole. A rule the tier already has, compared by its `STDIN` marker and
+tokens, is changed in place: it takes the draft's verb and, if the draft gives
+one, its reason, while its comment and spacing stay. Without a reason in the
+draft it keeps its own, except that `allow` drops it. A tier that holds the rule
+under several verbs ends up with the draft's only. Any other rule is appended,
+and a missing project tier is created. Removing or narrowing a rule needs plain
+`shizo edit`.
+
+The merged tier is validated first, and any error stops the merge. Then the diff
+against the last attestation is printed in the form of `attest --diff` below,
+with the old line of a changed rule directly above the new one. It includes
+earlier unattested edits, since confirming approves the whole tier; without a
+usable record, every rule shows as added. Ignored directives are not attested
+and appear among the warnings instead. Only a `y` or `yes` typed on a terminal
+after the question writes the tier, and what is written and attested is what was
+shown, even if the draft has changed since. If the tier itself has changed, or
+is a symlink, nothing is written.
+
 Normalization parses the tier, removes comments and whitespace, sorts rules,
 serializes them canonically, and hashes the result with SHA-256. Cosmetic edits
 therefore do not require approval. The canonical serialization is versioned in
@@ -368,15 +389,16 @@ normalized rules it approved.
 
 `shizo attest --diff [--global | FILE]` compares that copy with the tier's
 current normalization before you re-attest. It prints only changed lines, `- `
-for attested and `+ ` for current, in the normalized form (literals quoted),
-followed by any change in the global tier's trusted `PATH` — for a project
-tier too, since the hook trusts a project tier only behind a matching global
-record. It writes nothing, so it also runs inside the sandbox. It exits 0 when
-those record checks pass, 1 when they fail, and 2 on error. It leaves out the
-hook's store-writability probe and `sandbox dangerously-none`, under which the
-hook skips records entirely. The copy is advisory — the
-check only compares hashes — so `--diff` warns when a record's copy no longer
-matches its own hash or was written by an older normalization.
+for attested and `+ ` for current, in the normalized form (literals quoted,
+control and invisible characters spelled out), followed by any change in the
+global tier's trusted `PATH` — for a project tier too, since the hook trusts a
+project tier only behind a matching global record. It writes nothing, so it also
+runs inside the sandbox. It exits 0 when those record checks pass, 1 when they
+fail, and 2 on error. It leaves out the hook's store-writability probe and
+`sandbox dangerously-none`, under which the hook skips records entirely. The
+copy is advisory — the check only compares hashes — so `--diff` warns when a
+record's copy no longer matches its own hash or was written by an older
+normalization.
 
 Under `sandbox nono`, every present tier needs a recognized, matching record,
 the global `PATH` snapshot must match, and the attestation store must be
