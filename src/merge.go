@@ -203,7 +203,7 @@ func settleLines(have []ruleLine, d ruleLine) ([]string, error) {
 	changed, anyReason := false, false
 	for i, l := range have {
 		out[i] = l.text
-		if d.rule.action != "allow" {
+		if d.rule.action != verbAllow {
 			reasons[i] = l.rule.reason
 			if d.rule.reason != "" {
 				reasons[i] = d.rule.reason
@@ -285,7 +285,7 @@ func pairLines(lines []string) []string {
 // one an argument.
 func canonicalKey(line string) (key string, ok bool) {
 	verb, rest, _ := strings.Cut(line, " ")
-	if verb != "allow" && verb != "ask" && verb != "deny" {
+	if verb != verbAllow && verb != verbAsk && verb != verbDeny {
 		return "", false
 	}
 	for i := 0; i < len(rest); {

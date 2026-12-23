@@ -217,8 +217,8 @@ func lintShadowedRules(cfg *config, file string, lineOf map[string]int) []findin
 			}
 		}
 	}
-	check("allow", cfg.allowRules)
-	check("ask", cfg.askRules)
+	check(verbAllow, cfg.allowRules)
+	check(verbAsk, cfg.askRules)
 	return out
 }
 
@@ -281,12 +281,12 @@ func checkTrustDir(dir string) (string, bool) {
 // lintDeadStdinRules warns on STDIN-only allow rules that can never fire because
 // the stdin directive is "deny" (the downgrade denies before the rule is reached).
 func lintDeadStdinRules(cfg *config, file string, lineOf map[string]int) []finding {
-	if cfg.stdinDefault != "deny" {
+	if cfg.stdinDefault != verbDeny {
 		return nil
 	}
 	var out []finding
 	check := func(r rule) {
-		if r.stdinOnly && r.action == "allow" {
+		if r.stdinOnly && r.action == verbAllow {
 			out = append(out, finding{file, lineOf[r.raw], levelWarn,
 				"STDIN allow rule has no effect under 'stdin deny': " + r.raw})
 		}

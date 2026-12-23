@@ -17,7 +17,7 @@ type config struct {
 	trusted      []string
 	returnMode   string // "decision" (default) or "automode"
 	sandboxMode  string // "nono" or "dangerously-none" — required in the global tier, no default
-	stdinDefault string // "allow" (default), "ask", or "deny"
+	stdinDefault string // verbAllow (default), verbAsk, or verbDeny
 	projectTrust trustGate
 	allowRules   []rule
 	denyRules    []rule
@@ -145,7 +145,7 @@ func loadConfig(globalPath, projectPath, root string) *config {
 	}
 
 	if cfg.stdinDefault == "" {
-		cfg.stdinDefault = "allow"
+		cfg.stdinDefault = verbAllow
 	}
 
 	// dangerously-none: attestation adds latency for zero security value —
@@ -315,30 +315,30 @@ func parseLine(cfg *config, trimmed string, sc tierScope, st *tierState) (string
 			return "duplicate stdin: " + trimmed, false
 		}
 		if len(toks) != 2 || toks[1].kind != tokLiteral ||
-			(toks[1].text != "allow" && toks[1].text != "ask" && toks[1].text != "deny") {
+			(toks[1].text != verbAllow && toks[1].text != verbAsk && toks[1].text != verbDeny) {
 			return "stdin must be allow, ask, or deny: " + trimmed, false
 		}
 		cfg.stdinDefault = toks[1].text
 		st.sawStdin = true
 
-	case "allow":
-		r, reason, ok := buildRule("allow", toks[1:], trimmed)
+	case verbAllow:
+		r, reason, ok := buildRule(verbAllow, toks[1:], trimmed)
 		if !ok {
 			return reason, false
 		}
 		cfg.allowRules = append(cfg.allowRules, r)
 		st.sawRule = true
 
-	case "deny":
-		r, reason, ok := buildRule("deny", toks[1:], trimmed)
+	case verbDeny:
+		r, reason, ok := buildRule(verbDeny, toks[1:], trimmed)
 		if !ok {
 			return reason, false
 		}
 		cfg.denyRules = append(cfg.denyRules, r)
 		st.sawRule = true
 
-	case "ask":
-		r, reason, ok := buildRule("ask", toks[1:], trimmed)
+	case verbAsk:
+		r, reason, ok := buildRule(verbAsk, toks[1:], trimmed)
 		if !ok {
 			return reason, false
 		}
@@ -423,7 +423,7 @@ func cutReason(action string, toks []ruleToken, raw string) (rest []ruleToken, t
 	switch {
 	case idx < 0:
 		return toks, raw, "", ""
-	case action == "allow":
+	case action == verbAllow:
 		return nil, "", "", "only deny and ask rules take a reason (single-quote a literal 'reason'): " + raw
 	case idx == len(toks)-1 || !toks[idx+1].quoted:
 		return nil, "", "", "reason needs one quoted text after it (single-quote a literal 'reason'): " + raw
@@ -480,7 +480,7 @@ func startsRule(toks []ruleToken) bool {
 		return false
 	}
 	switch toks[0].text {
-	case "allow", "ask", "deny":
+	case verbAllow, verbAsk, verbDeny:
 		return true
 	}
 	return false

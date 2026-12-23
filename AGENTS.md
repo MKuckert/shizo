@@ -172,7 +172,3 @@ The five default triage labels, each named after its role (`needs-triage`, `need
 ### Agent loop
 
 `tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended. See `docs/agents/agent-loop.md`.
-
-### Domain docs
-
-Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
