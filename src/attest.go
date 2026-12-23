@@ -65,7 +65,7 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	// attest writes to $SHIZO_DIR/attestations/, outside the sandbox's
 	// writable set — the raw os error is opaque, so bail early with a hint.
 	// --diff only reads, so it works in-sandbox too.
-	if !diff && os.Getenv("NONO_CAP_FILE") != "" {
+	if !diff && isSandbox() {
 		fmt.Fprintln(stderr, "attest: this command must be run outside the sandbox")
 		return 1
 	}

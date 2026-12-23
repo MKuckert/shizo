@@ -22,7 +22,7 @@ func verifyAttestation(cfg *config, globalData []byte, projectPath string, proje
 	// Probe store writability before trusting any records. Only meaningful
 	// inside the sandbox — outside it (tests, operator commands) everything
 	// is writable regardless of the profile.
-	if os.Getenv("NONO_CAP_FILE") != "" {
+	if isSandbox() {
 		attestDir := attestDirIn(root)
 		if ok, detail := probeStoreReadOnly(attestDir); !ok {
 			return "attestation store is writable in-sandbox: " + detail +

@@ -23,7 +23,7 @@ There is no live-reload — refresh the browser after rebuilding.
 ```
 cmd/ssg/
   main.go           single-file SSG
-  go.mod / go.sum   separate Go module (one dep: go-scss/scss)
+  go.mod / go.sum   separate Go module (uses go-scss/scss)
 
 site/
   templates/
@@ -59,8 +59,8 @@ The build pipeline has three stages, each a plain function in `main.go`:
 
 ## Dependencies
 
-The SSG has its own `go.mod` in `cmd/ssg/`, separate from the CLI's module in
-`src/`. The single external dependency is
+The SSG has its own `go.mod` in `cmd/ssg/`, separate from the CLI's module at the
+repo root, so neither pulls in what the other needs. It uses
 [go-scss/scss](https://github.com/go-scss/scss), a pure-Go SCSS compiler.
 If it ever falls short, shelling out to `dart-sass` is the documented fallback
 (see `docs/research/static-site-generator.md`).

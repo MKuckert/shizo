@@ -67,7 +67,7 @@ func runEdit(args []string, stdout, stderr io.Writer) int {
 
 	// The attestation record lands in $SHIZO_DIR/attestations/, outside the
 	// sandbox's writable set — bail before opening the editor.
-	if os.Getenv("NONO_CAP_FILE") != "" {
+	if isSandbox() {
 		fmt.Fprintln(stderr, "edit: this command must be run outside the sandbox")
 		return 1
 	}

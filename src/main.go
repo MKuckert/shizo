@@ -65,6 +65,9 @@ func currentHookEnv() hookEnv {
 	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
 }
 
+// isSandbox reports whether this process runs inside the nono sandbox.
+func isSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
+
 func currentEnviron() environ {
 	tmp := []string{}
 	if t := os.Getenv("TMPDIR"); t != "" {
@@ -74,6 +77,6 @@ func currentEnviron() environ {
 	return environ{
 		path:      os.Getenv("PATH"),
 		tmpdirs:   tmp,
-		sandboxed: os.Getenv("NONO_CAP_FILE") != "",
+		sandboxed: isSandbox(),
 	}
 }

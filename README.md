@@ -285,6 +285,22 @@ excluded from the hash. A fresh install attests its starter global rules.
 normalized rules and trusted `PATH` that changed since the tier was approved,
 and exits 1 when the tier no longer matches its attestation.
 
+### Add a rule
+
+```sh
+shizo add "pnpm exec playwright test --reporter=line | tee out.log"
+shizo add --deny --has "git push --force"
+```
+
+`add` turns a command into one project rule. A short menu asks which part of the
+command the rule is for, whether to allow, ask, or deny, and how much to match, and
+leaves out rules that would change nothing. It then shows the command's result
+before and after, and continues like `edit --merge`: nothing is written or attested
+until you type `y`. Quote the command, and run it in a terminal outside the sandbox.
+`--allow`, `--ask`, `--deny` and `--any`, `--has`, `--exact` skip the matching
+question. It exits 1 if no rule can change the result, 2 for bad usage or without a
+terminal. See [`docs/RULES.md`](docs/RULES.md#adding-one-rule).
+
 ### Test a decision
 
 ```sh

@@ -50,7 +50,7 @@ would silently drop the project's denies.
 | Failure model          | Refuse anything not statically verified                                            | Parse, config, trust, and wrapper failures deny                                    |
 | Outcomes               | deny match → `deny`; ask match → `ask`; allow match → `allow`; unmatched → `ask`  | Common safe operations avoid prompts without silently accepting unknown commands   |
 | Harness adapters       | One adapter per harness parses the raw hook input into a common shape, checks whether it handles the tool, and emits the harness-specific decision envelope from the outcome | `decide()` stays harness-agnostic; per-harness safety quirks (an auto-approved `"ask"`, a proceed-on-failure envelope) are contained in the adapter |
-| Parser                 | `mvdan.cc/sh/v3/syntax`                                                            | Native Go AST, one dependency, no runtime bridge                                   |
+| Parser                 | `mvdan.cc/sh/v3/syntax`                                                            | Native Go AST, no runtime bridge                                                   |
 | Matching               | argv tokens with one linear `ANY` or `HAS` construct and an optional `STDIN` gate; command token matches the resolved executable basename | Bare names and absolute-path spellings hit the same rules; stdin-fed commands can be restricted independently |
 | Dynamic shell features | Inspect substitutions; reject variables, arithmetic, brace expansion, `$'\…'` escapes, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`printf %n`/`test -v`), functions, and the state-changing bash builtins (`read`, `hash`, `set`, …) | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
 | Rule reasons           | Optional operator text on `deny` and `ask` rules, shown with the decision and covered by attestation | The agent learns what to do instead of retrying variants; the text cannot change a decision |
@@ -62,6 +62,7 @@ would silently drop the project's denies.
 | Project integrity      | Hash normalized tiers, including honored project `trust` lines, and verify a read-only attestation store | Workspace edits fail closed until approved by an operator                          |
 | Installation           | Engine, rules, and attestations below `$HOME/.shizo`, read-only in the sandbox | The agent cannot replace the gate; its registration is protected by the profile    |
 | Embedded docs          | `docs/*.md` compiled into the binary through a root-level embed package      | `shizo docs` serves the design reference from a bare release install, no source checkout needed |
+| Terminal menu          | `golang.org/x/term` for terminal detection, raw mode, and the terminal size; the menu of `shizo add` is written here | The binary that runs the hook links two small modules more, not the 25 or so a prompt library brings |
 | Hook failures          | Each adapter maps the outcome to its harness's blocking shape; the wrapper converts malformed outcomes to a denial | Crashes and invalid output do not silently permit execution                        |
 | Automode               | Defer only unmatched results; explicit ask rules emit `ask`                        | Explicit allow, deny, and ask policy remains authoritative                         |
 | Logging                | Require a writable log directory before evaluation                                 | Every attempted hook decision has a log destination, though logs remain tamperable |
@@ -115,7 +116,11 @@ have written, so the operator's confirmation has to cover exactly what lands. It
 reads draft and tier once, shows the change against the attested rules with
 hidden characters spelled out, and records the approval from memory rather than
 from the file. It writes nothing without a terminal, inside the sandbox, or when
-the tier changed while the operator was reading.
+the tier changed while the operator was reading. `shizo add` builds its rule from
+a command the operator passes and goes through the same step, so its menu can
+only prepare a rule, never approve one. The menu holds the terminal in raw mode;
+the confirmation needs a typed line after that mode has ended and earlier input
+is dropped, so a stray Enter approves nothing.
 
 In hook mode, the installation root comes from the password database rather
 than `$HOME` or `$SHIZO_DIR`, preventing an agent-controlled environment
@@ -252,6 +257,11 @@ directives (including `trust` lines the gate or fence drops), absent trust
 directories, project trust directories that a symlink leads elsewhere, rules for
 unconditional-deny or safe-builtin commands, and allow rules provably covered by
 a deny. Uncertain shadowing is not reported.
+
+`shizo add` applies the same caution to the rules it offers. It leaves one out
+only when a single existing rule provably decides every command it matches at
+least as strictly, and asks `matchRule` itself for that. Coverage by several rules
+together is not detected, so such a rule is still offered.
 
 ## Recovery
 

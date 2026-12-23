@@ -142,7 +142,7 @@ func selfcheckResults(root string) []checkResult {
 	}
 	out = append(out, checkResult{Name: "not running as root", Kind: kindHard, Pass: notRoot, Detail: detail})
 
-	sandboxed := os.Getenv("NONO_CAP_FILE") != ""
+	sandboxed := isSandbox()
 	out = append(out, checkResult{Name: "sandboxed (NONO_CAP_FILE set)", Kind: kindHard, Pass: sandboxed})
 
 	if _, err := os.ReadFile(globalRules); err != nil {

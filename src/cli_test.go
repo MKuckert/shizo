@@ -15,6 +15,7 @@ func TestRunHelp(t *testing.T) {
 		{[]string{"hook"}, "usage: shizo hook <event>"},
 		{[]string{"validate"}, "usage: shizo validate"},
 		{[]string{"attest"}, "usage: shizo attest"},
+		{[]string{"add"}, "usage: shizo add"},
 		{[]string{"edit"}, "usage: shizo edit"},
 		{[]string{"test"}, "usage: shizo test"},
 		{[]string{"selfcheck"}, "usage: shizo selfcheck"},
