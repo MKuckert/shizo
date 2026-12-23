@@ -51,6 +51,15 @@ func (i issue) has(name string) bool {
 	return slices.ContainsFunc(i.Labels, func(l label) bool { return l.Name == name })
 }
 
+// runBranchPrefix starts the branch of every run (BRANCH in agent-loop.sh).
+const runBranchPrefix = "agent/run-"
+
+// gates reports whether an open PR holds back new runs. Drafts don't, except
+// the loop's own: its issue is still ready-for-agent and would be picked again.
+func (p pull) gates() bool {
+	return !p.Draft || strings.HasPrefix(p.Head.Ref, runBranchPrefix)
+}
+
 // candidates keeps the open ready-for-agent issues without open native
 // blockers and sorts them in selection order: P1 first, then the
 // fail-closed cluster, then oldest first.

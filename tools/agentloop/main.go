@@ -161,6 +161,10 @@ func getPages[T any](c client, path string) ([]T, error) {
 type pull struct {
 	Number int    `json:"number"`
 	Body   string `json:"body"`
+	Draft  bool   `json:"draft"`
+	Head   struct {
+		Ref string `json:"ref"`
+	} `json:"head"`
 }
 
 // link finds the open PR the agent opened from head and appends the issue

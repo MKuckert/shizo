@@ -18,6 +18,18 @@ func TestPick(t *testing.T) {
 		want int // picked issue number
 	}{
 		{"open PR is a no-op", map[string]string{pullsPath: `[{"number":9}]`}, nil, exitNothing, 0},
+		{"draft PR does not gate", map[string]string{
+			pullsPath: `[{"number":9,"draft":true,"head":{"ref":"feature"}}]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): notEdited,
+		}, nil, 0, 1},
+		{"ready PR behind a draft gates", map[string]string{
+			pullsPath: `[{"number":9,"draft":true},{"number":8,"draft":false}]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): notEdited,
+		}, nil, exitNothing, 0},
+		{"the loop's own draft PR gates", map[string]string{
+			pullsPath: `[{"number":9,"draft":true,"head":{"ref":"agent/run-1"}}]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): notEdited,
+		}, nil, exitNothing, 0},
 		{"no issues", map[string]string{pullsPath: `[]`, issuesPath: `[]`}, nil, exitNothing, 0},
 		{"picks oldest approved", map[string]string{
 			pullsPath: `[]`, issuesPath: two,

@@ -46,7 +46,7 @@ func (f *fakeGH) gh(args ...string) ([]byte, error) {
 }
 
 const (
-	pullsPath  = "repos/MKuckert/shizo/pulls?state=open&per_page=1"
+	pullsPath  = "repos/MKuckert/shizo/pulls?state=open&per_page=100&page=1"
 	issuesPath = "repos/MKuckert/shizo/issues?state=open&labels=ready-for-agent&per_page=100&page=1"
 )
 
