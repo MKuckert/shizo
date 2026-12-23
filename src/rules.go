@@ -486,14 +486,22 @@ func startsRule(toks []ruleToken) bool {
 	return false
 }
 
-// gluedReason reports whether w is `reason"<text>"` without the space. As the
-// literal argument it would otherwise be, it leaves a deny that never matches.
+// gluedReason reports whether w starts with a bare `reason` directly followed by
+// a quoted part: a clause without its space. As the literal argument it would
+// otherwise be, it leaves a deny that never matches.
 func gluedReason(w *syntax.Word) bool {
-	if len(w.Parts) != 2 {
+	if len(w.Parts) < 2 {
 		return false
 	}
 	lit, ok := w.Parts[0].(*syntax.Lit)
-	return ok && lit.Value == "reason" && quotedWord(&syntax.Word{Parts: w.Parts[1:]})
+	if !ok || lit.Value != "reason" {
+		return false
+	}
+	switch w.Parts[1].(type) {
+	case *syntax.SglQuoted, *syntax.DblQuoted:
+		return true
+	}
+	return false
 }
 
 // quotedWord reports whether w is exactly one '…' or "…" string.

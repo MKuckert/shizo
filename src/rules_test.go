@@ -546,6 +546,9 @@ func TestBadReasonDenyAll(t *testing.T) {
 		`deny tool ANY reason "a"'b'`,         // two strings
 		`deny tool ANY reason"a"`,             // no space
 		`deny tool reason'a'`,                 // no space
+		`deny tool ANY reason"a"'b'`,          // no space, two strings
+		`deny tool ANY reason"a"b`,            // no space, partly quoted
+		`deny tool ANY reason$'a'`,            // no space, not a plain string
 		`deny tool ANY reason "a" b`,          // not last
 		`deny tool ANY reason "a" "b"`,        // not last
 		`deny tool ANY reason "a" reason "b"`, // twice
