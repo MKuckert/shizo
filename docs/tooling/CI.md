@@ -13,17 +13,27 @@ summary instead, because their token is read-only.
 `.reviewmap.json` holds what matters in this repository:
 
 - `watch` sets the lowest level a file can get. `critical` is for code that decides
-  or delivers allow and deny, `high` for files that are only partly critical and
-  for configuration, dependencies and CI.
+  or delivers allow and deny, `high` for installing the hook, the agent loop's
+  approval, configuration, dependencies and CI. `medium` is for files that inform
+  the operator but decide nothing (`selfcheck`, `attest --diff`, the decision log):
+  they are listed, but don't count as needing a careful look.
 - `team.checklists` says what to check there. The items appear as tick boxes.
+- `rules` tunes Review Map's general rules. `placeholder` is off because the word is
+  regular vocabulary here (`{{VERSION}}`, the wrapper path in the extensions).
+  `expectation-changed` is low because it only sees reworded test messages, not the
+  expected decisions in the test tables.
 
 The action reads this file from the base branch, so a pull request cannot loosen
 its own review, and a new entry counts only after it is merged. Keep in mind:
 
 - A new source file starts unmarked. Add it when it belongs to the gate.
 - Only a renamed file's new path is checked, so update the entry with the rename.
-- Watched files are marked as a whole. Inline warnings come only from Review Map's
-  general rules.
+- Watched files are marked as a whole, so one help text in a gate file marks the
+  file. Keep code that decides, and code that only parses flags, prints or explains,
+  in separate files: `attest_record.go` is watched, `attest.go` is not.
+- Inline warnings come only from Review Map's general rules. One of them reports
+  every new `t.Skip`. Tests that need something from their environment call `needs`
+  (`src/needs_test.go`), so a reported skip is a test being switched off.
 
 The action is pinned to a commit, because it can write to pull requests. Read the
 changes before moving the pin.

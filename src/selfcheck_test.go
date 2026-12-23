@@ -14,9 +14,7 @@ import (
 // anyway — see the plan note in selfcheck.go's doc comment.
 func skipIfRoot(t *testing.T) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("permission probes are meaningless as root")
-	}
+	needs(t, os.Geteuid() != 0, "permission probes are meaningless as root")
 }
 
 func TestProbeFileNotWritable(t *testing.T) {

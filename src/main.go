@@ -3,153 +3,37 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"os/user"
 	"path/filepath"
-	"time"
 )
-
-type hookInput struct {
-	ToolName  string `json:"tool_name"`
-	ToolInput struct {
-		Command string `json:"command"`
-	} `json:"tool_input"`
-	Cwd       string `json:"cwd"`
-	SessionID string `json:"session_id"`
-}
-
-// version is the build version, stamped at build time via
-// -ldflags "-X main.version=...". Defaults to "dev" for plain `go build`.
-var version = "dev"
-
-// rootUsage is the top-level overview printed by `help`/`--help`/`-h`/`-?`.
-// It indexes the operator subcommands; each owns its own detailed usage const.
-const rootUsage = `shizo — a fail-closed gate for agentic harnesses' shell tools
-that allowlists Bash commands at subcommand granularity. "hook <event>" is the
-hook entrypoint: it reads the harness's hook JSON on stdin and emits a
-decision. Every other subcommand is operator-only and never touches the hook
-pipeline; with no arguments this prints usage and exits (it never reads stdin).
-
-usage: shizo [command] [args]
-
-Commands:
-  hook <event> hook mode: read the harness's hook JSON on stdin, emit a decision
-  validate    lint rule files (all errors + semantic warnings)
-  attest      record operator approval of a rule tier (required before it is trusted)
-  edit        open a rule tier in $EDITOR and attest it afterwards
-  test        dry-run a command through the evaluation pipeline
-  selfcheck   verify the sandbox enforces the install's read/write shape
-  install     register the Claude Code hook, pi extension, or opencode plugin,
-              or write the shizo agent skill
-  info        print the paths shizo resolves (rules, logs, engine, hook command)
-  docs        view the embedded operator docs (list with no argument)
-  help [cmd]  show this overview, or detailed usage for a command
-              (aliases: --help, -h, -?)
-  --version   print the version (alias: -v)
-  (none)      → help
-
-Rules live in $SHIZO_DIR (default ~/.shizo): the global
-tier under global/rules, an optional per-project tier at <cwd>/.shizo.
-See docs/RULES.md. Run "shizo help <command>" for per-command usage.`
 
 func main() {
 	os.Exit(dispatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-// dispatch routes operator subcommands; "hook <event>" is the hook entrypoint
-// (what shizo.sh invokes). Arg-less prints usage and exits — it never reads
-// stdin. An unrecognised first arg is a mistyped subcommand, not hook input,
-// so it errors rather than blocking on stdin.
+// dispatch sends "hook <event>" (what shizo.sh invokes) to the hook pipeline
+// and everything else to the operator commands, which never decide anything.
 func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "hook":
-			// Unknown/missing event must never fall through to reading stdin.
-			if len(args) > 1 {
-				if h, ok := harnessByName(args[1]); ok {
-					return runHarness(h, stdin, stdout)
-				}
-			}
-			fmt.Fprintf(stderr, "shizo: hook requires a supported event\n\n%s\n", hookUsage)
-			return 2
-		case "--version", "-v":
-			fmt.Fprintln(stdout, "shizo "+version)
-			return 0
-		case "help", "--help", "-h", "-?":
-			return runHelp(args[1:], stdout)
-		case "validate":
-			return runValidate(args[1:], stdout, stderr)
-		case "attest":
-			return runAttest(args[1:], stdout, stderr)
-		case "edit":
-			return runEdit(args[1:], stdout, stderr)
-		case "test":
-			return runTest(args[1:], stdin, stdout, stderr)
-		case "selfcheck":
-			return runSelfcheck(args[1:], stdout, stderr)
-		case "install":
-			return runInstall(args[1:], stdout, stderr)
-		case "info":
-			return runInfo(args[1:], stdout, stderr)
-		case "docs":
-			return runDocs(args[1:], stdout, stderr)
-		default:
-			fmt.Fprintf(stderr, "shizo: unknown command %q\n\n%s\n", args[0], rootUsage)
-			return 2
-		}
+	if len(args) > 0 && args[0] == "hook" {
+		return runHook(args[1:], stdin, stdout, stderr)
 	}
-	return runHelp(nil, stdout)
+	return runCommand(args, stdin, stdout, stderr)
 }
 
-// runHelp prints the top-level overview, or a named command's own usage const.
-// Unknown or empty command falls back to rootUsage. Always exit 0; never reads
-// stdin or emits a hook decision.
-func runHelp(args []string, stdout io.Writer) int {
-	usage := rootUsage
+// runHook runs the pipeline for one harness event. An unknown or missing event
+// must never fall through to reading stdin.
+func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
-		switch args[0] {
-		case "hook":
-			usage = hookUsage
-		case "validate":
-			usage = validateUsage
-		case "attest":
-			usage = attestUsage
-		case "edit":
-			usage = editUsage
-		case "test":
-			usage = testUsage
-		case "selfcheck":
-			usage = selfcheckUsage
-		case "install":
-			usage = installUsage
-		case "info":
-			usage = infoUsage
-		case "docs":
-			usage = docsUsage
+		if h, ok := harnessByName(args[0]); ok {
+			return runHarness(h, stdin, stdout)
 		}
 	}
-	fmt.Fprintln(stdout, usage)
-	return 0
+	fmt.Fprintf(stderr, "shizo: hook requires a supported event\n\n%s\n", hookUsage)
+	return 2
 }
-
-// hookUsage documents the hook entrypoints invoked by shizo.sh (and, for the
-// other events, directly by the harness). This is the only subcommand that
-// reads stdin and logs decisions.
-const hookUsage = `shizo hook <event> — the hook entrypoint.
-
-usage: shizo hook <event>
-
-Events:
-  pretooluse  Claude Code (also spoken by the pi and opencode plugins via shizo.sh)
-  codex       OpenAI Codex (registered in hooks.json, see docs/CODEX.md)
-  copilot     GitHub Copilot CLI (registered in hooks/*.json, see docs/COPILOT.md)
-
-The event reads its harness's hook JSON on stdin, evaluates the command
-against the rule tiers, and emits that harness's decision envelope on stdout.
-The only mode that logs (see $SHIZO_DIR/logs).`
 
 // hookRootFn resolves the install root for hook mode via the password
 // database (getpwuid), not env vars. An agent that can set $HOME or
@@ -176,102 +60,4 @@ func currentEnviron() environ {
 		tmpdirs:   tmp,
 		sandboxed: os.Getenv("NONO_CAP_FILE") != "",
 	}
-}
-
-// --- paths (§0) ---
-
-func installRoot() string {
-	if d := os.Getenv("SHIZO_DIR"); d != "" {
-		return d
-	}
-	return filepath.Join(os.Getenv("HOME"), ".shizo")
-}
-
-func globalRulesPath() string { return filepath.Join(installRoot(), "global", "rules") }
-
-// attestDirIn is where a tier's .attest records live under an install root.
-func attestDirIn(root string) string { return filepath.Join(root, "attestations") }
-
-// engineDirIn is where the binary + shizo.sh wrapper are installed.
-func engineDirIn(root string) string { return filepath.Join(root, "engine") }
-
-func projectRulesPathFor(cwd string) string {
-	if cwd == "" {
-		return ""
-	}
-	return filepath.Join(cwd, ".shizo")
-}
-
-func logDir() string {
-	return filepath.Join(os.Getenv("HOME"), ".shizo", "logs")
-}
-
-// probeLogDir mirrors shizo.sh's writable-log preflight for the direct hook
-// entrypoints that skip the wrapper: no decision may run unlogged (§4.3). It
-// returns a deny reason when the log dir cannot be created or probed.
-func probeLogDir() string {
-	dir := logDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return fmt.Sprintf("shizo: log directory %s is not writable, so decisions cannot be logged. Add a nono write grant for it (or fix its permissions). Refusing to run unlogged.", dir)
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "shizo.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return fmt.Sprintf("shizo: log directory %s is not writable, so decisions cannot be logged. Add a nono write grant for it (or fix its permissions). Refusing to run unlogged.", dir)
-	}
-	f.Close()
-	return ""
-}
-
-// --- logging (§4.3) ---
-
-type cmdLog struct {
-	Argv     []string `json:"argv"`
-	Resolved string   `json:"resolved,omitempty"`
-	Decision string   `json:"decision"`
-	Rule     string   `json:"rule,omitempty"`
-	StdinFed bool     `json:"stdin_fed,omitempty"`
-
-	askReason string // ask-level reason for this segment; aggregated by decide (not logged)
-}
-
-type logLine struct {
-	Ts        string   `json:"ts"`
-	SessionID string   `json:"session_id"`
-	Cwd       string   `json:"cwd,omitempty"`
-	Command   string   `json:"command"`
-	Commands  []cmdLog `json:"commands"`
-	Decision  string   `json:"decision"`
-	Reason    string   `json:"reason"`
-	Ignored   []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
-}
-
-func logDecision(in hookInput, outcome Outcome, cmds []cmdLog, ignored []string) {
-	dir := logDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	if cmds == nil {
-		cmds = []cmdLog{}
-	}
-	ll := logLine{
-		Ts:        time.Now().Format(time.RFC3339),
-		SessionID: in.SessionID,
-		Cwd:       in.Cwd,
-		Command:   in.ToolInput.Command,
-		Commands:  cmds,
-		Decision:  outcome.Kind.String(),
-		Reason:    outcome.Reason,
-		Ignored:   ignored,
-	}
-	b, err := json.Marshal(ll)
-	if err != nil {
-		return
-	}
-	path := filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl")
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	f.Write(append(b, '\n'))
 }

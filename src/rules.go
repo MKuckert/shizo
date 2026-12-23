@@ -94,7 +94,7 @@ func rootBlocksNono(euid int, mode string) string {
 // Any load/parse failure yields a deny-all config with a reason (§2 step 2).
 // A tier that fails attestation (unattested, changed since attest, or a live
 // PATH that no longer matches the attested trust-dir snapshot) also yields
-// deny-all — see attest_verify.go and plans/drafts/PLAN-rule-attestation.md.
+// deny-all — see attest_record.go and plans/drafts/PLAN-rule-attestation.md.
 func loadConfig(globalPath, projectPath, root string) *config {
 	cfg := newConfig()
 
@@ -143,70 +143,6 @@ func loadConfig(globalPath, projectPath, root string) *config {
 	}
 
 	return cfg
-}
-
-// verifyAttestation checks the loaded tiers against operator-recorded
-// attestations. Trusted iff the global record matches and, when a project
-// tier is present, its record also matches and the live normalized-PATH still
-// matches the global record's snapshot. No project file -> nothing to verify
-// for it (§ of the plan: "No project file ⇒ nothing to attest").
-func verifyAttestation(cfg *config, globalData []byte, projectPath string, projectData []byte, projectPresent bool, root string) string {
-	// Probe store writability before trusting any records. Only meaningful
-	// inside the sandbox — outside it (tests, operator commands) everything
-	// is writable regardless of the profile.
-	if os.Getenv("NONO_CAP_FILE") != "" {
-		attestDir := attestDirIn(root)
-		if ok, detail := probeStoreReadOnly(attestDir); !ok {
-			return "attestation store is writable in-sandbox: " + detail +
-				" — records are forgeable, re-check the sandbox profile"
-		}
-	}
-
-	gNorm, reason, ok := normalizeTier(string(globalData), tierScope{})
-	if !ok {
-		return "global rules failed to normalize for attestation: " + reason
-	}
-	gRecord, err := readAttestRecord(globalAttestPath(root))
-	if err != nil {
-		return "global rules not attested (" + err.Error() + "); run `shizo attest --global`"
-	}
-	if reason := checkGlobalRecord(gNorm, gRecord, os.Getenv("PATH")); reason != "" {
-		return reason
-	}
-
-	if !projectPresent {
-		return ""
-	}
-	abs, err := filepath.Abs(projectPath)
-	if err != nil {
-		return "project rules path: " + err.Error()
-	}
-	// The project canonical must honor the same gate and fence the loader used,
-	// or an attacker-added trust line would fall outside the attested hash.
-	pNorm, reason, ok := normalizeTier(string(projectData), projectScope(cfg.projectTrust, abs))
-	if !ok {
-		return "project rules failed to normalize for attestation: " + reason
-	}
-	pRecord, err := readAttestRecord(projectAttestPath(root, abs))
-	if err != nil {
-		return "project rules not attested (" + err.Error() + "); run `shizo attest`"
-	}
-	return checkRecord("project", pNorm, pRecord)
-}
-
-// projectTrustGateFor parses the resolved global tier and returns its
-// project-trust mode. Unreadable or malformed content yields "off" (fail-closed:
-// an attested canonical never covers a dir the live loader would ignore).
-func projectTrustGateFor(globalPath string) trustGate {
-	data, err := os.ReadFile(globalPath)
-	if err != nil {
-		return gateOff
-	}
-	cfg := newConfig()
-	if _, ok := parseTier(cfg, string(data), tierScope{}); !ok {
-		return gateOff
-	}
-	return cfg.projectTrust
 }
 
 // projectTrustDir resolves a project-tier trust argument against baseDir. A
