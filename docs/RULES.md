@@ -366,9 +366,10 @@ against the last attestation is printed in the form of `attest --diff` below,
 with the old line of a changed rule directly above the new one. It includes
 earlier unattested edits, since confirming approves the whole tier; without a
 usable record, every rule shows as added. Ignored directives are not attested
-and appear among the warnings instead. Only a `y` on a terminal writes the tier,
-and what is written and attested is what was shown, even if the draft has changed
-since. If the tier itself has changed, or is a symlink, nothing is written.
+and appear among the warnings instead. Only a `y` or `yes` typed on a terminal
+after the question writes the tier, and what is written and attested is what was
+shown, even if the draft has changed since. If the tier itself has changed, or
+is a symlink, nothing is written.
 
 Normalization parses the tier, removes comments and whitespace, sorts rules,
 serializes them canonically, and hashes the result with SHA-256. Cosmetic edits
@@ -391,12 +392,13 @@ current normalization before you re-attest. It prints only changed lines, `- `
 for attested and `+ ` for current, in the normalized form (literals quoted,
 control and invisible characters spelled out), followed by any change in the
 global tier's trusted `PATH` — for a project tier too, since the hook trusts a
-project tier only behind a matching global record. It writes nothing, so it also runs inside the sandbox. It exits 0 when
-those record checks pass, 1 when they fail, and 2 on error. It leaves out the
-hook's store-writability probe and `sandbox dangerously-none`, under which the
-hook skips records entirely. The copy is advisory — the
-check only compares hashes — so `--diff` warns when a record's copy no longer
-matches its own hash or was written by an older normalization.
+project tier only behind a matching global record. It writes nothing, so it also
+runs inside the sandbox. It exits 0 when those record checks pass, 1 when they
+fail, and 2 on error. It leaves out the hook's store-writability probe and
+`sandbox dangerously-none`, under which the hook skips records entirely. The
+copy is advisory — the check only compares hashes — so `--diff` warns when a
+record's copy no longer matches its own hash or was written by an older
+normalization.
 
 Under `sandbox nono`, every present tier needs a recognized, matching record,
 the global `PATH` snapshot must match, and the attestation store must be

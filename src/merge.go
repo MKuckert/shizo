@@ -9,7 +9,7 @@ import (
 
 // The pure half of `shizo edit --merge` (docs/RULES.md "Attestation"): merging a
 // draft into a tier's text and pairing the diff. Reading, confirming, writing,
-// and attesting are in edit.go.
+// and attesting are in edit_merge.go.
 
 // ruleLine is one allow/ask/deny line, kept as text so it can be edited in place.
 type ruleLine struct {
@@ -151,6 +151,10 @@ func mergeRules(tier, draft string) (string, error) {
 	for _, d := range rules {
 		at := known[d.key()]
 		if len(at) == 0 {
+			// The loader trims a line, which would cut a final escaped space.
+			if got, err := parseRuleLine(d.source()); err != nil || got.key() != d.key() {
+				return "", errors.New("cannot add this rule as written, quote its last argument: " + d.source())
+			}
 			added = append(added, d.source())
 			continue
 		}

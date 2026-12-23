@@ -90,6 +90,7 @@ func TestMergeRulesRejectsDraft(t *testing.T) {
 		{"allow ls\nask 'ls'", "two verbs"},
 		{"deny ls reason \"a\"\ndeny ls reason \"b\"", "two reasons"},
 		{"deny ls reason \"a\"\ndeny ls\ndeny ls reason \"b\"", "two reasons"},
+		{`deny foo \  # c`, "quote its last argument"},
 		{"", "no rules"},
 		{"# only\n\n", "no rules"},
 	} {

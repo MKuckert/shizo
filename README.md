@@ -281,10 +281,9 @@ confirm on the terminal.
 The hook denies everything if a present tier lacks a matching attestation or if
 the trusted portion of `PATH` changed. Comments, whitespace, and rule order are
 excluded from the hash. A fresh install attests its starter global rules.
-`attest --diff` is read-only
-and also runs inside the sandbox; it shows the normalized rules and trusted
-`PATH` that changed since the tier was approved, and exits 1 when the tier no
-longer matches its attestation.
+`attest --diff` is read-only and also runs inside the sandbox; it shows the
+normalized rules and trusted `PATH` that changed since the tier was approved,
+and exits 1 when the tier no longer matches its attestation.
 
 ### Test a decision
 
