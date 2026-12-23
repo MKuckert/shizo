@@ -17,6 +17,16 @@ func (claudeHarness) Parse(raw []byte) (hookInput, string) {
 	return parseSnakeInput(raw)
 }
 
+// ProjectDir prefers the payload field: the pi and OpenCode plugins share this
+// event and may run with a CLAUDE_PROJECT_DIR inherited from an outer Claude
+// Code session (docs/CLAUDE_CODE_HOOKS.md).
+func (claudeHarness) ProjectDir(in hookInput, env hookEnv) string {
+	if in.ProjectDir.set {
+		return in.ProjectDir.value
+	}
+	return env.claudeProjectDir
+}
+
 // Handles is always true: Claude registration is matcher-scoped to Bash, so
 // any input that reached the hook is in shizo's policy. A non-Bash tool with
 // no command is a malformed-input deny (fail-closed), not a deferral.

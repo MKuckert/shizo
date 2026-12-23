@@ -21,6 +21,11 @@ func (codexHarness) Parse(raw []byte) (hookInput, string) {
 	return parseSnakeInput(raw)
 }
 
+// ProjectDir is the hook process's working directory, which Codex sets to the
+// session directory. The payload cwd follows the agent's per-call workdir
+// (docs/CODEX.md).
+func (codexHarness) ProjectDir(_ hookInput, env hookEnv) string { return env.workingDir }
+
 // Handles is always true: registration is matcher-scoped to Bash, so any input
 // that reached the hook is in shizo's policy. A non-Bash tool with no command
 // is a malformed-input deny (fail-closed), not a deferral.

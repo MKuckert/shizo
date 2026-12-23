@@ -23,7 +23,7 @@ type Verdict = { kind: "allow" | "deny" | "ask" | "none"; reason: string };
 
 // Mirrors the hook contract (docs/CLAUDE_CODE_HOOKS.md): exit 0 + decision JSON
 // (allow/ask), exit 2 + deny JSON, exit 0 + empty stdout (defer). Else deny.
-function runHook(command: string, cwd: string, sessionId: string): Promise<Verdict> {
+function runHook(command: string, cwd: string, projectDir: string, sessionId: string): Promise<Verdict> {
   return new Promise((resolve) => {
     const fail = (reason: string) => resolve({ kind: "deny", reason });
     const child = spawn(HOOK, [], { stdio: ["pipe", "pipe", "ignore"] });
@@ -48,6 +48,7 @@ function runHook(command: string, cwd: string, sessionId: string): Promise<Verdi
         tool_name: "Bash",
         tool_input: { command },
         cwd,
+        project_dir: projectDir,
         session_id: sessionId,
       }),
     );
@@ -84,7 +85,10 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
 
-    const v = await runHook(event.input.command, ctx.cwd, ctx.sessionManager.getSessionId());
+    // pi runs every command in the fixed session directory. String() keeps
+    // project_dir in the payload if it is ever missing, so the hook denies.
+    const dir = String(ctx.cwd);
+    const v = await runHook(event.input.command, dir, dir, ctx.sessionManager.getSessionId());
     if (v.kind === "allow") return;
     if (v.kind === "deny") return { block: true, reason: `shizo: ${v.reason}` };
 

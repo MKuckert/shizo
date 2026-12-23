@@ -27,7 +27,8 @@ func setupRun(t *testing.T, rulesBody string) string {
 	writeFile(t, root, "global/rules", body)
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("PATH", bin)
-	t.Setenv("HOME", t.TempDir()) // isolate logs
+	t.Setenv("HOME", t.TempDir())               // isolate logs
+	t.Setenv("CLAUDE_PROJECT_DIR", t.TempDir()) // a project without a .shizo
 	attestGlobal(t, root, body)
 	lockdownAttestDir(t, root)
 	if euidFn() != 0 {

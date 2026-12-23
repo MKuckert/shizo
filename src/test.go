@@ -30,11 +30,14 @@ given as arguments, or read from stdin when omitted. Exit codes mirror the hook:
 2 on deny, 0 on allow/ask.
 
 Flags:
-  --cwd DIR           working directory for resolution (default: current dir)
+  --cwd DIR           working directory for relative paths and redirects
+                      (default: current dir)
+  --project-dir DIR   session's project directory, whose .shizo is the project
+                      tier (default: the --cwd directory)
   --assume-sandboxed  treat the process as sandboxed (skip the sandbox gate)
   --json              emit the machine-readable log-line shape instead of a table
   --stdin-json        read a full hook JSON from stdin (Claude/Codex or Copilot
-                      format; command and cwd from it)`
+                      format; command, cwd, and project_dir from it)`
 
 func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Help only when it's the leading token — otherwise `-h`/`--help` belong to
@@ -48,6 +51,7 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprintln(stderr, testUsage) }
 	cwd := fs.String("cwd", "", "working directory for resolution")
+	projectDir := fs.String("project-dir", "", "session's project directory")
 	assumeSandboxed := fs.Bool("assume-sandboxed", false, "treat the process as sandboxed")
 	asJSON := fs.Bool("json", false, "emit the machine-readable log-line shape")
 	stdinJSON := fs.Bool("stdin-json", false, "read a full hook JSON from stdin")
@@ -56,6 +60,7 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	command := strings.Join(fs.Args(), " ")
+	var sent optString // the payload's project_dir
 
 	if *stdinJSON {
 		raw, _ := io.ReadAll(stdin)
@@ -70,6 +75,7 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		if *cwd == "" {
 			*cwd = in.Cwd
 		}
+		sent = in.ProjectDir
 	} else if command == "" {
 		raw, _ := io.ReadAll(stdin)
 		command = strings.TrimSpace(string(raw))
@@ -85,14 +91,23 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			*cwd = wd
 		}
 	}
-	// Resolution joins relative command paths against cwd and the project tier's
-	// fence base is its directory; make it absolute so `shizo test --cwd .`
-	// behaves like the hook, which always receives an absolute cwd.
+	// The hook receives absolute directories; make the operator's absolute too,
+	// so that `shizo test --cwd . --project-dir ..` behaves like it.
 	if abs, err := filepath.Abs(*cwd); err == nil {
 		*cwd = abs
 	}
+	switch {
+	case *projectDir != "":
+		if abs, err := filepath.Abs(*projectDir); err == nil {
+			*projectDir = abs
+		}
+	case sent.set:
+		*projectDir = sent.value // as sent: an unusable one denies, as in the hook
+	default:
+		*projectDir = *cwd
+	}
 
-	cfg := loadConfig(globalRulesPath(), projectRulesPathFor(*cwd), installRoot())
+	cfg := loadPolicy(installRoot(), *projectDir)
 
 	env := currentEnviron()
 	if *assumeSandboxed {
@@ -106,13 +121,14 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			logs = []cmdLog{}
 		}
 		b, _ := json.MarshalIndent(logLine{
-			Ts:       time.Now().Format(time.RFC3339),
-			Cwd:      *cwd,
-			Command:  command,
-			Commands: logs,
-			Decision: outcome.Kind.String(),
-			Reason:   outcome.Reason,
-			Ignored:  cfg.ignoredTexts(),
+			Ts:         time.Now().Format(time.RFC3339),
+			Cwd:        *cwd,
+			ProjectDir: *projectDir,
+			Command:    command,
+			Commands:   logs,
+			Decision:   outcome.Kind.String(),
+			Reason:     outcome.Reason,
+			Ignored:    cfg.ignoredTexts(),
 		}, "", "  ")
 		fmt.Fprintln(stdout, string(b))
 	} else {

@@ -21,17 +21,18 @@ type cmdLog struct {
 }
 
 type logLine struct {
-	Ts        string   `json:"ts"`
-	SessionID string   `json:"session_id"`
-	Cwd       string   `json:"cwd,omitempty"`
-	Command   string   `json:"command"`
-	Commands  []cmdLog `json:"commands"`
-	Decision  string   `json:"decision"`
-	Reason    string   `json:"reason"`
-	Ignored   []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
+	Ts         string   `json:"ts"`
+	SessionID  string   `json:"session_id"`
+	Cwd        string   `json:"cwd,omitempty"`
+	ProjectDir string   `json:"project_dir,omitempty"` // selects the project tier; empty = unknown
+	Command    string   `json:"command"`
+	Commands   []cmdLog `json:"commands"`
+	Decision   string   `json:"decision"`
+	Reason     string   `json:"reason"`
+	Ignored    []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
 }
 
-func logDecision(in hookInput, outcome Outcome, cmds []cmdLog, ignored []string) {
+func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
 	dir := logDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
@@ -40,14 +41,15 @@ func logDecision(in hookInput, outcome Outcome, cmds []cmdLog, ignored []string)
 		cmds = []cmdLog{}
 	}
 	ll := logLine{
-		Ts:        time.Now().Format(time.RFC3339),
-		SessionID: in.SessionID,
-		Cwd:       in.Cwd,
-		Command:   in.ToolInput.Command,
-		Commands:  cmds,
-		Decision:  outcome.Kind.String(),
-		Reason:    outcome.Reason,
-		Ignored:   ignored,
+		Ts:         time.Now().Format(time.RFC3339),
+		SessionID:  in.SessionID,
+		Cwd:        in.Cwd,
+		ProjectDir: projectDir,
+		Command:    in.ToolInput.Command,
+		Commands:   cmds,
+		Decision:   outcome.Kind.String(),
+		Reason:     outcome.Reason,
+		Ignored:    ignored,
 	}
 	b, err := json.Marshal(ll)
 	if err != nil {

@@ -35,10 +35,9 @@ The design depends on two deployment properties:
 - **Variables and functions do not persist between tool calls** and hook input
   `cwd` reflects the command's actual working directory. These properties make it
   practical to reject assignments and functions and meaningful to enforce
-  redirect containment and relative-path resolution. A `cd` may persist: Claude
-  Code carries it over to later calls, and the project tier is read only from
-  `cwd`, so set `CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` under `env` in its
-  `settings.json` to keep project rules in force.
+  redirect containment and relative-path resolution. The working directory
+  itself may move during a session; project rules come from the directory the
+  session was started in and stay in force wherever a command runs.
 
 Together, the sandbox and the static rule layer produce three outcomes:
 - **allow** for known-safe commands (no prompt),
@@ -116,6 +115,12 @@ the harness-specific safety notes — in particular, Codex proceeds on an `ask`,
 Copilot auto-approves one, and OpenCode's permission defaults are permissive —
 so shizo maps ask to deny in all three.
 
+The pi extension and the OpenCode plugin are copies that upgrading shizo does not
+update. After an upgrade, re-run `shizo install pi-extension` or `shizo install
+opencode-plugin` (with `--global` for a global install) and restart the harness.
+shizo denies every command from a copy that does not send the session's project
+directory, because it cannot tell which project rules apply.
+
 ### Agent instructions
 
 An agent that knows what shizo denies writes passing commands on the first try.
@@ -167,7 +172,7 @@ hook denies every command. The installed layout is:
 | `$HOME/.shizo/global/rules` | read-only | required global policy |
 | `$HOME/.shizo/attestations/` | read-only | approved rule hashes |
 | `$HOME/.shizo/logs/` | writable | daily decision logs |
-| `<cwd>/.shizo` | read-only | optional project policy |
+| `<project dir>/.shizo` | read-only | optional project policy |
 
 `$SHIZO_DIR` selects another install root for operator commands. Hook mode
 uses the account home directory instead, preventing environment-based policy
@@ -279,11 +284,16 @@ longer matches its attestation.
 ```sh
 shizo test 'git status'
 shizo test --cwd /path/to/repo 'git status'
+shizo test --project-dir /path/to/repo --cwd /path/to/repo/src 'git status'
 echo 'git push' | dist/shizo test
 shizo test --stdin-json < hook.json
 ```
 
-`test` runs the hook policy without logging or hook JSON. It exits 2 for deny
+`test` runs the hook policy without logging or hook JSON. `--project-dir` names
+the session's project directory, whose `.shizo` applies; it defaults to the
+hook JSON's `project_dir`, then to the `--cwd` directory. `test` does not read
+`CLAUDE_PROJECT_DIR`, so pass the flag when replaying a Claude Code or Codex hook
+whose `cwd` had moved. It exits 2 for deny
 and 0 for allow/ask. Outside the sandbox the sandbox-presence check denies, and
 `test` prints that deny followed by the verdict the rules alone would give;
 `--assume-sandboxed` bypasses only that check and prints just the rules verdict.
@@ -311,10 +321,6 @@ warnings instead of failures — `--strict` promotes them. A path that cannot
 even be inspected (permission error, symlink loop) is a failed warning with
 the diagnostic, not a skip. A writable project tier is informational:
 attestation backstops it, and any tamper flips the hash into a deny-all.
-
-Run from a Claude Code session, selfcheck also warns when
-`CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR` is off. It can only judge the
-environment it inherits, so elsewhere the check reports `N/A`.
 
 ### Resolved paths
 

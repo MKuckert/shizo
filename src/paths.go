@@ -24,11 +24,13 @@ func attestDirIn(root string) string { return filepath.Join(root, "attestations"
 // engineDirIn is where the binary + shizo.sh wrapper are installed.
 func engineDirIn(root string) string { return filepath.Join(root, "engine") }
 
-func projectRulesPathFor(cwd string) string {
-	if cwd == "" {
+// projectRulesPathFor names the project tier of dir: the session's project
+// directory in the hook, the working directory in operator commands.
+func projectRulesPathFor(dir string) string {
+	if dir == "" {
 		return ""
 	}
-	return filepath.Join(cwd, ".shizo")
+	return filepath.Join(dir, ".shizo")
 }
 
 func logDir() string {

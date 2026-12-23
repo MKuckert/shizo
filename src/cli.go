@@ -39,7 +39,7 @@ Commands:
   (none)      → help
 
 Rules live in $SHIZO_DIR (default ~/.shizo): the global
-tier under global/rules, an optional per-project tier at <cwd>/.shizo.
+tier under global/rules, an optional per-project tier at <project dir>/.shizo.
 See docs/RULES.md. Run "shizo help <command>" for per-command usage.`
 
 // runCommand routes operator subcommands. Arg-less prints usage and exits — it

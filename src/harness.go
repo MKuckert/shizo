@@ -19,6 +19,11 @@ type Harness interface {
 	// Parse maps raw hook input to canonical form. A non-empty reason is a
 	// malformed-input deny; decide() is not run for it.
 	Parse(raw []byte) (hookInput, string)
+	// ProjectDir names the session's project directory, which selects the
+	// project tier; in.Cwd may be elsewhere (docs/ARCHITECTURE.md). The caller
+	// denies when the result is empty or relative, so never fall back to in.Cwd
+	// unless the harness fixes it to the session directory.
+	ProjectDir(in hookInput, env hookEnv) string
 	// Handles reports whether shizo has a policy for this input. A harness
 	// that only gates bash commands reports false for other tools, and the
 	// pipeline defers to the agent's own permission flow.
@@ -44,8 +49,8 @@ func harnessByName(name string) (Harness, bool) {
 }
 
 // parseSnakeInput reads the Claude-format hook JSON (§2 step 1): tool_name,
-// tool_input.command, cwd, session_id. Codex's PreToolUse payload and
-// copilot's PascalCase (VS Code) payload share this shape. Returns a deny
+// tool_input.command, cwd, project_dir, session_id. Codex's PreToolUse payload
+// and copilot's PascalCase (VS Code) payload share this shape. Returns a deny
 // reason for malformed JSON or a missing/empty command.
 func parseSnakeInput(raw []byte) (hookInput, string) {
 	var in hookInput
@@ -78,7 +83,8 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 		return h.Emit(stdout, in, nil, Outcome{kindDeny, reason})
 	}
 
-	cfg := loadConfig(filepath.Join(root, "global", "rules"), projectRulesPathFor(in.Cwd), root)
+	projectDir := h.ProjectDir(in, currentHookEnv())
+	cfg := loadPolicy(root, projectDir)
 
 	var (
 		outcome Outcome
@@ -93,7 +99,7 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 		outcome, logs = decide(in.ToolInput.Command, in.Cwd, cfg, currentEnviron())
 	}
 
-	logDecision(in, outcome, logs, cfg.ignoredTexts()) // best effort; never changes the decision
+	logDecision(in, projectDir, outcome, logs, cfg.ignoredTexts()) // best effort; never changes the decision
 	return h.Emit(stdout, in, cfg, outcome)
 }
 
@@ -102,8 +108,21 @@ type hookInput struct {
 	ToolInput struct {
 		Command string `json:"command"`
 	} `json:"tool_input"`
-	Cwd       string `json:"cwd"`
-	SessionID string `json:"session_id"`
+	Cwd        string    `json:"cwd"`
+	ProjectDir optString `json:"project_dir"` // sent by the pi and OpenCode plugins
+	SessionID  string    `json:"session_id"`
+}
+
+// optString tells an absent field from one that is empty or null: a present but
+// unusable project_dir must deny, not fall through to another source.
+type optString struct {
+	set   bool
+	value string
+}
+
+func (o *optString) UnmarshalJSON(b []byte) error {
+	*o = optString{set: true}
+	return json.Unmarshal(b, &o.value)
 }
 
 // probeLogDir mirrors shizo.sh's writable-log preflight for the direct hook

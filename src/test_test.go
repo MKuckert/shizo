@@ -73,6 +73,55 @@ func TestTestCwdPicksProjectTier(t *testing.T) {
 	}
 }
 
+// --project-dir selects the project tier apart from cwd. Order: the flag, the
+// payload's project_dir, cwd; an unusable payload value denies as in the hook.
+func TestTestProjectDir(t *testing.T) {
+	setupTest(t, "allow git log ANY\n")
+	proj := t.TempDir()
+	body := "deny git log ANY\n"
+	attestProject(t, installRoot(), writeFile(t, proj, ".shizo", body), body, "off")
+	other := t.TempDir()
+	t.Chdir(filepath.Dir(proj))
+	src := filepath.Join(filepath.Base(proj), "src")
+
+	const denied = "denied by rule: deny git log ANY"
+	cases := []struct {
+		name, sent  string // payload project_dir field
+		flags       []string
+		wantRC      int
+		wantReason  string
+		wantProject string
+	}{
+		{"flag, relative", "", []string{"--project-dir", filepath.Base(proj), "--cwd", src}, 2, denied, proj},
+		{"default is cwd", "", []string{"--cwd", other}, 0, "", other},
+		{"payload over its cwd", `,"project_dir":"` + proj + `"`, nil, 2, denied, proj},
+		{"payload over --cwd", `,"project_dir":"` + proj + `"`, []string{"--cwd", other}, 2, denied, proj},
+		{"flag over payload", `,"project_dir":"` + proj + `"`, []string{"--project-dir", other}, 0, "", other},
+		{"payload without the field", `,"x":0`, nil, 0, "", other},
+		{"payload empty", `,"project_dir":""`, nil, 2, "project directory is missing", ""},
+		{"payload relative", `,"project_dir":"x"`, nil, 2, "project directory is missing", "x"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			args, in := append([]string{"--assume-sandboxed", "--json"}, c.flags...), ""
+			if c.sent == "" {
+				args = append(args, "git log")
+			} else {
+				args = append(args, "--stdin-json")
+				in = `{"tool_name":"Bash","tool_input":{"command":"git log"},"cwd":"` + other + `"` + c.sent + `}`
+			}
+			rc, out, errb := test(t, in, args...)
+			var ll logLine
+			if err := json.Unmarshal([]byte(out), &ll); err != nil {
+				t.Fatalf("bad JSON %q: %v (%s)", out, err, errb)
+			}
+			if rc != c.wantRC || !strings.Contains(ll.Reason, c.wantReason) || ll.ProjectDir != c.wantProject {
+				t.Errorf("rc=%d reason=%q project_dir=%q, want %d %q %q", rc, ll.Reason, ll.ProjectDir, c.wantRC, c.wantReason, c.wantProject)
+			}
+		})
+	}
+}
+
 // Without --assume-sandboxed the sandbox gate denies; the flag flips it.
 func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
 	setupTest(t, "allow git status ANY\n")

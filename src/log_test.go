@@ -28,19 +28,24 @@ func TestAppendFailureDoesNotChangeDecision(t *testing.T) {
 	}
 }
 
-// The decision log records the hook's cwd so lines can be attributed to a
-// project (§4.3); a harness that sends no cwd yields no cwd key.
-func TestLogLineRecordsCwd(t *testing.T) {
+// The decision log records cwd and the project directory (§4.3); a value the
+// hook does not know yields no key.
+func TestLogLineRecordsDirs(t *testing.T) {
 	cases := []struct {
-		name, in string
-		wantCwd  any // nil = key absent
+		name, in, env string
+		wantCwd       any // nil = key absent
+		wantProject   any
+		wantDecision  string
 	}{
-		{"cwd present", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/work/proj","session_id":"s1"}`, "/work/proj"},
-		{"cwd absent", `{"tool_name":"Bash","tool_input":{"command":"git status"},"session_id":"s1"}`, nil},
+		{"both known", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/work/proj/src","session_id":"s1"}`, "/work/proj", "/work/proj/src", "/work/proj", "allow"},
+		{"cwd absent", `{"tool_name":"Bash","tool_input":{"command":"git status"},"session_id":"s1"}`, "/work/proj", nil, "/work/proj", "allow"},
+		{"project absent", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/work/proj","session_id":"s1"}`, "", "/work/proj", nil, "deny"},
+		{"malformed command", `{"tool_name":"Bash","tool_input":{"command":""},"cwd":"/work/proj","session_id":"s1"}`, "/work/proj", "/work/proj", "/work/proj", "deny"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			setupRun(t, "allow git status ANY\n")
+			t.Setenv("CLAUDE_PROJECT_DIR", c.env)
 			runWith(t, c.in)
 			path := filepath.Join(os.Getenv("HOME"), ".shizo", "logs", time.Now().Format("2006-01-02")+".jsonl")
 			b, err := os.ReadFile(path)
@@ -54,7 +59,10 @@ func TestLogLineRecordsCwd(t *testing.T) {
 			if got := line["cwd"]; got != c.wantCwd {
 				t.Errorf("cwd = %v, want %v; line=%s", got, c.wantCwd, b)
 			}
-			if line["session_id"] != "s1" || line["decision"] != "allow" {
+			if got := line["project_dir"]; got != c.wantProject {
+				t.Errorf("project_dir = %v, want %v; line=%s", got, c.wantProject, b)
+			}
+			if line["session_id"] != "s1" || line["decision"] != c.wantDecision {
 				t.Errorf("existing fields changed: %s", b)
 			}
 		})
