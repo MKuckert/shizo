@@ -94,6 +94,13 @@ func TestQuotedKeywordLiteral(t *testing.T) {
 	if matchRule([]string{"grep", "foo"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'ANY' must not behave like the ANY keyword")
 	}
+	r = parseRules(t, `deny grep 'reason' "x"`).denyRules[0]
+	if !matchRule([]string{"grep", "reason", "x"}, "/usr/bin/grep", false, r) {
+		t.Error("quoted 'reason' should be a literal token")
+	}
+	if matchRule([]string{"grep"}, "/usr/bin/grep", false, r) {
+		t.Error("quoted 'reason' must not start a reason clause")
+	}
 }
 
 // Basename canonicalization: a resolved absolute path matches bare-name rules.
@@ -141,12 +148,14 @@ func FuzzMatch(f *testing.F) {
 	f.Add("git status ANY", "git status -s")
 	f.Add("git HAS --hard", "git reset --hard")
 	f.Add("ls", "ls -la")
+	f.Add("git push ANY reason \"é\"", "git push")
 	f.Add("tar HAS --checkpoint-action=exec", "tar cf x --checkpoint-action=exec=CMD")
 	f.Fuzz(func(t *testing.T, ruleBody, cmd string) {
 		toks, err := parseRuleWords(ruleBody)
 		if err != nil {
 			return
 		}
+		parseLine(newConfig(), "deny "+ruleBody, tierScope{}, &tierState{}) // reason clause: must not panic
 		r, _, ok := buildRule("allow", toks, ruleBody)
 		if !ok {
 			return

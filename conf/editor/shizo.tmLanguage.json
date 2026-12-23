@@ -6,6 +6,7 @@
     { "include": "#comment" },
     { "include": "#directive" },
     { "include": "#action" },
+    { "include": "#reason" },
     { "include": "#string-single" },
     { "include": "#string-double" },
     { "include": "#wildcard" }
@@ -27,6 +28,10 @@
         "1": { "name": "keyword.control.shizo" }
       }
     },
+    "reason": {
+      "match": "(?<=\\s)reason(?=\\s+['\"])",
+      "name": "keyword.other.reason.shizo"
+    },
     "wildcard": {
       "match": "\\b(ANY|HAS|STDIN)\\b",
       "name": "constant.language.shizo"
@@ -36,7 +41,7 @@
       "name": "string.quoted.single.shizo"
     },
     "string-double": {
-      "match": "\"[^\"]*\"",
+      "match": "\"(?:\\\\.|[^\"\\\\])*\"",
       "name": "string.quoted.double.shizo"
     }
   }

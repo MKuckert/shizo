@@ -939,3 +939,147 @@ func TestRootBaseContainsNoWrites(t *testing.T) {
 		t.Error("a root cwd/TMPDIR must not contain /etc/passwd")
 	}
 }
+
+// Reasons follow the rule they belong to, for every command with the winning
+// decision, in order and once (docs/EVALUATION.md "Aggregation").
+func TestPolicyRuleReasons(t *testing.T) {
+	cfg, env, bin := policyFixture(t, `deny git HAS --force
+deny git HAS --mirror reason "never mirror"
+deny rm ANY reason "delete by name"
+deny nice ANY reason "run it directly"
+deny ionice ANY reason "run it directly"
+ask git commit ANY reason "commits are reviewed"
+ask git commit HAS --amend reason "history stays"
+ask git tag ANY
+allow grep ANY
+`)
+	for _, name := range []string{"nice", "ionice"} {
+		mkExe(t, bin, name)
+	}
+	cwd := t.TempDir()
+	const (
+		push   = "denied by rule: deny git push ANY"
+		rm     = "denied by rule: deny rm ANY — delete by name"
+		nice   = "denied by rule: deny nice ANY — run it directly"
+		commit = "ask rule: ask git commit ANY — commits are reviewed"
+	)
+	cases := []struct {
+		cmd, stdin string
+		kind       OutcomeKind
+		want       string
+	}{
+		{"rm x", "", kindDeny, rm},
+		{"git commit", "", kindAsk, commit},
+		{"git push", "", kindDeny, push},
+		{"git tag x", "", kindAsk, "ask rule: ask git tag ANY"},
+		// several commands: in command order, each once
+		{"rm x && nice ls", "", kindDeny, rm + "; " + nice},
+		{"nice ls; git status | rm x; nice find", "", kindDeny, nice + "; " + rm},
+		{"rm x; git push; rm y", "", kindDeny, rm + "; " + push},
+		{"git push; git push -v", "", kindDeny, push},
+		// two rules share a reason
+		{"nice ls; ionice ls", "", kindDeny, nice + "; denied by rule: deny ionice ANY"},
+		// one command, several rules: the first, and any further one with a reason
+		{"git push --force", "", kindDeny, push},
+		{"git push --mirror", "", kindDeny, push + "; denied by rule: deny git HAS --mirror — never mirror"},
+		{"git commit --amend", "", kindAsk, commit + "; ask rule: ask git commit HAS --amend — history stays"},
+		// a weaker decision stays out of a stronger one's reason
+		{"git commit && curl z && rm x", "", kindDeny, rm},
+		{"curl z; git commit; git tag x", "", kindAsk, "no rule matches: curl z; " + commit + "; ask rule: ask git tag ANY"},
+		// rule denies combine with structural ones, whichever comes first
+		{"eval x; rm x", "", kindDeny, "command 'eval' is unconditionally denied; " + rm},
+		{"rm x; nope-missing", "", kindDeny, rm + "; command not found in PATH: nope-missing"},
+		{"A=1 git status; rm x", "", kindDeny, "assignment prefix or bare assignment is not allowed: git status; " + rm},
+		{"rm $x; nice ls", "", kindDeny, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: rm <var>; " + nice},
+		{"rm x > /etc/x", "", kindDeny, rm},
+		{"git commit > /etc/x", "", kindDeny, "write redirect escapes the allowed directories: /etc/x"},
+		// and with the stdin downgrade
+		{"ls | grep x; rm x", "deny", kindDeny, "stdin-fed command downgraded by stdin directive: grep x; " + rm},
+		{"git commit; ls | grep x", "ask", kindAsk, commit + "; stdin-fed command downgraded by stdin directive: grep x"},
+		{"rm x; ls | grep x", "ask", kindDeny, rm},
+	}
+	for _, c := range cases {
+		cfg.stdinDefault = c.stdin
+		got, logs := decide(c.cmd, cwd, cfg, env)
+		if got.Kind != c.kind || got.Reason != c.want {
+			t.Errorf("%q:\n got %s %q\nwant %s %q", c.cmd, got.Kind, got.Reason, c.kind, c.want)
+		}
+		for _, cl := range logs {
+			if strings.Contains(cl.Rule, "reason") {
+				t.Errorf("%q: logged rule %q repeats the reason", c.cmd, cl.Rule)
+			}
+		}
+	}
+}
+
+// A reason never changes a decision: the same rules with and without one agree
+// on every command.
+func TestPolicyReasonsKeepDecisions(t *testing.T) {
+	rules := []string{"deny git reset HAS --hard", "deny STDIN grep ANY", "ask git log ANY", "ask rm ANY", "deny rm HAS -rf"}
+	plain, env, _ := policyFixture(t, "allow grep ANY\n"+strings.Join(rules, "\n")+"\n")
+	withReasons, env2, _ := policyFixture(t, "allow grep ANY\n"+strings.Join(rules, " reason \"why\"\n")+" reason \"why\"\n")
+	cwd := t.TempDir()
+	atoms := []string{"git status", "git push", "git reset --hard", "git reset", "git log", "rm x", "rm -rf x", "grep a b",
+		"grep reason why", "git reset --hard reason why", "curl z", "eval x", "A=1 ls", "ls $x", "echo hi > /etc/x", "ls"}
+	for _, a := range atoms {
+		for _, b := range atoms {
+			for _, op := range []string{" && ", " | ", "; "} {
+				cmd := a + op + b
+				for _, stdin := range []string{"allow", "ask", "deny"} {
+					plain.stdinDefault, withReasons.stdinDefault = stdin, stdin
+					want, _ := decide(cmd, cwd, plain, env)
+					got, _ := decide(cmd, cwd, withReasons, env2)
+					if got.Kind != want.Kind {
+						t.Errorf("stdin %s, %q: %v with reasons, %v without", stdin, cmd, got.Kind, want.Kind)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The starter rules are clean and deny every exec wrapper with a reason, while
+// the keyword `time` is only syntax (docs/ARCHITECTURE.md "Residual risks").
+func TestStarterRules(t *testing.T) {
+	data, err := os.ReadFile("../conf/global-rules.starter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range validateFile("starter", string(data), tierScope{}) {
+		if !strings.Contains(f.msg, "trusted directory does not exist") { // depends on the machine
+			t.Errorf("line %d: %s", f.line, f.msg)
+		}
+	}
+	cfg := newConfig()
+	if reason, ok := parseTier(cfg, string(data), tierScope{}); !ok {
+		t.Fatal(reason)
+	}
+	bin := t.TempDir()
+	mkExe(t, bin, "git")
+	cfg.trusted = []string{bin}
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+	cwd := t.TempDir()
+
+	for _, name := range strings.Fields(`timeout gtimeout nice gnice ionice time gtime stdbuf gstdbuf
+		caffeinate taskset chrt numactl prlimit setarch linux32 linux64 arch flock watch script parallel
+		chroot gchroot unshare nsenter setpriv runuser pkexec systemd-run strace ltrace busybox toybox
+		genv gnohup gxargs`) {
+		mkExe(t, bin, name)
+		// By path: a leading bare `time` is the keyword.
+		for _, args := range []string{"", " 5 git status"} {
+			got, _ := decide(filepath.Join(bin, name)+args, cwd, cfg, env)
+			if got.Kind != kindDeny || !strings.HasPrefix(got.Reason, "denied by rule: deny "+name+" ANY — run ") {
+				t.Errorf("%s%s: got %s (%s), want its deny with a reason", name, args, got.Kind, got.Reason)
+			}
+		}
+	}
+	for _, cmd := range []string{"git status", "git push", "git commit"} {
+		want, _ := decide(cmd, cwd, cfg, env)
+		if got, _ := decide("time "+cmd, cwd, cfg, env); got != want {
+			t.Errorf("time %s: got %v, want %v", cmd, got, want)
+		}
+	}
+	if got, _ := decide("time git status", cwd, cfg, env); got.Kind != kindAllow {
+		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
+	}
+}

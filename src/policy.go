@@ -114,14 +114,11 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 
 		switch {
 		case cmd.stdinCompound:
-			cl.Decision = kindDeny.String()
-			out = escalate(out, Outcome{kindDeny, "stdin feeds a compound command; the receiving command is not statically identifiable"})
+			cl.deny(&out, "stdin feeds a compound command; the receiving command is not statically identifiable")
 		case cmd.unresolvable: // step 7
-			cl.Decision = kindDeny.String()
-			out = escalate(out, Outcome{kindDeny, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: " + disp})
+			cl.deny(&out, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: "+disp)
 		case cmd.hasAssign: // step 8
-			cl.Decision = kindDeny.String()
-			out = escalate(out, Outcome{kindDeny, "assignment prefix or bare assignment is not allowed: " + disp})
+			cl.deny(&out, "assignment prefix or bare assignment is not allowed: "+disp)
 		case len(cmd.argv) == 0:
 			// empty CallExpr (bare assignment already handled above)
 		default:
@@ -151,26 +148,68 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 		out = escalate(out, Outcome{kindDeny, "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"})
 	}
 
-	// An ask must name every segment that needs confirmation, not just the
-	// first — in a chain the operator otherwise hunts for the culprit (§2.1).
-	if out.Kind == kindAsk || out.Kind == kindUndecided {
-		out.Reason = askReason(logs)
+	// An ask or deny must name every segment behind it, not just the first — in
+	// a chain the reader otherwise hunts for the culprit (§2.1). This rewrites
+	// the text only; a deny without a denying segment (a redirect, an expansion
+	// outside argv) keeps escalate's reason.
+	if reason := joinReasons(logs, out.Kind); reason != "" {
+		out.Reason = reason
 	}
 	return out, logs
 }
 
-// askReason lists each ask-level segment's reason, deduplicated, in command order.
-func askReason(logs []cmdLog) string {
+// segmentReason is one cause of a segment's ask or deny: shizo's own text and
+// the operator's reason, if a rule with one matched (docs/RULES.md "Reasons").
+type segmentReason struct{ text, reason string }
+
+// settle records a segment's ask or deny and folds it into the aggregate.
+func (cl *cmdLog) settle(out *Outcome, kind OutcomeKind, reasons ...segmentReason) {
+	cl.Decision = kind.String()
+	cl.reasons = reasons
+	*out = escalate(*out, Outcome{kind, reasons[0].text})
+}
+
+// deny settles a segment on shizo's own reason.
+func (cl *cmdLog) deny(out *Outcome, text string) {
+	cl.settle(out, kindDeny, segmentReason{text: text})
+}
+
+// joinReasons lists the reasons of every segment decided as kind, in command
+// order. Kinds compare by their logged name, so an ask lists asked and unmatched
+// segments alike: both need confirmation. A text is shown once, and so is an
+// operator's reason that several rules share.
+func joinReasons(logs []cmdLog, kind OutcomeKind) string {
 	var parts []string
-	seen := map[string]bool{}
+	seenText, seenReason := map[string]bool{}, map[string]bool{}
 	for _, cl := range logs {
-		if cl.askReason == "" || seen[cl.askReason] {
+		if cl.Decision != kind.String() {
 			continue
 		}
-		seen[cl.askReason] = true
-		parts = append(parts, cl.askReason)
+		for _, r := range cl.reasons {
+			part := r.text
+			if r.reason != "" && !seenReason[r.reason] {
+				seenReason[r.reason] = true
+				part += " — " + r.reason
+			} else if seenText[r.text] {
+				continue
+			}
+			seenText[r.text] = true
+			parts = append(parts, part)
+		}
 	}
 	return strings.Join(parts, "; ")
+}
+
+// ruleReasons names the first matching rule, plus every further one that has a
+// reason to show.
+func ruleReasons(prefix string, matched []rule) []segmentReason {
+	var out []segmentReason
+	for i, r := range matched {
+		if i == 0 || r.reason != "" {
+			out = append(out, segmentReason{prefix + r.text, r.reason})
+		}
+	}
+	return out
 }
 
 func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
@@ -178,8 +217,7 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 
 	name := cmd.argv[0]
 	if name == substToken || name == varToken {
-		cl.Decision = kindDeny.String()
-		*out = escalate(*out, Outcome{kindDeny, "command name is not statically resolvable"})
+		cl.deny(out, "command name is not statically resolvable")
 		return
 	}
 	base := filepath.Base(name)
@@ -187,24 +225,21 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 	// step 9 — uses raw basename, not resolved path: runs before resolution so
 	// an unresolvable or untrusted `eval` still denies.
 	if uncondDeny[base] {
-		cl.Decision = kindDeny.String()
-		*out = escalate(*out, Outcome{kindDeny, "command '" + base + "' is unconditionally denied"})
+		cl.deny(out, "command '"+base+"' is unconditionally denied")
 		return
 	}
 
 	// step 10 — a relative exec path resolves against cwd, which a `cd` in the
 	// same command invalidates; the trusted-dir check would verify the wrong file.
 	if cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name) {
-		cl.Decision = kindDeny.String()
-		*out = escalate(*out, Outcome{kindDeny, "relative command path denied because 'cd' changes the resolution base: " + name})
+		cl.deny(out, "relative command path denied because 'cd' changes the resolution base: "+name)
 		return
 	}
 
 	res := resolveCommand(name, cfg.trusted, cwd, env.path)
 	if res.builtin {
 		if builtinAssigns(cmd.argv, cmd.globbed) {
-			cl.Decision = kindDeny.String()
-			*out = escalate(*out, Outcome{kindDeny, "builtin may assign a variable later commands inherit: " + strings.Join(cl.Argv, " ")})
+			cl.deny(out, "builtin may assign a variable later commands inherit: "+strings.Join(cl.Argv, " "))
 			return
 		}
 		cl.Decision = kindAllow.String()
@@ -212,60 +247,51 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		return
 	}
 	if res.err != "" {
-		cl.Decision = kindDeny.String()
-		*out = escalate(*out, Outcome{kindDeny, res.err})
+		cl.deny(out, res.err)
 		return
 	}
 	cl.Resolved = res.path
 
 	// step 11 — deny → ask → allow rules. Match against the resolved path so
 	// both bare names and absolute spellings hit the same rules.
-	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.denyRules); ok {
-		cl.Decision = kindDeny.String()
-		cl.Rule = r.raw
-		*out = escalate(*out, Outcome{kindDeny, "denied by rule: " + r.raw})
+	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.denyRules); len(rs) > 0 {
+		cl.Rule = rs[0].text
+		cl.settle(out, kindDeny, ruleReasons("denied by rule: ", rs)...)
 		return
 	}
-	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.askRules); ok {
-		cl.Decision = kindAsk.String()
-		cl.Rule = r.raw
-		cl.askReason = "ask rule: " + r.raw
-		*out = escalate(*out, Outcome{kindAsk, cl.askReason})
+	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.askRules); len(rs) > 0 {
+		cl.Rule = rs[0].text
+		cl.settle(out, kindAsk, ruleReasons("ask rule: ", rs)...)
 		return
 	}
-	if r, ok := matchAny(cmd.argv, res.path, cmd.stdinFed, cfg.allowRules); ok {
+	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.allowRules); len(rs) > 0 {
+		cl.Rule = rs[0].text
 		// stdin downgrade: an allowed stdin-fed command is subject to the stdin default
 		if cmd.stdinFed {
 			switch cfg.stdinDefault {
 			case "deny":
-				cl.Decision = kindDeny.String()
-				cl.Rule = r.raw
-				*out = escalate(*out, Outcome{kindDeny, "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})
+				cl.deny(out, "stdin-fed command downgraded by stdin directive: "+strings.Join(cl.Argv, " "))
 				return
 			case "ask":
-				cl.Decision = kindAsk.String()
-				cl.Rule = r.raw
-				cl.askReason = "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")
-				*out = escalate(*out, Outcome{kindAsk, cl.askReason})
+				cl.settle(out, kindAsk, segmentReason{text: "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})
 				return
 			}
 		}
 		cl.Decision = kindAllow.String()
-		cl.Rule = r.raw
 		return
 	}
-	cl.Decision = kindUndecided.String()
-	cl.askReason = "no rule matches: " + strings.Join(cl.Argv, " ")
-	*out = escalate(*out, Outcome{kindUndecided, cl.askReason})
+	cl.settle(out, kindUndecided, segmentReason{text: "no rule matches: " + strings.Join(cl.Argv, " ")})
 }
 
-func matchAny(argv []string, resolved string, stdinFed bool, rules []rule) (rule, bool) {
+// matchAll returns the rules that match, in tier order.
+func matchAll(argv []string, resolved string, stdinFed bool, rules []rule) []rule {
+	var out []rule
 	for _, r := range rules {
 		if matchRule(argv, resolved, stdinFed, r) {
-			return r, true
+			out = append(out, r)
 		}
 	}
-	return rule{}, false
+	return out
 }
 
 func contained(target, cwd string, tmpdirs []string) bool {

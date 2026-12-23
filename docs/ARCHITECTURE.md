@@ -53,6 +53,7 @@ would silently drop the project's denies.
 | Parser                 | `mvdan.cc/sh/v3/syntax`                                                            | Native Go AST, one dependency, no runtime bridge                                   |
 | Matching               | argv tokens with one linear `ANY` or `HAS` construct and an optional `STDIN` gate; command token matches the resolved executable basename | Bare names and absolute-path spellings hit the same rules; stdin-fed commands can be restricted independently |
 | Dynamic shell features | Inspect substitutions; reject variables, arithmetic, brace expansion, `$'\…'` escapes, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`printf %n`/`test -v`), functions, and the state-changing bash builtins (`read`, `hash`, `set`, …) | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
+| Rule reasons           | Optional operator text on `deny` and `ask` rules, shown with the decision and covered by attestation | The agent learns what to do instead of retrying variants; the text cannot change a decision |
 | Executable trust       | Search inherited `PATH`, then require a configured trusted directory; deny relative command paths when `cd` appears anywhere | Models the binary Bash would choose while rejecting user-writable shadows; no `cd`, wherever it runs, can point a relative path at an unverified binary |
 | Canonical paths        | Do not use `realpath`; deny command paths containing `..` or starting with `~`      | Policies refer to stable lookup paths rather than versioned symlink targets, and only paths whose text names the file that runs are checked |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears anywhere | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
@@ -125,6 +126,17 @@ that can edit both policy and records makes verification meaningless.
   and `stdin ask` forces human review of any stdin-fed command. Compound stdin
   sinks (`curl x | { python3; }`) are denied structurally because the
   receiving command cannot be statically identified.
+- An exec wrapper such as `timeout`, `nice`, or `busybox` hides the command it
+  runs: rules see only the wrapper, so `nice git push --force` does not hit
+  `deny git push HAS --force`, and `allow timeout ANY` allows every command
+  behind `timeout`. The starter rules deny the common wrappers, each with a
+  reason that tells the agent to run the command directly. These are ordinary
+  rules, unlike the unconditional denial of `env` or `xargs`: a hard-coded denial
+  could not carry the operator's reason, and an operator who needs a wrapper can
+  remove its rule and accept that risk. Wrappers that no rule names, and tools
+  with an exec feature (`find -exec`, `ssh`, `docker`), stay with the operator's
+  policy. The Bash keyword `time` is syntax, so its inner command is evaluated on
+  its own.
 - `HAS` blocks only listed flags. Dangerous alternatives remain possible until
   policy authors enumerate them.
 - Matching occurs before glob and tilde expansion. Brace expansion and `$'\…'`

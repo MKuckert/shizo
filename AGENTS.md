@@ -122,7 +122,9 @@ agent skill.
   always wins. Loosening directives (`trust`/`sandbox`/`returntype`/`project-trust`) are global-only.
 - `allow git status ANY` — `ANY` matches 0-n tokens (max one per rule).
 - `deny git reset HAS --hard` — `HAS` matches one flag at any position.
-- A literal argument spelled `ANY`/`HAS` must be single-quoted.
+- `deny git push ANY reason "ask the operator"` — `reason` ends a `deny`/`ask` rule and is shown
+  with the decision; it never affects matching.
+- A literal argument spelled `ANY`/`HAS`/`STDIN`/`reason` must be single-quoted.
 - `sandbox` is **required** in the global tier (no default) — a missing directive
   denies everything. `sandbox nono` denies unless `NONO_CAP_FILE` is set;
   `sandbox dangerously-none` removes that gate — trusted environments only.

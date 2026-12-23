@@ -109,3 +109,64 @@ func TestProjectTrustDuplicateTrustLinesStableHash(t *testing.T) {
 		t.Errorf("duplicate/equivalent-spelling trust lines must hash identically:\n%s\nvs\n%s", one.canonical, both.canonical)
 	}
 }
+
+// Tiers without reasons keep the hash that existing records hold. The values
+// were computed before rules could carry a reason; a change here voids every
+// attestation and needs a new normVersion.
+func TestHashWithoutReasonsPinned(t *testing.T) {
+	cases := []struct {
+		name, body string
+		sc         tierScope
+		want       string
+	}{
+		{"global", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\ntrust /usr/bin\ntrust /bin\n" +
+			"allow git status ANY\nask STDIN bash HAS -c\ndeny git reset HAS --hard # note\ndeny tool 'ANY' 'reason' \"a b\"\n",
+			tierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
+		{"project", "trust reason\ndeny git push ANY\nallow tool 'reason'\n",
+			tierScope{true, gateUnderCwd, "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
+	}
+	for _, c := range cases {
+		n, reason, ok := normalizeTier(c.body, c.sc)
+		if !ok {
+			t.Fatalf("%s: %s", c.name, reason)
+		}
+		if got := hashCanonical(n.canonical); got != c.want {
+			t.Errorf("%s: hash = %s, want %s\n%s", c.name, got, c.want, n.canonical)
+		}
+	}
+}
+
+// Every rule here is a different policy or tells the agent something else, so
+// no two may share a canonical form.
+func TestNormalizeTierReasonInjective(t *testing.T) {
+	seen := map[string]string{}
+	for _, line := range []string{
+		`deny foo`,
+		`deny foo reason "x"`,
+		`deny foo reason "y"`,
+		`ask foo reason "x"`,
+		`deny foo 'reason'`,
+		`deny foo 'reason' x`,
+		`deny foo 'reason' '"x"'`,
+		`deny foo 'reason "x"'`,
+		`deny foo 'reason' reason "x"`,
+		`deny foo reason 'x" reason "y'`,
+		`deny foo reason "reason x"`,
+		`deny foo ANY reason "x"`,
+		`deny foo 'ANY' reason "x"`,
+	} {
+		n, reason, ok := normalizeTier(line, tierScope{project: true})
+		if !ok {
+			t.Fatalf("%q: %s", line, reason)
+		}
+		if other, dup := seen[n.canonical]; dup {
+			t.Errorf("%q and %q share the canonical form %q", line, other, n.canonical)
+		}
+		seen[n.canonical] = line
+	}
+	a, _, _ := normalizeTier(`deny foo reason "it's"`, tierScope{project: true})
+	b, _, _ := normalizeTier(`deny  "foo"   reason  "it's" # note`, tierScope{project: true})
+	if a.canonical != b.canonical {
+		t.Errorf("spacing, quoting, and comments must not change the form: %q vs %q", a.canonical, b.canonical)
+	}
+}

@@ -12,18 +12,23 @@ const (
 	tokANY
 	tokHAS
 	tokSTDIN
+	tokREASON
 )
 
 type ruleToken struct {
-	text string
-	kind tokKind
+	text   string
+	kind   tokKind
+	quoted bool // the whole word is one '…' or "…" string
+	pos    int  // byte offset in the rule line
 }
 
 type rule struct {
-	action    string // "allow", "deny", or "ask"
-	tokens    []ruleToken
-	raw       string // original line, for logs and deny reasons
-	stdinOnly bool   // STDIN marker: rule applies only to stdin-fed commands
+	action    string      // "allow", "deny", or "ask"
+	tokens    []ruleToken // without the reason clause, which never affects matching
+	raw       string      // original line
+	text      string      // raw without the reason clause, for logs and decision reasons
+	reason    string      // operator's reason text; "" = none (docs/RULES.md "Reasons")
+	stdinOnly bool        // STDIN marker: rule applies only to stdin-fed commands
 }
 
 // matchCmdToken checks the rule's first token against the resolved path (§4.1).

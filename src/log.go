@@ -8,7 +8,7 @@ import (
 )
 
 // Decision log (§4.3). logDecision runs after the decision and never changes it;
-// decide fills cmdLog and builds an ask's reason text from askReason.
+// decide fills cmdLog and builds the reason text of an ask or a deny from reasons.
 
 type cmdLog struct {
 	Argv     []string `json:"argv"`
@@ -17,7 +17,7 @@ type cmdLog struct {
 	Rule     string   `json:"rule,omitempty"`
 	StdinFed bool     `json:"stdin_fed,omitempty"`
 
-	askReason string // ask-level reason for this segment; aggregated by decide (not logged)
+	reasons []segmentReason // why this segment asks or denies; aggregated by decide (not logged)
 }
 
 type logLine struct {
