@@ -384,7 +384,8 @@ replaces the same project rule with another verb. `add` also exits 1, with the
 reason, for a command whose result no rule can change: [structural
 denials](#structural-denials), unconditionally denied commands, safe builtins, and
 executables that are missing or not in a trusted directory. In a chain, only the
-affected segments cannot be selected.
+affected segments cannot be selected; a denied write redirect or an expansion
+outside the arguments rules out the whole command.
 
 Before anything is written, `add` prints the rule and the whole command's result
 before and after it, in the form of `shizo test` and as if inside the sandbox.

@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -55,6 +56,8 @@ type environ struct {
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
 
+const expansionReason = "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"
+
 // decide runs the evaluation pipeline §2 steps 2-13 and returns the aggregated
 // outcome plus per-command log records.
 func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
@@ -101,12 +104,7 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	// steps 10/12 — a `cd` anywhere (any position, nesting, or construct) moves
 	// the base for relative exec paths and write redirects; a loop re-runs an
 	// earlier `./x` after a later `cd`, so this is computed up front.
-	cdPresent := false
-	for _, cmd := range ex.commands {
-		if len(cmd.argv) > 0 && cmd.argv[0] == "cd" {
-			cdPresent = true
-		}
-	}
+	cdPresent := hasCd(ex.commands)
 
 	for _, cmd := range ex.commands {
 		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed}
@@ -130,22 +128,15 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	}
 
 	// step 12 — redirect containment
-	for _, w := range ex.writes {
-		switch {
-		case cdPresent:
-			out = escalate(out, Outcome{kindDeny, "write redirect denied because 'cd' changes the containment base"})
-		case w.unverifiable:
-			out = escalate(out, Outcome{kindDeny, "write redirect target is not statically resolvable"})
-		case !contained(w.target, cwd, env.tmpdirs):
-			out = escalate(out, Outcome{kindDeny, "write redirect escapes the allowed directories: " + w.target})
-		}
+	if reason := writeDenial(ex.writes, cdPresent, cwd, env.tmpdirs); reason != "" {
+		out = escalate(out, Outcome{kindDeny, reason})
 	}
 
 	// step 7 over every word in the AST, argv included. An argv expansion was
 	// already denied above with a reason naming the command, which escalate
 	// keeps; this catches the rest ([[ ]], case, loop lists, redirects).
 	if ex.hasExpansion {
-		out = escalate(out, Outcome{kindDeny, "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"})
+		out = escalate(out, Outcome{kindDeny, expansionReason})
 	}
 
 	// An ask or deny must name every segment behind it, not just the first — in
@@ -292,6 +283,26 @@ func matchAll(argv []string, resolved string, stdinFed bool, rules []rule) []rul
 		}
 	}
 	return out
+}
+
+func hasCd(cmds []extractedCmd) bool {
+	return slices.ContainsFunc(cmds, func(c extractedCmd) bool { return len(c.argv) > 0 && c.argv[0] == "cd" })
+}
+
+// writeDenial returns why the first write redirect outside the allowed
+// directories is denied (§2 step 12), "" if there is none.
+func writeDenial(writes []writeRedirect, cdPresent bool, cwd string, tmpdirs []string) string {
+	for _, w := range writes {
+		switch {
+		case cdPresent:
+			return "write redirect denied because 'cd' changes the containment base"
+		case w.unverifiable:
+			return "write redirect target is not statically resolvable"
+		case !contained(w.target, cwd, tmpdirs):
+			return "write redirect escapes the allowed directories: " + w.target
+		}
+	}
+	return ""
 }
 
 func contained(target, cwd string, tmpdirs []string) bool {

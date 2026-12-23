@@ -257,8 +257,17 @@ func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, er
 	if err != nil {
 		return nil, err
 	}
+	ex := extract(f)
+	// These belong to no segment, and decide names a denied one instead.
+	whole := writeDenial(ex.writes, hasCd(ex.commands), cwd, env.tmpdirs)
+	if whole == "" && ex.hasExpansion && !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
+		whole = expansionReason
+	}
+	if whole != "" {
+		return nil, errors.New("no rule can change this: " + whole)
+	}
 	// decide logs the same commands in the same order, minus the empty ones.
-	cmds := slices.DeleteFunc(extract(f).commands, func(c extractedCmd) bool {
+	cmds := slices.DeleteFunc(ex.commands, func(c extractedCmd) bool {
 		return len(c.argv) == 0 && !c.hasAssign && !c.stdinCompound
 	})
 	if len(cmds) != len(possible) || len(cmds) != len(now) {
