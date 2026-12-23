@@ -107,6 +107,9 @@ func overlaps(have, opt rule) bool {
 	if len(words) > 0 && matchCmdToken(resolved, words[0]) {
 		resolved = words[0] // have names one path of opt's bare name
 	}
+	if len(words) > 0 && !matchCmdToken(words[0], resolved) {
+		return false
+	}
 	switch {
 	case !open:
 		return matchRule(argv, resolved, true, have)

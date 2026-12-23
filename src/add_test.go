@@ -230,6 +230,18 @@ func TestRunAddRefuses(t *testing.T) {
 	}
 }
 
+// As root, the hook denies everything under sandbox nono.
+func TestRunAddWarnsRoot(t *testing.T) {
+	f := newAddFixture(t, "", "")
+	old := euidFn
+	defer func() { euidFn = old }()
+	euidFn = func() int { return 0 }
+	f.run(t, io.EOF, []string{"--allow", "--exact", "git push"}, "\n")
+	if !strings.Contains(f.errb.String(), "every command stays denied until this is fixed: sandbox nono requires a non-root user") {
+		t.Errorf("err=%q", f.errb.String())
+	}
+}
+
 // The real confirmTerminal: neither a file nor /dev/null is a terminal.
 func TestRunAddNoTerminal(t *testing.T) {
 	f := newAddFixture(t, "", "")

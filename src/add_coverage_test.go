@@ -28,6 +28,11 @@ func TestAssess(t *testing.T) {
 		{"exact deny against a prefix", "deny git push", "", "allow git push ANY", "still denied: git push"},
 		{"exact deny against exact", "deny git push", "", "allow git push", hidden + "global: deny git push"},
 		{"other command", "deny npm ANY", "", "allow git ANY", ""},
+		{"other command, exact", "deny npm\nask npm push", "", "allow git ANY", ""},
+		{"other command, exact, HAS", "deny rm -f", "", "ask git HAS -f", ""},
+		{"other path, exact", "deny /opt/git push", "", "allow /bin/git ANY", ""},
+		{"path of a bare name, exact", "deny /bin/git push", "", "allow git ANY", "still denied: /bin/git push"},
+		{"bare name of a path, exact", "deny git push", "", "allow /bin/git ANY", "still denied: git push"},
 		{"quoted keyword is no ANY", "deny git 'ANY'", "", "allow git push", ""},
 
 		{"HAS deny, flag in the option", "deny git HAS -f", "", "allow git push -f ANY", hidden + "global: deny git HAS -f"},

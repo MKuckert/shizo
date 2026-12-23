@@ -378,13 +378,13 @@ hold, such as `<subst>` or one with a line break, can only be covered by `ANY` o
 
 Rules that would change nothing are left out: one existing rule, in either tier,
 already decides every command they match and is at least as strict (`deny` over
-`ask` over `allow`). If that leaves none, `add` names the rules in the way and exits 1. A note
-marks a rule that a stricter one still limits, and one that replaces the same
-project rule with another verb. `add` also exits 1, with the reason, for a command
-whose result no rule can change: [structural denials](#structural-denials),
-unconditionally denied commands, safe builtins, and executables that are missing
-or not in a trusted directory. In a chain, only the affected segments cannot be
-selected.
+`ask` over `allow`). If that leaves none, `add` names the rules in the way and
+exits 1. A note marks a rule that a stricter one still limits, and one that
+replaces the same project rule with another verb. `add` also exits 1, with the
+reason, for a command whose result no rule can change: [structural
+denials](#structural-denials), unconditionally denied commands, safe builtins, and
+executables that are missing or not in a trusted directory. In a chain, only the
+affected segments cannot be selected.
 
 Before anything is written, `add` prints the rule and the whole command's result
 before and after it, in the form of `shizo test` and as if inside the sandbox.

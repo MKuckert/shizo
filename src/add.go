@@ -133,9 +133,13 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 		return "", err
 	}
 	if cfg.sandboxMode == "nono" {
-		norm, record, reason := readGlobalAttestation(installRoot())
+		reason := rootBlocksNono(euidFn(), cfg.sandboxMode)
 		if reason == "" {
-			reason = checkGlobalRecord(norm, record, os.Getenv("PATH"))
+			var norm tierNorm
+			var record map[string]string
+			if norm, record, reason = readGlobalAttestation(installRoot()); reason == "" {
+				reason = checkGlobalRecord(norm, record, os.Getenv("PATH"))
+			}
 		}
 		if reason != "" {
 			fmt.Fprintf(w.stderr, "add: warning: every command stays denied until this is fixed: %s\n", escapeHidden(reason))
@@ -195,7 +199,8 @@ func addEnviron() environ {
 }
 
 // parseTiers loads both tiers' text like loadConfig, but without the
-// attestation check, and lists the rules with their tier.
+// root and attestation checks, which run only warns about, and lists the rules
+// with their tier.
 func parseTiers(global, project, projectPath string) (*config, []tierRule, error) {
 	cfg := newConfig()
 	if reason, ok := parseTier(cfg, global, tierScope{}); !ok {
