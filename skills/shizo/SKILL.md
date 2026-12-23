@@ -343,7 +343,8 @@ with a draft the operator applies. You only draft.
          if any(.commands[]; .decision == "deny" and .rule)
            or (.reason | contains("outside trusted directories"))
          then "review" else "unchangeable" end
-       elif any(.commands[]; .decision == "ask" and ((.rule // "") | test("^\\W*ask\\W") | not))
+       elif any(.commands[]; .decision == "ask" and (.rule | not))
+         or (.reason | contains("stdin-fed command downgraded"))
        then "review" else "intended" end;
      [inputs
        | select(.decision != "allow")
