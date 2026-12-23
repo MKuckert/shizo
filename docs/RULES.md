@@ -8,11 +8,19 @@ never executed. Shell-style quoting is handled by mvdan's word parser.
 | Tier | Location | Required | Directives |
 | --- | --- | --- | --- |
 | Global | `$SHIZO_DIR/global/rules`, otherwise `$HOME/.shizo/global/rules` | yes | honored |
-| Project | `<cwd>/.shizo` (no ancestor search) | no | `trust` honored under the global `project-trust` gate; others ignored and logged |
+| Project | `<project dir>/.shizo` (no ancestor search) | no | `trust` honored under the global `project-trust` gate; others ignored and logged |
 
 An unreadable or malformed required/present tier denies every command. Project
 allows can change `ask` to `allow`, and project denies can tighten policy, but no
 project rule can override a global deny.
+
+The project directory is the one the session was started in, as reported by the
+[harness](ARCHITECTURE.md#assumptions). It selects the project tier for the whole
+session: a `cd`, a per-call `workdir`, an additional directory, or a git worktree
+entered midway changes neither which rules apply nor where they are read from,
+and a `.shizo` found there is ignored. To use the rules of a subdirectory or
+worktree, start the session in it. The operator commands `validate`, `attest`,
+and `edit` default to the `.shizo` of the directory they are run in.
 
 ## Syntax
 
@@ -47,9 +55,10 @@ be one absolute path.
 In the project tier, `trust` is honored only when the global `project-trust`
 gate is `under-cwd`, and then only for directories inside the project directory
 (the one containing `.shizo`). The argument may be relative to that directory,
-so `trust node_modules/.bin` needs no absolute path. Any other project `trust`
-line (gate off, malformed, or outside the project directory) is ignored and
-logged. The check compares paths without following symlinks, so a trusted
+so `trust node_modules/.bin` needs no absolute path. In a worktree entered
+mid-session it still names the original checkout's directory, so the worktree's
+own tools are not trusted. Any other project `trust` line (gate off, malformed,
+or outside the project directory) is ignored and logged. The check compares paths without following symlinks, so a trusted
 directory that is a symlink may lead elsewhere; `shizo validate` warns when it
 leads out of the project. A trusted dir alone allows nothing: commands from it
 still need an allow rule, still lose to any deny, and still hit the
@@ -64,7 +73,8 @@ directories:
 
 - `off` (default) — every project-tier `trust` line is ignored and logged.
 - `under-cwd` — project `trust` dirs inside the project directory are honored;
-  all others are ignored and logged.
+  all others are ignored and logged. The fence is the directory containing
+  `.shizo`, wherever the command's `cwd` is.
 
 The authority to widen the trusted set stays in the global tier; the specific
 dirs go in the project file. There is deliberately no mode that honors arbitrary
@@ -323,8 +333,8 @@ adding such a line to an attested file breaks its hash, and so does turning the
 gate on for a file that already has one; a line the loader ignores changes
 nothing. Project records store no `PATH` snapshot: project
 trust dirs resolve against the project directory (stored absolute in the
-canonical form) and are typically absent from `PATH`, so the within-cwd fence
-plus the rules hash is the control. Records live under
+canonical form) and are typically absent from `PATH`, so the project-directory
+fence plus the rules hash is the control. Records live under
 `$SHIZO_DIR/attestations/`; the global record also stores trusted entries
 from live `PATH` in search order, and every record keeps a copy of the
 normalized rules it approved.

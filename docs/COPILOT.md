@@ -31,6 +31,10 @@ native camelCase (`toolName`/`toolArgs`) and the PascalCase `PreToolUse`
 snake_case (`tool_name`/`tool_input`, the VS Code and Claude-compatible
 format), so it also works when registered through a Claude-format plugin.
 
+Copilot starts every command in the session directory, so the payload's `cwd` is
+both the command's working directory and the project directory whose `.shizo`
+applies. A payload without an absolute `cwd` denies.
+
 Copilot reads agent skills from `.agents/skills` in the project, so `shizo
 install agents-skill` installs the shizo setup and troubleshooting skill there
 (see the README's *Agent skill* section). Its user-level directory is

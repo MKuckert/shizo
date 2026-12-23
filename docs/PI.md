@@ -51,6 +51,11 @@ delays a decision. When it cannot tell — no `shizo` next to the wrapper, a bin
 without that key, a timeout, a `SHIZO_HOOK` that is not an absolute path — or
 there is no UI to warn in, it stays silent.
 
+After upgrading shizo, re-run `shizo install pi-extension` (with `--global` for a
+global install) and restart pi: an
+[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
+by the wrong rules.
+
 ## Decisions
 
 | Wrapper result | Extension behaviour |
@@ -63,6 +68,9 @@ there is no UI to warn in, it stays silent.
 Fail-closed: a wrapper that fails to start, exits unexpectedly, or emits
 unparseable output blocks the call. Without a UI (`ctx.hasUI` false) there is
 nobody to confirm, so ask and defer block.
+
+pi runs every command in the fixed session directory. The extension sends it both
+as `cwd` and as `project_dir`, which selects the `.shizo` that applies.
 
 Only `bash` is gated. pi's `read`, `write`, and `edit` tools are not routed
 through shizo; confine them with the sandbox.

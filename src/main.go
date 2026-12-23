@@ -49,6 +49,22 @@ func defaultHookRoot() string {
 	return filepath.Join(u.HomeDir, ".shizo")
 }
 
+// hookEnv is where an adapter may find the session's project directory outside
+// the payload. The harness sets both for the hook process; a command the agent
+// runs cannot change them.
+type hookEnv struct {
+	workingDir       string // "" when it cannot be determined
+	claudeProjectDir string // CLAUDE_PROJECT_DIR
+}
+
+func currentHookEnv() hookEnv {
+	wd, err := os.Getwd()
+	if err != nil {
+		wd = ""
+	}
+	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
+}
+
 func currentEnviron() environ {
 	tmp := []string{}
 	if t := os.Getenv("TMPDIR"); t != "" {

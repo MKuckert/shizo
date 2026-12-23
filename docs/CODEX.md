@@ -32,6 +32,13 @@ on that PATH or use an absolute path. Codex requires you to review and trust
 each hook definition before it runs (`/hooks` in the CLI); a changed command
 is re-marked for review.
 
+That working directory is also the project directory, so `.shizo` is read from
+where the session was started. The payload's `cwd` cannot serve for this: it
+follows the `workdir` the agent picks per call, and only resolves relative
+command paths and contains redirects. Register `shizo hook codex` without a `cd`
+in front, which would select another project's rules. If the working directory
+cannot be determined, every command denies.
+
 Codex reads agent skills from `.agents/skills` in the project and
 `~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
 installs the shizo setup and troubleshooting skill where it finds it (see the

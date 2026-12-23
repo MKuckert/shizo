@@ -21,35 +21,42 @@ type cmdLog struct {
 }
 
 type logLine struct {
-	Ts        string   `json:"ts"`
-	SessionID string   `json:"session_id"`
-	Cwd       string   `json:"cwd,omitempty"`
-	Command   string   `json:"command"`
-	Commands  []cmdLog `json:"commands"`
-	Decision  string   `json:"decision"`
-	Reason    string   `json:"reason"`
-	Ignored   []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
+	Ts         string   `json:"ts"`
+	SessionID  string   `json:"session_id"`
+	Cwd        string   `json:"cwd,omitempty"`
+	ProjectDir string   `json:"project_dir,omitempty"` // selects the project tier; empty = unknown
+	Command    string   `json:"command"`
+	Commands   []cmdLog `json:"commands"`
+	Decision   string   `json:"decision"`
+	Reason     string   `json:"reason"`
+	Ignored    []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
 }
 
-func logDecision(in hookInput, outcome Outcome, cmds []cmdLog, ignored []string) {
+// newLogLine is the one record shape, shared by the hook's log and
+// `shizo test --json`.
+func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) logLine {
+	if cmds == nil {
+		cmds = []cmdLog{} // [] rather than null
+	}
+	return logLine{
+		Ts:         time.Now().Format(time.RFC3339),
+		SessionID:  in.SessionID,
+		Cwd:        in.Cwd,
+		ProjectDir: projectDir,
+		Command:    in.ToolInput.Command,
+		Commands:   cmds,
+		Decision:   outcome.Kind.String(),
+		Reason:     outcome.Reason,
+		Ignored:    ignored,
+	}
+}
+
+func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
 	dir := logDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	if cmds == nil {
-		cmds = []cmdLog{}
-	}
-	ll := logLine{
-		Ts:        time.Now().Format(time.RFC3339),
-		SessionID: in.SessionID,
-		Cwd:       in.Cwd,
-		Command:   in.ToolInput.Command,
-		Commands:  cmds,
-		Decision:  outcome.Kind.String(),
-		Reason:    outcome.Reason,
-		Ignored:   ignored,
-	}
-	b, err := json.Marshal(ll)
+	b, err := json.Marshal(newLogLine(in, projectDir, outcome, cmds, ignored))
 	if err != nil {
 		return
 	}

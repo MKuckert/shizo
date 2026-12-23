@@ -26,14 +26,22 @@ directory. The first makes rejecting assignments and functions practical; the
 second makes relative resolution and redirect containment meaningful. These
 controls must be revisited if either behavior changes.
 
-The working directory itself may persist. In Claude Code's main session, a `cd`
-that ends inside the project or an additional directory carries over to later
-calls, and hook `cwd` follows it. Resolution and containment stay correct, but
-the project tier is looked up in `cwd` without an ancestor search, so it stops
-applying once the session has moved into a subdirectory.
-`CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR=1` returns to the original directory
-after each call and keeps the project tier in force; `shizo selfcheck`, run from
-a Claude Code session, warns when it is not set.
+The working directory is not fixed for a session. In Claude Code, a `cd` that
+ends inside the project or an additional directory carries over to later calls,
+and subagents inherit it; in Codex and OpenCode the agent picks a `workdir` per
+call. Hook `cwd` follows, so it says where a command runs but not which rules
+govern it. Those follow from the session's project directory, which each adapter
+takes from a source the agent's commands cannot change:
+
+| Adapter | Project directory |
+| --- | --- |
+| Claude Code | `CLAUDE_PROJECT_DIR` in the hook's environment, unless the payload has a `project_dir` |
+| pi, OpenCode | payload `project_dir`, sent by the extension or plugin |
+| Codex | working directory of the hook process |
+| Copilot CLI | payload `cwd`, since every command starts in the session directory |
+
+A missing, empty, or relative project directory denies. Falling back to `cwd`
+would silently drop the project's denies.
 
 ## Design choices
 
@@ -48,8 +56,8 @@ a Claude Code session, warns when it is not set.
 | Executable trust       | Search inherited `PATH`, then require a configured trusted directory; deny relative command paths when `cd` appears anywhere | Models the binary Bash would choose while rejecting user-writable shadows; no `cd`, wherever it runs, can point a relative path at an unverified binary |
 | Canonical paths        | Do not use `realpath`; deny command paths containing `..` or starting with `~`      | Policies refer to stable lookup paths rather than versioned symlink targets, and only paths whose text names the file that runs are checked |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears anywhere | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
-| Policy tiers           | Required global tier plus optional cwd project tier                                | Repositories can add policy, but a global deny remains absolute                    |
-| Loosening controls     | `trust`, `sandbox`, `stdin`, `returntype`, and `project-trust` are global-only; a project `trust` is honored only under the global `project-trust under-cwd` gate, fenced to the project directory | A project cannot alter the execution boundary or output mode; per-repo trust stays inside the repo tree |
+| Policy tiers           | Required global tier plus at most one project tier, `<project dir>/.shizo`, for the whole session; no ancestor search, and a `.shizo` in `cwd` is not merged | Repositories can add policy, but a global deny remains absolute; moving to a subdirectory, worktree, or additional directory neither drops nor swaps the rules |
+| Loosening controls     | `trust`, `sandbox`, `stdin`, `returntype`, and `project-trust` are global-only; a project `trust` is honored only under the global `project-trust under-cwd` gate, fenced to the project directory and not to `cwd` | A project cannot alter the execution boundary or output mode; per-repo trust stays inside the repo tree |
 | Project integrity      | Hash normalized tiers, including honored project `trust` lines, and verify a read-only attestation store | Workspace edits fail closed until approved by an operator                          |
 | Installation           | Engine, rules, and attestations below `$HOME/.shizo`, read-only in the sandbox | The agent cannot replace the gate; its registration is protected by the profile    |
 | Embedded docs          | `docs/*.md` compiled into the binary through a root-level embed package      | `shizo docs` serves the design reference from a bare release install, no source checkout needed |
@@ -179,9 +187,11 @@ that can edit both policy and records makes verification meaningless.
   that already allow running code from writable directories, such as a test
   runner, lose nothing further; stricter ones should keep `git` at `ask`: `ask git
   ANY` in the global tier overrides any allow and holds in every directory.
-- A `cd` that persists between calls drops the project tier, including its
-  denies, for the calls that follow. Rules that must always hold belong in the
-  global tier.
+- A session keeps its project's rules in a git worktree it enters midway (Claude
+  Code's `EnterWorktree`, or a subagent with `isolation: worktree`): the
+  worktree's own `.shizo` is not read. A relative `trust node_modules/.bin`
+  therefore points at the original checkout, and the worktree's own tools are not
+  trusted. Start the session in the worktree to use its rules.
 - `automode` delegates unmatched commands to Claude Code's classifier, so its
   treatment of unknown commands replaces the guaranteed prompt.
 - OpenCode's permission defaults are permissive, so the plugin blocks an `ask`

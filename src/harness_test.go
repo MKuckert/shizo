@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -339,5 +342,202 @@ func TestLogPreflightDenies(t *testing.T) {
 	inCopilot := `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/tmp"}`
 	if rc, out := runWithH(t, copilotHarness{}, inCopilot); rc != 2 || !strings.Contains(out, `"permissionDecision":"deny"`) {
 		t.Errorf("copilot preflight: rc=%d out=%s", rc, out)
+	}
+}
+
+// Each adapter's source of the project directory (docs/ARCHITECTURE.md
+// "Assumptions"), from raw payload to the directory the driver validates.
+func TestProjectDirSource(t *testing.T) {
+	env := hookEnv{workingDir: "/wd", claudeProjectDir: "/env"}
+	cases := []struct {
+		name string
+		h    Harness
+		raw  string // appended to a valid payload with cwd /cwd
+		want string
+	}{
+		{"claude: environment", claudeHarness{}, ``, "/env"},
+		{"claude: payload wins", claudeHarness{}, `,"project_dir":"/sent"`, "/sent"},
+		{"claude: empty payload is no fallback", claudeHarness{}, `,"project_dir":""`, ""},
+		{"claude: null payload is no fallback", claudeHarness{}, `,"project_dir":null`, ""},
+		{"claude: relative payload is no fallback", claudeHarness{}, `,"project_dir":"sent"`, "sent"},
+		{"codex: working directory", codexHarness{}, ``, "/wd"},
+		{"codex: ignores the payload", codexHarness{}, `,"project_dir":"/sent"`, "/wd"},
+		{"copilot: payload cwd", copilotHarness{}, ``, "/cwd"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			in, reason := c.h.Parse([]byte(`{"tool_name":"Bash","tool_input":{"command":"ls"},"cwd":"/cwd"` + c.raw + `}`))
+			if reason != "" {
+				t.Fatal(reason)
+			}
+			if got := c.h.ProjectDir(in, env); got != c.want {
+				t.Errorf("project dir = %q, want %q", got, c.want)
+			}
+		})
+	}
+	if _, reason := (claudeHarness{}).Parse([]byte(`{"tool_input":{"command":"ls"},"project_dir":5}`)); reason == "" {
+		t.Error("a project_dir that is no string must be malformed input")
+	}
+}
+
+// setupProject is setupRun plus an attested project tier in the returned directory.
+func setupProject(t *testing.T, global, project string, gate trustGate) string {
+	t.Helper()
+	setupRun(t, global)
+	root := hookRootFn()
+	proj := t.TempDir()
+	path := writeFile(t, proj, ".shizo", project)
+	os.Chmod(root, 0o755)
+	os.Chmod(attestDirIn(root), 0o755)
+	attestProject(t, root, path, project, gate)
+	lockdownAttestDir(t, root)
+	return proj
+}
+
+// hookPayload builds a Claude-format payload; projectDir "" leaves the field out.
+func hookPayload(t *testing.T, command, cwd, projectDir string) string {
+	t.Helper()
+	m := map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": command}, "cwd": cwd}
+	if projectDir != "" {
+		m["project_dir"] = projectDir
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// The project tier holds wherever the session's cwd is, and a .shizo in that
+// cwd is not read (docs/RULES.md "Tiers").
+func TestProjectTierFollowsProjectDir(t *testing.T) {
+	proj := setupProject(t, "allow git log ANY\nallow git status ANY\n", "deny git log ANY\n", gateOff)
+	outside := t.TempDir()
+	cwds := []string{proj, filepath.Join(proj, "src"), filepath.Join(proj, ".claude", "worktrees", "x"), outside}
+	for _, cwd := range cwds[1:] {
+		// Unattested: reading it at all would deny everything.
+		writeFile(t, cwd, ".shizo", "deny git status ANY\nallow git fetch ANY\n")
+	}
+	other := t.TempDir()
+
+	hosts := []struct {
+		name    string
+		h       Harness
+		env, wd string // CLAUDE_PROJECT_DIR and the hook's working directory
+		sent    string // payload project_dir
+	}{
+		{"claude", claudeHarness{}, proj, other, ""},
+		{"pi and opencode", claudeHarness{}, other, other, proj},
+		{"codex", codexHarness{}, other, proj, ""},
+	}
+	for _, h := range hosts {
+		for _, cwd := range cwds {
+			t.Run(h.name+" "+strings.TrimPrefix(cwd, proj), func(t *testing.T) {
+				t.Setenv("CLAUDE_PROJECT_DIR", h.env)
+				t.Chdir(h.wd)
+				for _, c := range []struct{ command, want string }{
+					{"git log", "denied by rule: deny git log ANY"},
+					{"git status", `"permissionDecision":"allow"`},
+					{"git fetch", "no rule matches: git fetch"},
+				} {
+					if _, out := runWithH(t, h.h, hookPayload(t, c.command, cwd, h.sent)); !strings.Contains(out, c.want) {
+						t.Errorf("%s: want %q, got %s", c.command, c.want, out)
+					}
+				}
+			})
+		}
+	}
+
+	// Copilot's cwd is the session directory, whatever the hook's environment says.
+	t.Setenv("CLAUDE_PROJECT_DIR", other)
+	t.Chdir(other)
+	if rc, out := runWithH(t, copilotHarness{}, hookPayload(t, "git log", proj, "")); rc != 2 || !strings.Contains(out, "denied by rule: deny git log ANY") {
+		t.Errorf("copilot: rc=%d out=%s", rc, out)
+	}
+}
+
+// cwd still resolves relative command paths and contains redirects, while a
+// relative project trust resolves against the project directory.
+func TestCwdKeepsItsJobs(t *testing.T) {
+	proj := setupProject(t, "project-trust under-cwd\nallow git status ANY\nallow tool ANY\n", "trust bin\ntrust src/tools\n", gateUnderCwd)
+	src := filepath.Join(proj, "src")
+	for _, d := range []string{"bin", "src/bin", "src/tools"} {
+		mkExe(t, filepath.Join(proj, d), "tool")
+	}
+	cases := []struct{ command, cwd, projectDir, want string }{
+		{"bin/tool", proj, proj, "allow"},
+		{filepath.Join(proj, "bin/tool"), src, proj, "allow"},
+		{"bin/tool", src, proj, "deny"}, // src/bin is not proj/bin
+		{"tools/tool", src, proj, "allow"},
+		{"src/tools/tool", src, proj, "deny"},
+		// Containment is lexical; these paths need not exist, but must be outside /tmp.
+		{"git status > out", "/work/proj/src", "/work/proj", "allow"},
+		{"git status > /work/proj/out", "/work/proj/src", "/work/proj", "deny"},
+		{"git status > ../out", "/work/proj/src", "/work/proj", "deny"},
+	}
+	for _, c := range cases {
+		if _, out := runWith(t, hookPayload(t, c.command, c.cwd, c.projectDir)); decisionOf(t, out) != c.want {
+			t.Errorf("%s in %s: want %s, got %s", c.command, c.cwd, c.want, out)
+		}
+	}
+}
+
+// Without an absolute project directory it is unknown which rules apply: deny
+// in the harness's own blocking shape, with no fallback to cwd.
+func TestUnusableProjectDirDenies(t *testing.T) {
+	const payload = `{"tool_name":"Bash","tool_input":{"command":"git status"}%s}`
+	const cwd = `,"cwd":"/tmp"`
+	cases := []struct {
+		name, fields, env string
+		h                 Harness
+		wantRC            int
+	}{
+		{"claude missing", cwd, "", claudeHarness{}, 2},
+		{"claude relative", cwd, "proj", claudeHarness{}, 2},
+		{"plugin empty", cwd + `,"project_dir":""`, "/tmp", claudeHarness{}, 2},
+		{"plugin null", cwd + `,"project_dir":null`, "/tmp", claudeHarness{}, 2},
+		{"plugin relative", cwd + `,"project_dir":"proj"`, "/tmp", claudeHarness{}, 2},
+		{"copilot missing", ``, "/tmp", copilotHarness{}, 2},
+		{"copilot empty", `,"cwd":""`, "/tmp", copilotHarness{}, 2},
+		{"copilot relative", `,"cwd":"proj"`, "/tmp", copilotHarness{}, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			setupRun(t, "allow git status ANY\n")
+			t.Setenv("CLAUDE_PROJECT_DIR", c.env)
+			rc, out := runWithH(t, c.h, fmt.Sprintf(payload, c.fields))
+			if rc != c.wantRC || !strings.Contains(out, `"permissionDecision":"deny"`) {
+				t.Errorf("rc=%d out=%s, want rc %d and a deny", rc, out, c.wantRC)
+			}
+			for _, want := range []string{"project directory", "shizo install pi-extension", "shizo install opencode-plugin"} {
+				if !strings.Contains(out, want) {
+					t.Errorf("reason lacks %q: %s", want, out)
+				}
+			}
+		})
+	}
+
+	// Codex: the working directory cannot be determined once it is deleted.
+	t.Run("codex missing", func(t *testing.T) {
+		setupRun(t, "allow git status ANY\n")
+		gone := filepath.Join(t.TempDir(), "gone")
+		if err := os.Mkdir(gone, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(gone)
+		if err := os.Remove(gone); err != nil {
+			t.Fatal(err)
+		}
+		_, err := os.Getwd()
+		needs(t, err != nil, "this system still resolves a deleted directory")
+		rc, out := runWithH(t, codexHarness{}, fmt.Sprintf(payload, cwd))
+		if rc != 0 || decisionOf(t, out) != "deny" || !strings.Contains(out, "project directory") {
+			t.Errorf("rc=%d out=%s, want rc 0 and a deny naming the project directory", rc, out)
+		}
+	})
+	for _, dir := range []string{"", "proj"} {
+		if cfg := loadPolicy(t.TempDir(), dir); !cfg.denyAll || !strings.Contains(cfg.denyReason, "project directory") {
+			t.Errorf("loadPolicy(%q) = %+v, want a deny-all naming the project directory", dir, cfg)
+		}
 	}
 }

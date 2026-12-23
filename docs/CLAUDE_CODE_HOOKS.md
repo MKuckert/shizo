@@ -15,12 +15,30 @@ The hook reads one JSON object from stdin:
 | Field | Purpose |
 | --- | --- |
 | `tool_input.command` | raw Bash source to evaluate |
-| `cwd` | base for relative commands, redirect containment, and project-tier lookup; recorded in the decision log |
+| `cwd` | base for relative commands and redirect containment; recorded in the decision log |
+| `project_dir` | project directory, sent by the pi and OpenCode plugins, which share this event; Claude Code does not send it |
 | `session_id` | decision-log correlation |
 | `tool_name` | sanity check after matcher selection |
 
-Malformed JSON and a missing or empty command deny. The policy then follows
+The [project directory](ARCHITECTURE.md#assumptions) selects the project tier.
+Without a `project_dir` field, it is the `CLAUDE_PROJECT_DIR` environment
+variable, which Claude Code sets for its hooks and keeps at the session's project
+when `cwd` moves. The field wins so that a plugin host started from a Claude Code
+session is not judged by that session's project.
+
+Malformed JSON and a missing or empty command deny. So does a project directory
+that is missing, empty, or relative; a `project_dir` that is present but unusable
+does not fall through to the environment variable. The policy then follows
 [`EVALUATION.md`](EVALUATION.md).
+
+### Outdated plugin copies
+
+The installed pi extension and OpenCode plugin are copies that upgrading shizo does
+not update. One that sends no `project_dir` is denied every command, with a reason
+naming the reinstall command. The exception is a pi or OpenCode started from inside
+a Claude Code session: the hook cannot tell such a call from Claude Code's own, so
+it uses the inherited `CLAUDE_PROJECT_DIR`, and that session's project rules apply.
+Re-running `shizo install` after an upgrade and restarting the harness avoids both.
 
 ## Output modes
 

@@ -31,7 +31,7 @@ const STALE =
 
 // OpenCode expands a leading ~ in workdir to the home directory before resolving
 // it (packages/core/src/file-access.ts resolvePath); path.resolve would treat it
-// literally and evaluate the wrong project tier. Other forms resolve as usual.
+// literally and check paths against the wrong directory. Other forms resolve as usual.
 function resolveWorkdir(base, workdir) {
   const w = String(workdir);
   const expanded = w === "~" ? os.homedir() : w.startsWith("~/") ? path.join(os.homedir(), w.slice(2)) : w;
@@ -40,7 +40,8 @@ function resolveWorkdir(base, workdir) {
 
 // Mirrors the hook contract (docs/CLAUDE_CODE_HOOKS.md): exit 0 + decision JSON
 // (allow/ask), exit 2 + deny JSON, exit 0 + empty stdout (defer). Else deny.
-function runHook(command, cwd, sessionId) {
+// Named fields: swapping cwd and projectDir would select the wrong rules.
+function runHook({ command, cwd, projectDir, sessionID }) {
   return new Promise((resolve) => {
     const fail = (reason) => resolve({ kind: "deny", reason });
     const child = spawn(HOOK, [], { stdio: ["pipe", "pipe", "ignore"] });
@@ -65,7 +66,8 @@ function runHook(command, cwd, sessionId) {
         tool_name: "Bash",
         tool_input: { command },
         cwd,
-        session_id: sessionId,
+        project_dir: projectDir,
+        session_id: sessionID,
       }),
     );
   });
@@ -77,9 +79,9 @@ function runHook(command, cwd, sessionId) {
 // automode deferral fall through to OpenCode's permission flow, which still
 // applies. A missing or blank command is left to OpenCode's own input
 // validation.
-async function decide(command, cwd, sessionId) {
-  if (typeof command !== "string" || command.trim() === "") return;
-  const v = await runHook(command, cwd, sessionId);
+async function decide(call) {
+  if (typeof call.command !== "string" || call.command.trim() === "") return;
+  const v = await runHook(call);
   if (v.kind === "deny") throw new Error(`shizo: ${v.reason}`);
   if (v.kind === "ask") {
     throw new Error(
@@ -128,7 +130,7 @@ module.exports = {
       const cwd = input.workdir ? resolveWorkdir(base, input.workdir) : base;
       const sessionID = String(event.sessionID ?? "");
       try {
-        await decide(input.command, cwd, sessionID);
+        await decide({ command: input.command, cwd, projectDir: base, sessionID });
       } finally {
         // 2.x server plugins have no toast; a synthetic message is listed in
         // the session when it has a description. resume: false starts no turn.
@@ -152,7 +154,7 @@ module.exports = {
         const cwd = args.workdir ? resolveWorkdir(base, args.workdir) : base;
         const sessionID = String(hookInput.sessionID ?? "");
         try {
-          await decide(args.command, cwd, sessionID);
+          await decide({ command: args.command, cwd, projectDir: base, sessionID });
         } finally {
           warnIfStale(sessionID, (message) =>
             input.client.tui.showToast({ body: { message, variant: "warning", duration: 10000 } })

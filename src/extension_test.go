@@ -193,3 +193,85 @@ func TestExtensionStalenessWarning(t *testing.T) {
 		}
 	}
 }
+
+// The extensions send the session directory as project_dir whatever the
+// command's workdir is, and keep the key when the host names no directory, so
+// that the hook denies instead of reading CLAUDE_PROJECT_DIR.
+func TestExtensionSendsProjectDir(t *testing.T) {
+	node, err := exec.LookPath("node")
+	needs(t, err == nil, "node not found")
+	const driver = `
+import { pathToFileURL } from "node:url";
+const [file, host, directory, workdir] = process.argv.slice(2);
+const mod = (await import(pathToFileURL(file).href)).default;
+const dir = directory || undefined, args = { command: "git status", workdir: workdir || undefined };
+if (host === "pi") {
+  const on = {};
+  mod({ on: (name, fn) => (on[name] = fn) });
+  await on.tool_call({ toolName: "bash", input: args }, { cwd: dir, sessionManager: { getSessionId: () => "s" } });
+} else if (host === "opencode1") {
+  const hooks = await mod.server({ directory: dir });
+  await hooks["tool.execute.before"]({ tool: "bash", sessionID: "s" }, { args });
+} else {
+  let before;
+  await mod.setup({ location: { directory: dir }, tool: { hook: async (_n, fn) => ((before = fn), { dispose() {} }) } });
+  await before({ tool: "shell", sessionID: "s", input: args });
+}
+`
+	cases := []struct {
+		host, dir, workdir   string
+		wantCwd, wantProject string // wantCwd "" = unchecked
+	}{
+		{"pi", "/work/proj", "", "/work/proj", "/work/proj"},
+		{"pi", "", "", "", "undefined"},
+		{"opencode1", "/work/proj", "", "/work/proj", "/work/proj"},
+		{"opencode1", "/work/proj", "src", "/work/proj/src", "/work/proj"},
+		{"opencode1", "/work/proj", "/else", "/else", "/work/proj"},
+		{"opencode1", "", "/else", "/else", "undefined"},
+		{"opencode2", "/work/proj", "", "/work/proj", "/work/proj"},
+		{"opencode2", "/work/proj", "src", "/work/proj/src", "/work/proj"},
+		{"opencode2", "", "", "", "undefined"},
+	}
+	for _, c := range cases {
+		t.Run(c.host+" "+c.dir+" "+c.workdir, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			src, file := embeddedOpencodePlugin, "shizo.js"
+			if c.host == "pi" {
+				src, file = embeddedPiExtension, "shizo.ts"
+			}
+			wrapper := writeFile(t, dir, "shizo.sh", "#!/bin/sh\ncat >'"+dir+"/payload'\nprintf '{\"hookSpecificOutput\":{\"permissionDecision\":\"allow\"}}'\n")
+			if err := os.Chmod(wrapper, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			rendered, err := renderExtension(src, wrapper)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, dir, file, string(rendered))
+			writeFile(t, dir, "driver.mjs", driver)
+			const pkg = "node_modules/@earendil-works/pi-coding-agent/"
+			writeFile(t, dir, pkg+"package.json", `{"type":"module","exports":"./index.js"}`)
+			writeFile(t, dir, pkg+"index.js", "export const isToolCallEventType = (t, e) => e.toolName === t;\n")
+
+			cmd := exec.Command(node, "driver.mjs", filepath.Join(dir, file), c.host, c.dir, c.workdir)
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "SHIZO_HOOK="+wrapper)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				needs(t, !strings.Contains(string(out), "ERR_UNKNOWN_FILE_EXTENSION"), "this node cannot load TypeScript")
+				t.Fatalf("driver: %v\n%s", err, out)
+			}
+			b, err := os.ReadFile(filepath.Join(dir, "payload"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got["project_dir"] != c.wantProject || (c.wantCwd != "" && got["cwd"] != c.wantCwd) {
+				t.Errorf("payload %s: want cwd %q, project_dir %q", b, c.wantCwd, c.wantProject)
+			}
+		})
+	}
+}

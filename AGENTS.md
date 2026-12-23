@@ -51,6 +51,7 @@ Dry-run a command through the pipeline (operator-only; never logs or emits hook 
 ```sh
 dist/shizo test --assume-sandboxed 'git status'   # command from args or stdin
 dist/shizo test --cwd DIR --json 'git push'       # pick a project tier; log-line shape
+dist/shizo test --project-dir P --cwd P/src 'git push'  # cwd apart from the project directory
 dist/shizo test --stdin-json < hook.json          # replay a full hook JSON
 ```
 

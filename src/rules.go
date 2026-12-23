@@ -90,6 +90,17 @@ func rootBlocksNono(euid int, mode string) string {
 	return ""
 }
 
+// loadPolicy loads the global tier under root and the tier of the session's
+// project directory. Without an absolute one it is unknown which project rules
+// apply, denies included, so everything denies; there is no fallback to cwd.
+func loadPolicy(root, projectDir string) *config {
+	if !filepath.IsAbs(projectDir) {
+		return denyAllConfig(fmt.Sprintf("project directory is missing or not absolute (%q), so the project rules cannot be selected; "+
+			"in pi or OpenCode, re-run `shizo install pi-extension` or `shizo install opencode-plugin`: an outdated plugin does not send it", projectDir))
+	}
+	return loadConfig(filepath.Join(root, "global", "rules"), projectRulesPathFor(projectDir), root)
+}
+
 // loadConfig reads the global tier (required) and project tier (optional).
 // Any load/parse failure yields a deny-all config with a reason (§2 step 2).
 // A tier that fails attestation (unattested, changed since attest, or a live
@@ -120,8 +131,8 @@ func loadConfig(globalPath, projectPath, root string) *config {
 		if err == nil {
 			projectPresent = true
 			projectData = data
-			// The hook only ever loads <cwd>/.shizo, so the file's directory is
-			// the cwd the fence applies to (docs/RULES.md: project-trust).
+			// The hook only ever loads <project dir>/.shizo, so the file's
+			// directory is the one the fence applies to (docs/RULES.md: project-trust).
 			if reason, ok := parseTier(cfg, string(data), projectScope(cfg.projectTrust, projectPath)); !ok {
 				return denyAllConfig(reason)
 			}

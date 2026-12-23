@@ -64,6 +64,11 @@ never changes, skips, or delays a decision. When it cannot tell — no `shizo` n
 to the wrapper, a binary without that key, a timeout, a `SHIZO_HOOK` that is not
 an absolute path — it stays silent.
 
+After upgrading shizo, re-run `shizo install opencode-plugin` (with `--global` for a
+global install) and restart OpenCode: an
+[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
+by the wrong rules.
+
 ## Decisions
 
 | Wrapper result | Plugin behaviour |
@@ -90,8 +95,9 @@ everything else is blocked before the permission flow.
 - Only the shell tool is gated: it is named `shell` in 2.x and `bash` in 1.x
   (the rename ships with 2.0). OpenCode's `read`, `write`, and `edit` tools are
   not routed through shizo; confine them with the sandbox.
-- The working directory passed to the hook is the command's `workdir` (resolved
-  against the session directory) or the session directory itself, so shizo
-  loads the project tier of rules that owns the command's cwd.
+- The plugin sends the session directory as `project_dir`, which selects the
+  `.shizo` that applies. The command's `workdir`, resolved against the session
+  directory, is sent as `cwd`: it moves the base for relative command paths and
+  redirect containment, but not the rules.
 - If OpenCode fails to load the plugin (for example a future API change),
   shizo silently stops gating — check OpenCode's logs after upgrading.

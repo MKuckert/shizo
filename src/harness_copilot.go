@@ -29,6 +29,7 @@ type copilotRaw struct {
 	ToolSnake    string          `json:"tool_name"`
 	InputRaw     json.RawMessage `json:"tool_input"`
 	Cwd          string          `json:"cwd"`
+	ProjectDir   optString       `json:"project_dir"` // only for `shizo test --stdin-json`
 	SessionID    string          `json:"session_id"`
 	SessionCamel string          `json:"sessionId"`
 }
@@ -40,6 +41,7 @@ func (copilotHarness) Parse(raw []byte) (hookInput, string) {
 	}
 	in := hookInput{}
 	in.Cwd = r.Cwd
+	in.ProjectDir = r.ProjectDir
 	if r.SessionCamel != "" {
 		in.SessionID = r.SessionCamel
 	} else {
@@ -72,6 +74,10 @@ func (copilotHarness) Parse(raw []byte) (hookInput, string) {
 	}
 	return in, ""
 }
+
+// ProjectDir is the payload cwd: Copilot starts every command in the session
+// directory, so the two are the same (docs/COPILOT.md).
+func (copilotHarness) ProjectDir(in hookInput, _ hookEnv) string { return in.Cwd }
 
 // isBashTool reports whether name is Copilot's shell tool: "bash" in the
 // native camelCase payload, "Bash" (the Claude tool name) in the PascalCase

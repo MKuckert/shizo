@@ -24,7 +24,7 @@ embedded in the binary: `shizo docs` lists them, `shizo docs rules` (slugs:
 `rules`, `evaluation`, `architecture`, `claude_code_hooks`, `codex`,
 `copilot`, `pi`, `opencode`) prints one. Link to them; don't restate them.
 
-**You usually run inside the sandbox.** `~/.shizo`, `<cwd>/.shizo`,
+**You usually run inside the sandbox.** `~/.shizo`, `<project dir>/.shizo`,
 `.claude/settings.json`, and `.git` are read-only to you by design, and
 `attest`/`edit` must run outside the sandbox. So for anything that changes
 policy or registration: draft the exact text or command, then hand it to the
@@ -71,7 +71,10 @@ paths instead of hardcoding `~/.shizo`.
    `agents-skill` writes `.agents/skills/shizo/SKILL.md` (Codex, Copilot CLI,
    OpenCode, pi; globally only Codex and pi read `~/.agents/skills`). Install
    one, not both, when a harness reads both dirs. Rerun after upgrading shizo
-   to refresh an untouched copy; a hand-edited one is refused.
+   to refresh an untouched copy; a hand-edited one is refused. Rerun
+   `pi-extension` and `opencode-plugin` after an upgrade too, then restart the
+   harness; an outdated copy may be denied or judged by the wrong project's
+   rules (`shizo docs claude_code_hooks`).
 
 3. Set up the sandbox (next task), then verify:
 
@@ -116,11 +119,14 @@ Details: `README.md#example-sandbox-profile`, `docs/ARCHITECTURE.md`.
 | Tier | Location | Directives |
 | --- | --- | --- |
 | Global (required) | `$HOME/.shizo/global/rules` (`shizo info --global-rules-path`) | honored, must precede all rules |
-| Project (optional) | `<cwd>/.shizo` — no ancestor search | ignored and logged, except `trust` under the global `project-trust` gate |
+| Project (optional) | `<project dir>/.shizo` — no ancestor search | ignored and logged, except `trust` under the global `project-trust` gate |
 
 A malformed line anywhere fails the **whole** tier → every command denied.
 A project tier can add denies and asks, and its allows can turn an unmatched
 command into `allow`, but nothing in it overrides a global `deny`.
+The project directory is where the session was started. Its tier applies for the
+whole session, whatever the command's `cwd`; a `.shizo` in a subdirectory,
+worktree, or additional directory is not read unless the session starts there.
 
 ### Directives (global only)
 
@@ -137,7 +143,8 @@ directory the `PATH` lookup actually lands in (`command -v tool` outside the
 sandbox).
 
 Under `project-trust under-cwd`, a project `.shizo` may say
-`trust node_modules/.bin` (relative to the project directory). Its commands
+`trust node_modules/.bin` (relative to the project directory, so not to a
+worktree entered mid-session). Its commands
 still need an allow rule. `sandbox nono` attests the line, but never the
 binaries in the directory: anything that lands there runs under the matching allow rules,
 including bare-name global ones. Recommend the gate only when the operator
@@ -236,6 +243,7 @@ shizo attest --global                 # global tier + trusted PATH snapshot (out
 shizo attest [FILE]                   # project tier; default <cwd>/.shizo
 shizo test --assume-sandboxed 'git status -sb'
 shizo test --cwd /repo --json 'git push'       # with that repo's project tier
+shizo test --project-dir /repo --cwd /repo/src 'git push'   # command run in a subdirectory
 ```
 
 `validate` reports every error and warning (`file:line: …`; exit 0/1/2):
@@ -252,8 +260,9 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
 
 ## Task: Command unexpectedly denied or asked
 
-1. Reproduce: `shizo test --json '<command>'` (add `--cwd` for the project
-   tier, `--assume-sandboxed` outside the sandbox). Decision logs:
+1. Reproduce: `shizo test --json '<command>'` (add `--cwd` and
+   `--project-dir` from the log entry's `cwd` and `project_dir`, and
+   `--assume-sandboxed` outside the sandbox). Decision logs:
    `$HOME/.shizo/logs/YYYY-MM-DD.jsonl`.
 2. Map the `reason` (pipeline order: `docs/EVALUATION.md`):
 
@@ -261,6 +270,7 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | --- | --- |
    | `sandbox gate:` | run inside nono, or global `sandbox dangerously-none` (trusted envs only) |
    | `global rules not attested` / `project rules not attested` / `rules changed since attestation` | review `shizo attest --diff [--global]`, then `shizo attest [--global]` outside the sandbox |
+   | `project directory is missing or not absolute` | pi/OpenCode: rerun `shizo install pi-extension` / `shizo install opencode-plugin` and restart; Claude Code: `CLAUDE_PROJECT_DIR` is not set for the hook |
    | `PATH (trust-dir subset) changed` | review `shizo attest --diff --global`, then `shizo attest --global` |
    | `malformed rule line` / `directive after rules` / `duplicate …` | `shizo validate`, fix, re-attest |
    | `attestation store is writable in-sandbox` | sandbox profile grants too much |
