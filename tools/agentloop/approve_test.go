@@ -1,0 +1,129 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestPick(t *testing.T) {
+	two := "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "," +
+		issueJSON(2, "2026-02-01T00:00:00Z", labelReady) + "]"
+	tests := []struct {
+		name string
+		resp map[string]string
+		fail map[string]bool
+		code int
+		want int // picked issue number
+	}{
+		{"open PR is a no-op", map[string]string{pullsPath: `[{"number":9}]`}, nil, exitNothing, 0},
+		{"no issues", map[string]string{pullsPath: `[]`, issuesPath: `[]`}, nil, exitNothing, 0},
+		{"picks oldest approved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): notEdited,
+		}, nil, 0, 1},
+		{"skips unapproved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): strangerLbl, gql(1): notEdited,
+			eventsPath(2): ownerLabeled, gql(2): notEdited,
+		}, nil, 0, 2},
+		{"none approved", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): strangerLbl, gql(1): notEdited,
+			eventsPath(2): strangerLbl, gql(2): notEdited,
+		}, nil, exitNothing, 0},
+		{"edited after labeling", map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
+			eventsPath(1): ownerLabeled, gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"b","lastEditedAt":"2026-04-01T00:00:00Z"}}}}`,
+		}, nil, exitNothing, 0},
+		{"body blocker open", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): blockedBody,
+			"repos/MKuckert/shizo/issues/5": `{"state":"open"}`,
+			eventsPath(2):                   ownerLabeled, gql(2): notEdited,
+		}, nil, 0, 2},
+		{"body blocker closed", map[string]string{
+			pullsPath: `[]`, issuesPath: two,
+			eventsPath(1): ownerLabeled, gql(1): blockedBody,
+			"repos/MKuckert/shizo/issues/5": `{"state":"closed"}`,
+		}, nil, 0, 1},
+		{"body blocker lookup error fails closed", map[string]string{
+			pullsPath: `[]`, issuesPath: two, eventsPath(1): ownerLabeled, gql(1): blockedBody,
+		}, nil, exitError, 0},
+		{"PR API error fails closed", map[string]string{}, map[string]bool{pullsPath: true}, exitError, 0},
+		{"events API error fails closed", map[string]string{pullsPath: `[]`, issuesPath: two}, map[string]bool{eventsPath(1): true}, exitError, 0},
+		{"graphql error payload fails closed", map[string]string{
+			pullsPath: `[]`, issuesPath: two, eventsPath(1): ownerLabeled, gql(1): `{"errors":[{"message":"x"}]}`,
+		}, nil, exitError, 0},
+		{"garbage JSON fails closed", map[string]string{pullsPath: `nope`}, nil, exitError, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGH{resp: tt.resp, fail: tt.fail}
+			var out, errb bytes.Buffer
+			code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb)
+			if code != tt.code {
+				t.Fatalf("exit %d, want %d; stderr: %s", code, tt.code, errb.String())
+			}
+			if tt.code != 0 {
+				if out.Len() != 0 {
+					t.Errorf("stdout not empty: %q", out.String())
+				}
+				return
+			}
+			var got struct {
+				Number      int
+				Title, Body string
+			}
+			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Number != tt.want || got.Title != "snap title" || !strings.HasSuffix(got.Body, "snap body") {
+				t.Errorf("picked %+v, want #%d", got, tt.want)
+			}
+		})
+	}
+}
+
+// The listing holds unapproved text; a maintainer fixes the issue and
+// relabels while the gate checks it. The changed event log rejects the
+// issue, so neither the listed nor an unpinned text reaches the agent.
+func TestPickRelabelDuringCheck(t *testing.T) {
+	relabeled := `[{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"},` +
+		`{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-02T00:00:00Z"}]`
+	f := &fakeGH{
+		resp: map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
+			gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"fixed","lastEditedAt":"2026-03-01T12:00:00Z"}}}}`,
+		},
+		seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}},
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != exitNothing {
+		t.Fatalf("exit %d, want %d; stdout %q", code, exitNothing, out.String())
+	}
+	if !strings.Contains(errb.String(), "changed while it was being checked") {
+		t.Errorf("stderr %q", errb.String())
+	}
+}
+
+func TestPickPaginates(t *testing.T) {
+	var page1 []string
+	for n := 1; n <= perPage; n++ {
+		page1 = append(page1, issueJSON(n, "2026-06-01T00:00:00Z", labelReady, "needs-info"))
+	}
+	page2 := strings.TrimSuffix(issuesPath, "1") + "2"
+	f := &fakeGH{resp: map[string]string{
+		pullsPath: `[]`, issuesPath: "[" + strings.Join(page1, ",") + "]",
+		page2:           "[" + issueJSON(500, "2026-01-01T00:00:00Z", labelReady) + "]",
+		eventsPath(500): ownerLabeled, gql(500): notEdited,
+	}}
+	var out, errb bytes.Buffer
+	if code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), `"number":500`) {
+		t.Errorf("got %s", out.String())
+	}
+}

@@ -55,6 +55,19 @@ Flags:
 Exit 0 on success (or if already installed), 1 on an I/O or parse
 problem, 2 on a usage problem.`
 
+// installScope is where an install lands. Only runInstall reads the flags.
+type installScope int
+
+const (
+	scopeProject installScope = iota // the default
+	scopeLocal
+	scopeGlobal
+)
+
+var installScopes = map[string]installScope{
+	"--project": scopeProject, "--local": scopeLocal, "--global": scopeGlobal,
+}
+
 func runInstall(args []string, stdout, stderr io.Writer) int {
 	usageErr := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "install: "+format+"\n\n%s\n", append(a, installUsage)...)
@@ -84,12 +97,13 @@ func runInstall(args []string, stdout, stderr io.Writer) int {
 	if len(positional) != 1 {
 		return usageErr("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
 	}
-	global := targetFlag == "--global"
+	scope := installScopes[targetFlag]
+	global := scope == scopeGlobal
 	switch positional[0] {
 	case "claude-hook":
-		return installClaudeHook(targetFlag, stdout, stderr)
+		return installClaudeHook(scope, stdout, stderr)
 	case "pi-extension", "opencode-plugin", "claude-skill", "agents-skill":
-		if targetFlag == "--local" {
+		if scope == scopeLocal {
 			return usageErr("%s has no --local scope", positional[0])
 		}
 		switch positional[0] {

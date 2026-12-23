@@ -44,8 +44,9 @@ release: clean
 			go build -trimpath -ldflags="$(LDFLAGS)" -o "$$out" ./src ) || exit 1; \
 	)
 
+# -count=1: the review map test reads the git index, which the test cache ignores.
 test:
-	go test ./...
+	go test -count=1 ./...
 
 # Installs the binary + wrapper (read-only), and the starter global rules
 # ONLY if none exist yet — never clobbers an operator's tuned rules.

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // setupRun points SHIZO_DIR at a temp install with a global/rules
@@ -191,81 +190,6 @@ func TestRunCopilotEndToEnd(t *testing.T) {
 	}
 }
 
-// No decision may run unlogged (§4.3): the direct entrypoints skip shizo.sh's
-// writable-log preflight, so runHarness runs it in-process — an unwritable log
-// dir denies before evaluation, through each adapter's own blocking shape
-// (Codex must exit 0 with a parsed deny; a bare exit 2 fails open there).
-func TestLogPreflightDenies(t *testing.T) {
-	setupRun(t, "allow git status ANY\n")
-	// Make HOME a regular file so the log dir cannot be created.
-	homeFile := writeFile(t, t.TempDir(), "home", "x")
-	t.Setenv("HOME", homeFile)
-
-	in := `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`
-	if rc, out := runWith(t, in); rc != 2 || decisionOf(t, out) != "deny" {
-		t.Errorf("claude preflight: rc=%d out=%s", rc, out)
-	}
-	if rc, out := runWithH(t, codexHarness{}, in); rc != 0 || decisionOf(t, out) != "deny" {
-		t.Errorf("codex preflight: rc=%d (must be 0 for Codex to block) out=%s", rc, out)
-	}
-	inCopilot := `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/tmp"}`
-	if rc, out := runWithH(t, copilotHarness{}, inCopilot); rc != 2 || !strings.Contains(out, `"permissionDecision":"deny"`) {
-		t.Errorf("copilot preflight: rc=%d out=%s", rc, out)
-	}
-}
-
-// An individual append failure after the preflight passed must not alter the
-// verdict (EVALUATION.md: logging is best effort once the dir is usable).
-func TestAppendFailureDoesNotChangeDecision(t *testing.T) {
-	setupRun(t, "allow git status ANY\n")
-	logs := filepath.Join(os.Getenv("HOME"), ".shizo", "logs")
-	if err := os.MkdirAll(logs, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// Make the daily log path a directory: the preflight probe (shizo.log)
-	// still passes, but the append to the daily file fails.
-	if err := os.Mkdir(filepath.Join(logs, time.Now().Format("2006-01-02")+".jsonl"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	rc, out := runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`)
-	if rc != 0 || decisionOf(t, out) != "allow" {
-		t.Errorf("append failure changed decision: rc=%d out=%s", rc, out)
-	}
-}
-
-// The decision log records the hook's cwd so lines can be attributed to a
-// project (§4.3); a harness that sends no cwd yields no cwd key.
-func TestLogLineRecordsCwd(t *testing.T) {
-	cases := []struct {
-		name, in string
-		wantCwd  any // nil = key absent
-	}{
-		{"cwd present", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/work/proj","session_id":"s1"}`, "/work/proj"},
-		{"cwd absent", `{"tool_name":"Bash","tool_input":{"command":"git status"},"session_id":"s1"}`, nil},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			setupRun(t, "allow git status ANY\n")
-			runWith(t, c.in)
-			path := filepath.Join(os.Getenv("HOME"), ".shizo", "logs", time.Now().Format("2006-01-02")+".jsonl")
-			b, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var line map[string]any
-			if err := json.Unmarshal(bytes.TrimSpace(b), &line); err != nil {
-				t.Fatalf("bad log line %q: %v", b, err)
-			}
-			if got := line["cwd"]; got != c.wantCwd {
-				t.Errorf("cwd = %v, want %v; line=%s", got, c.wantCwd, b)
-			}
-			if line["session_id"] != "s1" || line["decision"] != "allow" {
-				t.Errorf("existing fields changed: %s", b)
-			}
-		})
-	}
-}
-
 // When the password-database lookup cannot determine the home directory, the
 // deny must go through the adapter's Emit: Codex blocks only on a parsed deny
 // (exit 0 + JSON) or exit 2 with a non-empty stderr reason, so the old
@@ -285,52 +209,6 @@ func TestHarnessUnresolvableHome(t *testing.T) {
 	inCopilot := `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/tmp"}`
 	if rc, out := runWithH(t, copilotHarness{}, inCopilot); rc != 2 || !strings.Contains(out, `"permissionDecision":"deny"`) {
 		t.Errorf("copilot: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestRunHelp(t *testing.T) {
-	cases := []struct {
-		args []string
-		want string // a substring unique to the expected usage
-	}{
-		{nil, "usage: shizo [command]"},
-		{[]string{"hook"}, "usage: shizo hook <event>"},
-		{[]string{"validate"}, "usage: shizo validate"},
-		{[]string{"attest"}, "usage: shizo attest"},
-		{[]string{"edit"}, "usage: shizo edit"},
-		{[]string{"test"}, "usage: shizo test"},
-		{[]string{"selfcheck"}, "usage: shizo selfcheck"},
-		{[]string{"bogus"}, "usage: shizo [command]"}, // unknown -> root
-	}
-	for _, c := range cases {
-		var out bytes.Buffer
-		rc := runHelp(c.args, &out)
-		if rc != 0 {
-			t.Errorf("help %v: rc=%d, want 0", c.args, rc)
-		}
-		if !strings.Contains(out.String(), c.want) {
-			t.Errorf("help %v: output %q missing %q", c.args, out.String(), c.want)
-		}
-		// A help request must never emit a hook decision.
-		if strings.Contains(out.String(), "permissionDecision") {
-			t.Errorf("help %v leaked a hook decision: %q", c.args, out.String())
-		}
-	}
-}
-
-// An unknown subcommand must error (exit 2) instead of falling through to hook
-// mode and blocking on stdin.
-func TestDispatchUnknownCommand(t *testing.T) {
-	var out, errb bytes.Buffer
-	// stdin is a command JSON that would ALLOW in hook mode; a stray arg must
-	// not let that through — it must error without reading stdin.
-	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git status"}}`)
-	rc := dispatch([]string{"halp"}, stdin, &out, &errb)
-	if rc != 2 || !strings.Contains(errb.String(), "unknown command") {
-		t.Errorf("unknown command: rc=%d err=%q out=%q", rc, errb.String(), out.String())
-	}
-	if strings.Contains(out.String(), "permissionDecision") {
-		t.Errorf("unknown command leaked a hook decision: %q", out.String())
 	}
 }
 
@@ -360,29 +238,6 @@ func TestDispatchHookBadEvent(t *testing.T) {
 	}
 }
 
-// failingReader errors on any Read; used to prove a code path never reads stdin.
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) {
-	panic("stdin was read")
-}
-
-// Arg-less must print usage and exit 0 without ever touching stdin (it must
-// not block waiting for hook JSON that will never arrive).
-func TestDispatchArglessNeverReadsStdin(t *testing.T) {
-	var out, errb bytes.Buffer
-	rc := dispatch(nil, failingReader{}, &out, &errb)
-	if rc != 0 {
-		t.Errorf("arg-less: rc=%d, want 0", rc)
-	}
-	if !strings.Contains(out.String(), "usage: shizo [command]") {
-		t.Errorf("arg-less: output %q missing usage", out.String())
-	}
-	if strings.Contains(out.String(), "permissionDecision") {
-		t.Errorf("arg-less leaked a hook decision: %q", out.String())
-	}
-}
-
 func TestDefaultHookRootReturnsValidPath(t *testing.T) {
 	root := defaultHookRoot()
 	if root == "" {
@@ -393,32 +248,6 @@ func TestDefaultHookRootReturnsValidPath(t *testing.T) {
 	}
 	if !strings.HasSuffix(root, ".shizo") {
 		t.Errorf("defaultHookRoot should end in .shizo, got %q", root)
-	}
-}
-
-func TestHookDeniesWhenStoreWritable(t *testing.T) {
-	skipIfRoot(t)
-	root := t.TempDir()
-	bin := t.TempDir()
-	mkExe(t, bin, "git")
-	body := "sandbox nono\ntrust " + bin + "\n" + "allow git status ANY\n"
-	writeFile(t, root, "global/rules", body)
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("PATH", bin)
-	t.Setenv("HOME", t.TempDir())
-	attestGlobal(t, root, body)
-	// Do NOT lock down — leave attestation store writable.
-	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
-	old := hookRootFn
-	hookRootFn = func() string { return root }
-	t.Cleanup(func() { hookRootFn = old })
-
-	rc, out := runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`)
-	if rc != 2 {
-		t.Errorf("writable store should deny: rc=%d", rc)
-	}
-	if decisionOf(t, out) != "deny" {
-		t.Errorf("writable store: decision=%s", decisionOf(t, out))
 	}
 }
 

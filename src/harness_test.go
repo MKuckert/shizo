@@ -318,3 +318,26 @@ func TestCopilotEmit(t *testing.T) {
 		})
 	}
 }
+
+// No decision may run unlogged (§4.3): the direct entrypoints skip shizo.sh's
+// writable-log preflight, so runHarness runs it in-process — an unwritable log
+// dir denies before evaluation, through each adapter's own blocking shape
+// (Codex must exit 0 with a parsed deny; a bare exit 2 fails open there).
+func TestLogPreflightDenies(t *testing.T) {
+	setupRun(t, "allow git status ANY\n")
+	// Make HOME a regular file so the log dir cannot be created.
+	homeFile := writeFile(t, t.TempDir(), "home", "x")
+	t.Setenv("HOME", homeFile)
+
+	in := `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`
+	if rc, out := runWith(t, in); rc != 2 || decisionOf(t, out) != "deny" {
+		t.Errorf("claude preflight: rc=%d out=%s", rc, out)
+	}
+	if rc, out := runWithH(t, codexHarness{}, in); rc != 0 || decisionOf(t, out) != "deny" {
+		t.Errorf("codex preflight: rc=%d (must be 0 for Codex to block) out=%s", rc, out)
+	}
+	inCopilot := `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/tmp"}`
+	if rc, out := runWithH(t, copilotHarness{}, inCopilot); rc != 2 || !strings.Contains(out, `"permissionDecision":"deny"`) {
+		t.Errorf("copilot preflight: rc=%d out=%s", rc, out)
+	}
+}

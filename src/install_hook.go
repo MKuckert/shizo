@@ -16,16 +16,15 @@ import (
 // installExe resolves this executable; var so tests can override.
 var installExe = os.Executable
 
-// installClaudeHook registers the wrapper in the settings file scope names:
-// --global, --local, or the project's by default.
-func installClaudeHook(scope string, stdout, stderr io.Writer) int {
+// installClaudeHook registers the wrapper in scope's settings file.
+func installClaudeHook(scope installScope, stdout, stderr io.Writer) int {
 	var target string
 	switch scope {
-	case "--global":
+	case scopeGlobal:
 		target = filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
-	case "--local":
+	case scopeLocal:
 		target = filepath.Join(".claude", "settings.local.json")
-	default:
+	case scopeProject:
 		target = filepath.Join(".claude", "settings.json")
 	}
 

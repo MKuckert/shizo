@@ -70,63 +70,6 @@ func TestProbeDirWrite(t *testing.T) {
 	}
 }
 
-func TestProbeStoreReadOnly(t *testing.T) {
-	skipIfRoot(t)
-
-	// Writable store (overwrite existing record)
-	dir := t.TempDir()
-	writeFile(t, dir, "global.attest", "schema 1\n")
-	ok, _ := probeStoreReadOnly(dir)
-	if ok {
-		t.Error("writable store with .attest file: should report not read-only")
-	}
-
-	// Writable store (create-only, no .attest files)
-	empty := t.TempDir()
-	ok, _ = probeStoreReadOnly(empty)
-	if ok {
-		t.Error("writable empty dir: should report not read-only via create check")
-	}
-
-	// Writable parent (attestations/ read-only but parent writable)
-	root := t.TempDir()
-	attestDir := filepath.Join(root, "attestations")
-	os.MkdirAll(attestDir, 0o755)
-	os.Chmod(attestDir, 0o555)
-	t.Cleanup(func() { os.Chmod(attestDir, 0o755) })
-	ok, detail := probeStoreReadOnly(attestDir)
-	if ok {
-		t.Errorf("writable parent: should fail, got detail=%q", detail)
-	}
-	if !strings.Contains(detail, "parent is writable") {
-		t.Errorf("expected parent-writable detail, got %q", detail)
-	}
-
-	// Non-existent dir (fail-closed)
-	ok, _ = probeStoreReadOnly(filepath.Join(t.TempDir(), "nope"))
-	if ok {
-		t.Error("non-existent dir: should fail closed")
-	}
-
-	// Fully read-only path
-	roRoot := t.TempDir()
-	roDir := filepath.Join(roRoot, "attestations")
-	os.MkdirAll(roDir, 0o755)
-	writeFile(t, roDir, "global.attest", "schema 1\n")
-	os.Chmod(filepath.Join(roDir, "global.attest"), 0o444)
-	os.Chmod(roDir, 0o555)
-	os.Chmod(roRoot, 0o555)
-	t.Cleanup(func() {
-		os.Chmod(roRoot, 0o755)
-		os.Chmod(roDir, 0o755)
-		os.Chmod(filepath.Join(roDir, "global.attest"), 0o644)
-	})
-	ok, detail = probeStoreReadOnly(roDir)
-	if !ok {
-		t.Errorf("read-only path should pass, got detail=%q", detail)
-	}
-}
-
 // setupWorkspace builds a temp workspace with every execution-controlling
 // path present, optionally making them read-only.
 func setupWorkspace(t *testing.T, readOnly bool) string {

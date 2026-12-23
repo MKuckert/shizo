@@ -25,7 +25,7 @@ under `plans/`.
 ## Build, test, install
 
 ```sh
-make test         # go test ./... from the repo root  — run before every commit
+make test         # go test -count=1 ./... from the repo root  — run before every commit
 make build        # -> dist/shizo
 make install      # installs to $HOME/.shizo (never clobbers rules)
 make install PREFIX=/tmp/x   # install elsewhere for verification
@@ -105,7 +105,7 @@ agent skill.
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
 | `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
-| `.reviewmap.json` | files a human must review closely and what to check there; update it when gate files are added or renamed, and keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
+| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)
