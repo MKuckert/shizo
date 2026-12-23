@@ -45,7 +45,7 @@ trust /usr/sbin
 # git runs commands named in the config of the repository it finds
 # (core.fsmonitor), and the agent can plant a repository in any directory it can
 # write. If that is more than your other rules allow, add `ask git ANY`, which
-# overrides these allows (docs/ARCHITECTURE.md "Residual risks").
+# overrides these allows (`shizo docs architecture`, "Residual risks").
 allow git status ANY
 allow git log ANY
 allow git diff ANY

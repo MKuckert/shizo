@@ -196,8 +196,8 @@ sandbox. Keeping these read-only is the sandbox's job, not the rules'. That
 protects only the workspace's own repository, though: the agent can plant
 another one, with its own `core.fsmonitor`, in any directory it may write, and
 an auto-allowed `git status` there runs it. If your rules do not already allow
-running code from those directories, keep `git` at `ask` (see
-[Residual risks](docs/ARCHITECTURE.md#residual-risks)).
+running code from those directories, keep `git` at `ask` with `ask git ANY` in
+the global rules (see [Residual risks](docs/ARCHITECTURE.md#residual-risks)).
 
 `nono` cannot carve a read-only path out of a read/write grant: a nested
 `read` does not override a broader `allow`, and `deny` also blocks the reads

@@ -177,8 +177,8 @@ that can edit both policy and records makes verification meaningless.
   repository can sit below `cwd`, the `cd` can be a separate earlier call or
   absent altogether, and `cd` is a safe builtin that no rule matches. Policies
   that already allow running code from writable directories, such as a test
-  runner, lose nothing further; stricter ones should keep `git` at `ask`, for
-  which `ask git ANY` overrides any allow.
+  runner, lose nothing further; stricter ones should keep `git` at `ask`: `ask git
+  ANY` in the global tier overrides any allow and holds in every directory.
 - A `cd` that persists between calls drops the project tier, including its
   denies, for the calls that follow. Rules that must always hold belong in the
   global tier.
