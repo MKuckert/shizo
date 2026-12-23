@@ -26,6 +26,7 @@ Commands:
   hook <event> hook mode: read the harness's hook JSON on stdin, emit a decision
   validate    lint rule files (all errors + semantic warnings)
   attest      record operator approval of a rule tier (required before it is trusted)
+  add         build a project rule from a command with a short menu, then attest it
   edit        change a rule tier in $EDITOR or merge a draft into it, then attest it
   test        dry-run a command through the evaluation pipeline
   selfcheck   verify the sandbox enforces the install's read/write shape
@@ -57,6 +58,8 @@ func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return runValidate(args[1:], stdout, stderr)
 		case "attest":
 			return runAttest(args[1:], stdout, stderr)
+		case "add":
+			return runAdd(args[1:], stdout, stderr)
 		case "edit":
 			return runEdit(args[1:], stdout, stderr)
 		case "test":
@@ -90,6 +93,8 @@ func runHelp(args []string, stdout io.Writer) int {
 			usage = validateUsage
 		case "attest":
 			usage = attestUsage
+		case "add":
+			usage = addUsage
 		case "edit":
 			usage = editUsage
 		case "test":

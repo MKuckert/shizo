@@ -60,7 +60,8 @@ syntax error (not just the first, unlike the fail-closed loader) plus semantic
 warnings (dead rules, missing trust dirs, shadowed allows, ignored project-tier
 directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 
-- Go 1.27, single external dep (`mvdan.cc/sh/v3`). Unix-only in practice.
+- Go 1.27. External deps: `mvdan.cc/sh/v3` parses commands, `golang.org/x/term`
+  drives the menu of `shizo add`. Unix-only in practice.
 - `make test` needs a non-root user. If `id -u` prints 0 (cloud containers), run it
   as described in `docs/agents/testing-as-root.md`; never accept the failures or
   skips that root causes.
@@ -106,6 +107,11 @@ agent skill.
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |
 | `edit_merge.go` | I/O part of `edit --merge`: confirms the diff on the terminal, writes the tier, attests it |
 | `merge.go`      | pure part of `edit --merge`: merges draft rules into a tier's text, pairs the diff |
+| `add.go`        | `shizo add` — operator-only; asks for one rule for a command, previews it, hands it to the merge step |
+| `add_rule.go`   | pure part of `add`: the rules that fit a command, and their quoting |
+| `add_coverage.go` | pure part of `add`: which of them would change a decision |
+| `menu.go`       | pure part of the arrow-key menu: keys, state, lines to draw |
+| `menu_terminal.go` | I/O part of the menu: raw mode, reading keys, drawing    |
 | `shizo.sh`       | wrapper installed as the hook `command`; fails closed; embedded in the binary for `shizo install claude-hook` and the pi/OpenCode plugins |
 | `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
