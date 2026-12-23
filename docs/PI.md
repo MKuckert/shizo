@@ -51,12 +51,10 @@ delays a decision. When it cannot tell — no `shizo` next to the wrapper, a bin
 without that key, a timeout, a `SHIZO_HOOK` that is not an absolute path — or
 there is no UI to warn in, it stays silent.
 
-An extension that does not send the project directory (below) cannot be judged by
-the right rules, so shizo denies its calls, and the reason names the reinstall
-command. If pi was started from inside a Claude Code session, the hook cannot tell
-the two apart: it uses the inherited `CLAUDE_PROJECT_DIR` instead, and with it that
-session's project rules. After upgrading shizo, re-run `shizo install pi-extension` (with
-`--global` for a global install) and restart pi.
+After upgrading shizo, re-run `shizo install pi-extension` (with `--global` for a
+global install) and restart pi: an
+[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
+by the wrong rules.
 
 ## Decisions
 

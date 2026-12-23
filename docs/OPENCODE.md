@@ -64,13 +64,10 @@ never changes, skips, or delays a decision. When it cannot tell — no `shizo` n
 to the wrapper, a binary without that key, a timeout, a `SHIZO_HOOK` that is not
 an absolute path — it stays silent.
 
-A plugin that does not send the project directory (see [Notes](#notes)) cannot be
-judged by the right rules, so shizo denies its calls, and the reason names the
-reinstall command. If OpenCode was started from inside a Claude Code session, the
-hook cannot tell the two apart: it uses the inherited `CLAUDE_PROJECT_DIR`
-instead, and with it that session's project rules. After upgrading shizo, re-run
-`shizo install opencode-plugin` (with `--global` for a global install) and restart
-OpenCode.
+After upgrading shizo, re-run `shizo install opencode-plugin` (with `--global` for a
+global install) and restart OpenCode: an
+[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
+by the wrong rules.
 
 ## Decisions
 

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // The `test` subcommand dry-runs a raw command through the evaluation pipeline
@@ -120,19 +119,9 @@ func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	outcome, logs := decide(command, *cwd, cfg, env)
 
 	if *asJSON {
-		if logs == nil {
-			logs = []cmdLog{}
-		}
-		b, _ := json.MarshalIndent(logLine{
-			Ts:         time.Now().Format(time.RFC3339),
-			Cwd:        *cwd,
-			ProjectDir: *projectDir,
-			Command:    command,
-			Commands:   logs,
-			Decision:   outcome.Kind.String(),
-			Reason:     outcome.Reason,
-			Ignored:    cfg.ignoredTexts(),
-		}, "", "  ")
+		evaluated := hookInput{Cwd: *cwd}
+		evaluated.ToolInput.Command = command
+		b, _ := json.MarshalIndent(newLogLine(evaluated, *projectDir, outcome, logs, cfg.ignoredTexts()), "", "  ")
 		fmt.Fprintln(stdout, string(b))
 	} else {
 		renderTest(stdout, outcome, logs)

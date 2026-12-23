@@ -32,15 +32,13 @@ type logLine struct {
 	Ignored    []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
 }
 
-func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
-	dir := logDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
+// newLogLine is the one record shape, shared by the hook's log and
+// `shizo test --json`.
+func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) logLine {
 	if cmds == nil {
-		cmds = []cmdLog{}
+		cmds = []cmdLog{} // [] rather than null
 	}
-	ll := logLine{
+	return logLine{
 		Ts:         time.Now().Format(time.RFC3339),
 		SessionID:  in.SessionID,
 		Cwd:        in.Cwd,
@@ -51,7 +49,14 @@ func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog
 		Reason:     outcome.Reason,
 		Ignored:    ignored,
 	}
-	b, err := json.Marshal(ll)
+}
+
+func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
+	dir := logDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	b, err := json.Marshal(newLogLine(in, projectDir, outcome, cmds, ignored))
 	if err != nil {
 		return
 	}

@@ -73,9 +73,8 @@ paths instead of hardcoding `~/.shizo`.
    one, not both, when a harness reads both dirs. Rerun after upgrading shizo
    to refresh an untouched copy; a hand-edited one is refused. Rerun
    `pi-extension` and `opencode-plugin` after an upgrade too, then restart the
-   harness: shizo denies every command from a copy that does not send the
-   project directory, or applies the outer project's rules if the harness was
-   started from inside a Claude Code session.
+   harness; an outdated copy may be denied or judged by the wrong project's
+   rules (`shizo docs claude_code_hooks`).
 
 3. Set up the sandbox (next task), then verify:
 

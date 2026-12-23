@@ -31,6 +31,15 @@ that is missing, empty, or relative; a `project_dir` that is present but unusabl
 does not fall through to the environment variable. The policy then follows
 [`EVALUATION.md`](EVALUATION.md).
 
+### Outdated plugin copies
+
+The installed pi extension and OpenCode plugin are copies that upgrading shizo does
+not update. One that sends no `project_dir` is denied every command, with a reason
+naming the reinstall command. The exception is a pi or OpenCode started from inside
+a Claude Code session: the hook cannot tell such a call from Claude Code's own, so
+it uses the inherited `CLAUDE_PROJECT_DIR`, and that session's project rules apply.
+Re-running `shizo install` after an upgrade and restarting the harness avoids both.
+
 ## Output modes
 
 The global [`returntype` directive](RULES.md#directives) controls output.
