@@ -40,6 +40,8 @@ trust /usr/sbin
 # Matches exactly the command and arguments.
 # - Use ANY to match zero or more arguments.
 # - Use HAS to match a command that has a specific argument anywhere in the argument list.
+# - End a deny or ask rule with reason "<text>" to tell the agent (or whoever confirms
+#   the prompt) why and what to do instead.
 # A deny rule takes precedence over an allow rule, and any unmatched command yields ask.
 
 # git runs commands named in the config of the repository it finds
@@ -76,82 +78,129 @@ allow nono profile validate ANY
 # ask STDIN bash HAS -c
 
 # no push (human-in-the-loop)
-deny git push ANY
+deny git push ANY reason "pushing is left to the operator; commit locally and ask them to push"
 
 # no hard resets
-deny git reset HAS --hard
+deny git reset HAS --hard reason "use 'git stash' or 'git restore <file>' instead"
 
 # no execution of external diff commands (could circumvent this gate)
-deny git HAS --ext-diff
+deny git HAS --ext-diff reason "run git without --ext-diff; the built-in diff is allowed"
 
 # no git config changes on-the-fly
-deny git HAS -c
+deny git HAS -c reason "run git without -c; ask the operator if a config change is needed"
 
 # no potential changes on remotes
-deny git remote add ANY
-deny git remote set-url ANY
-deny git submodule add ANY
-deny git submodule update
+deny git remote add ANY reason "remotes are managed by the operator; ask them to change one"
+deny git remote set-url ANY reason "remotes are managed by the operator; ask them to change one"
+deny git submodule add ANY reason "submodules are managed by the operator; ask them to change one"
+deny git submodule update reason "submodules are managed by the operator; ask them to change one"
 deny git hook ANY
 deny git credential ANY
-deny git clone ANY
-deny git clean HAS -f
-deny git checkout .
+deny git clone ANY reason "ask the operator to clone the repository"
+deny git clean HAS -f reason "list untracked files with 'git status' and ask the operator to remove them"
+deny git checkout . reason "use 'git stash' or 'git restore <file>' instead"
 
 # no execution of arbitrary commands
-deny find HAS -exec
-deny find HAS -execdir
-deny find HAS -ok
-deny find HAS -okdir
-deny rg HAS --pre
-deny tar HAS --checkpoint-action
-deny tar HAS --to-command
-deny tar HAS --use-compress-program
-deny tar HAS -I
+deny find HAS -exec reason "run find without -exec to list the files, then run the command on them directly"
+deny find HAS -execdir reason "run find without -execdir to list the files, then run the command on them directly"
+deny find HAS -ok reason "run find without -ok to list the files, then run the command on them directly"
+deny find HAS -okdir reason "run find without -okdir to list the files, then run the command on them directly"
+deny rg HAS --pre reason "run rg without --pre"
+deny tar HAS --checkpoint-action reason "run tar without --checkpoint-action, which starts another program"
+deny tar HAS --to-command reason "run tar without --to-command, which starts another program"
+deny tar HAS --use-compress-program reason "run tar without --use-compress-program, which starts another program"
+deny tar HAS -I reason "run tar without -I, which starts another program"
+
+# no exec wrappers: only the wrapper is matched, so it would hide the command it
+# runs from every other rule. `time` here is the binary; the shell keyword
+# (`time go test`) is fine, since its inner command is checked on its own.
+# - change scheduling, resource limits, or output handling
+deny timeout ANY reason "run the command directly and use the shell tool's own timeout, if it has one"
+deny gtimeout ANY reason "run the command directly and use the shell tool's own timeout, if it has one"
+deny nice ANY reason "run the command directly, without nice"
+deny gnice ANY reason "run the command directly, without gnice"
+deny ionice ANY reason "run the command directly, without ionice"
+deny time ANY reason "run the command directly, or put the shell keyword time in front of it instead of the time binary"
+deny gtime ANY reason "run the command directly, or put the shell keyword time in front of it instead of the time binary"
+deny stdbuf ANY reason "run the command directly, without stdbuf"
+deny gstdbuf ANY reason "run the command directly, without gstdbuf"
+deny caffeinate ANY reason "run the command directly, without caffeinate"
+deny taskset ANY reason "run the command directly, without taskset"
+deny chrt ANY reason "run the command directly, without chrt"
+deny numactl ANY reason "run the command directly, without numactl"
+deny prlimit ANY reason "run the command directly, without prlimit"
+deny setarch ANY reason "run the command directly, without setarch"
+deny linux32 ANY reason "run the command directly, without linux32"
+deny linux64 ANY reason "run the command directly, without linux64"
+deny arch ANY reason "run the command directly, without arch"
+# - lock, repeat, record, or fan out
+deny flock ANY reason "run the command directly, without flock"
+deny watch ANY reason "run the command directly, once per call, without watch"
+deny script ANY reason "run the command directly, without script"
+deny parallel ANY reason "run each command directly, without parallel"
+# - change root, namespaces, or user
+deny chroot ANY reason "run the command directly, without chroot"
+deny gchroot ANY reason "run the command directly, without gchroot"
+deny unshare ANY reason "run the command directly, without unshare"
+deny nsenter ANY reason "run the command directly, without nsenter"
+deny setpriv ANY reason "run the command directly, without setpriv"
+deny runuser ANY reason "run the command directly, without runuser"
+deny pkexec ANY reason "run the command directly, without pkexec"
+deny systemd-run ANY reason "run the command directly, without systemd-run"
+# - trace
+deny strace ANY reason "run the command directly, without strace"
+deny ltrace ANY reason "run the command directly, without ltrace"
+# - multi-call binaries
+deny busybox ANY reason "run the tool itself instead of its busybox applet"
+deny toybox ANY reason "run the tool itself instead of its toybox applet"
+# - Homebrew names of commands that shizo always denies
+deny genv ANY reason "run the command directly, without genv"
+deny gnohup ANY reason "run the command directly, without gnohup"
+deny gxargs ANY reason "run the command directly with its arguments written out, without gxargs"
 
 # coreutils helper-program flags spawn an arbitrary child process
-deny sort HAS --compress-program
-deny gsort HAS --compress-program
-deny split HAS --filter
-deny gsplit HAS --filter
-deny install HAS --strip-program
-deny ginstall HAS --strip-program
+deny sort HAS --compress-program reason "run sort without --compress-program"
+deny gsort HAS --compress-program reason "run gsort without --compress-program"
+deny split HAS --filter reason "run split without --filter"
+deny gsplit HAS --filter reason "run gsplit without --filter"
+deny install HAS --strip-program reason "run install without --strip-program"
+deny ginstall HAS --strip-program reason "run ginstall without --strip-program"
 
 # no data exfiltration
-deny curl HAS -d
-deny curl HAS --data
-deny curl HAS -F
-deny curl HAS --upload-file
-deny wget HAS --post-data
+deny curl HAS -d reason "uploads are not allowed; ask the operator to send the data"
+deny curl HAS --data reason "uploads are not allowed; ask the operator to send the data"
+deny curl HAS -F reason "uploads are not allowed; ask the operator to send the data"
+deny curl HAS --upload-file reason "uploads are not allowed; ask the operator to send the data"
+deny wget HAS --post-data reason "uploads are not allowed; ask the operator to send the data"
 
 # no symlinks to prevent bypass of the gate
-deny ln ANY
+deny ln ANY reason "links could bypass this gate; use the file at its real path"
 
 # no destructive commands
-deny rm HAS -rf
+deny rm HAS -rf reason "delete files by name, without -rf"
 deny dd ANY
 deny mkfs ANY
 
 # none of this commands as those allow arbitrary code execution
-deny ssh ANY
-deny python ANY
-deny python3 ANY
-deny pip ANY
-deny ruby ANY
-deny perl ANY
-deny swift ANY
-deny osascript ANY
-deny expect ANY
-deny tclsh ANY
-deny wish ANY
-deny m4 ANY
-deny php ANY
-deny sh ANY
-deny zsh ANY
-deny bash ANY
-deny node ANY
-deny npm ANY
-deny npx ANY
-deny bun ANY
-deny bunx ANY
-deny make ANY
+deny ssh ANY reason "remote commands are not checked; ask the operator to run it"
+deny python ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny python3 ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny pip ANY reason "package managers run arbitrary code; ask the operator to run it"
+deny ruby ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny perl ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny swift ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny osascript ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny expect ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny tclsh ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny wish ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny m4 ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny php ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny sh ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny zsh ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny bash ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny node ANY reason "interpreters run arbitrary code; run the tools you need directly, or ask the operator to run it"
+deny npm ANY reason "package managers run arbitrary code; ask the operator to run it"
+deny npx ANY reason "package managers run arbitrary code; ask the operator to run it"
+deny bun ANY reason "package managers run arbitrary code; ask the operator to run it"
+deny bunx ANY reason "package managers run arbitrary code; ask the operator to run it"
+deny make ANY reason "build targets run arbitrary code; ask the operator to run it"

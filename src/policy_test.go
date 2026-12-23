@@ -1037,3 +1037,49 @@ func TestPolicyReasonsKeepDecisions(t *testing.T) {
 		}
 	}
 }
+
+// The starter rules are clean and deny every exec wrapper with a reason, while
+// the keyword `time` is only syntax (docs/ARCHITECTURE.md "Residual risks").
+func TestStarterRules(t *testing.T) {
+	data, err := os.ReadFile("../conf/global-rules.starter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range validateFile("starter", string(data), tierScope{}) {
+		if !strings.Contains(f.msg, "trusted directory does not exist") { // depends on the machine
+			t.Errorf("line %d: %s", f.line, f.msg)
+		}
+	}
+	cfg := newConfig()
+	if reason, ok := parseTier(cfg, string(data), tierScope{}); !ok {
+		t.Fatal(reason)
+	}
+	bin := t.TempDir()
+	mkExe(t, bin, "git")
+	cfg.trusted = []string{bin}
+	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
+	cwd := t.TempDir()
+
+	for _, name := range strings.Fields(`timeout gtimeout nice gnice ionice time gtime stdbuf gstdbuf
+		caffeinate taskset chrt numactl prlimit setarch linux32 linux64 arch flock watch script parallel
+		chroot gchroot unshare nsenter setpriv runuser pkexec systemd-run strace ltrace busybox toybox
+		genv gnohup gxargs`) {
+		mkExe(t, bin, name)
+		// By path: a leading bare `time` is the keyword.
+		for _, args := range []string{"", " 5 git status"} {
+			got, _ := decide(filepath.Join(bin, name)+args, cwd, cfg, env)
+			if got.Kind != kindDeny || !strings.HasPrefix(got.Reason, "denied by rule: deny "+name+" ANY — run ") {
+				t.Errorf("%s%s: got %s (%s), want its deny with a reason", name, args, got.Kind, got.Reason)
+			}
+		}
+	}
+	for _, cmd := range []string{"git status", "git push", "git commit"} {
+		want, _ := decide(cmd, cwd, cfg, env)
+		if got, _ := decide("time "+cmd, cwd, cfg, env); got != want {
+			t.Errorf("time %s: got %v, want %v", cmd, got, want)
+		}
+	}
+	if got, _ := decide("time git status", cwd, cfg, env); got.Kind != kindAllow {
+		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
+	}
+}
