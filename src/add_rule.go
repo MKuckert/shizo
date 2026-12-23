@@ -46,7 +46,7 @@ func ruleOptions(action, cmd string, argv []string) []option {
 		}
 		out = append(out, o)
 	}
-	if action != "allow" { // HAS ignores every other argument
+	if action != verbAllow { // HAS ignores every other argument
 		seen := map[string]bool{}
 		for i, w := range words[1:] {
 			for _, flag := range flagSpellings(w) {

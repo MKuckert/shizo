@@ -13,7 +13,7 @@ type tierRule struct {
 }
 
 // strictness orders the verbs the way decide does: the strictest match wins.
-var strictness = map[string]int{"allow": 0, "ask": 1, "deny": 2}
+var strictness = map[string]int{verbAllow: 0, verbAsk: 1, verbDeny: 2}
 
 // assess fills in what the rules on file mean for o: the rule that covers it, or
 // notes on what adding it replaces and what stays stricter.
@@ -33,8 +33,8 @@ func assess(o option, onFile []tierRule) option {
 		}
 	}
 	notes = append(notes, o.notes...)
-	for _, verb := range []string{"deny", "ask"} {
-		label := map[string]string{"deny": "still denied: ", "ask": "still asked: "}[verb]
+	for _, verb := range []string{verbDeny, verbAsk} {
+		label := map[string]string{verbDeny: "still denied: ", verbAsk: "still asked: "}[verb]
 		for _, r := range onFile {
 			if r.action != verb || replaces && same(r) {
 				continue
@@ -49,7 +49,7 @@ func assess(o option, onFile []tierRule) option {
 		}
 	}
 	for _, r := range onFile {
-		if need == 0 && r.action == "allow" && covers(r.rule, o.rule) {
+		if need == 0 && r.action == verbAllow && covers(r.rule, o.rule) {
 			o.covered = &r
 			return o
 		}

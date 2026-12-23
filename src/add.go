@@ -68,7 +68,7 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		*group = value
 	}
 	switch {
-	case action == "allow" && mode == modeHAS:
+	case action == verbAllow && mode == modeHAS:
 		return usage("--allow --has would allow any other argument too")
 	case len(commands) != 1:
 		return usage("needs exactly one command, in quotes")
@@ -80,7 +80,7 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "add: %s\n", escapeHidden(err.Error()))
 		return 1
 	}
-	if os.Getenv("NONO_CAP_FILE") != "" {
+	if isSandbox() {
 		return fail(errors.New("this command must be run outside the sandbox"))
 	}
 	in, ok := confirmTerminal(stdout)
@@ -210,7 +210,7 @@ func parseTiers(global, project, projectPath string) (*config, []tierRule, error
 		return nil, nil, errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 	}
 	if cfg.stdinDefault == "" {
-		cfg.stdinDefault = "allow"
+		cfg.stdinDefault = verbAllow
 	}
 	fromGlobal := []int{len(cfg.denyRules), len(cfg.askRules), len(cfg.allowRules)}
 	if reason, ok := parseTier(cfg, project, projectScope(cfg.projectTrust, projectPath)); !ok {
@@ -244,8 +244,8 @@ type segment struct {
 func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, error) {
 	// What a rule allowing everything does not allow, no rule can.
 	open := newConfig()
-	open.sandboxMode, open.trusted, open.stdinDefault = cfg.sandboxMode, cfg.trusted, "allow"
-	open.allowRules = []rule{{action: "allow", tokens: []ruleToken{{kind: tokANY}}}}
+	open.sandboxMode, open.trusted, open.stdinDefault = cfg.sandboxMode, cfg.trusted, verbAllow
+	open.allowRules = []rule{{action: verbAllow, tokens: []ruleToken{{kind: tokANY}}}}
 	best, possible := decide(command, cwd, open, env)
 	denied := func(cl cmdLog) bool { return cl.Decision == kindDeny.String() }
 	if best.Kind == kindDeny && !slices.ContainsFunc(possible, denied) {
@@ -325,17 +325,51 @@ func (w addWizard) pickSegment(cfg *config) (segment, error) {
 // pickOption asks for the verb, the match mode, the flag, and the prefix,
 // offering only answers that still lead to a rule with an effect.
 func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFile []tierRule) (option, error) {
+	opts, err := w.usableOptions(s, action, mode, onFile)
+	if err != nil {
+		return option{}, err
+	}
+	if action == "" {
+		if opts, err = w.narrow("What should the rule do?", opts, func(o option) string { return o.rule.action }, verbLabel); err != nil {
+			return option{}, err
+		}
+	}
+	if opts[0].rule.action == verbAllow && s.stdinFed && stdinDefault != verbAllow {
+		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n",
+			map[string]string{verbAsk: "asked", verbDeny: "denied"}[stdinDefault], stdinDefault)
+	}
+	if mode == "" {
+		if opts, err = w.narrow("Match how?", opts, func(o option) string { return o.mode }, modeLabel); err != nil {
+			return option{}, err
+		}
+	}
+	if opts[0].mode == modeHAS {
+		label := func(o option) string { return flagLabel(o.flag, s.argv) }
+		if opts, err = w.narrow("Which flag?", opts, func(o option) string { return o.flag }, label); err != nil {
+			return option{}, err
+		}
+	}
+	if opts[0].mode != modeExact {
+		if opts, err = w.narrow("Match which prefix?", opts, option.line, option.label); err != nil {
+			return option{}, err
+		}
+	}
+	return opts[0], nil
+}
+
+// usableOptions lists the rules for s that would change something, at least
+// one. An empty action or mode allows every one.
+func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRule) ([]option, error) {
 	cmd := s.argv[0]
 	if strings.Contains(cmd, "/") {
 		cmd = s.resolved // a rule cannot hold a relative path
 	}
 	if _, ok := quoteLiteral(cmd); !ok {
-		return option{}, errors.New("a rule cannot hold this command's path: " + cmd)
+		return nil, errors.New("a rule cannot hold this command's path: " + cmd)
 	}
 	var opts []option
 	var blockers []string
-	fits := false
-	for _, verb := range []string{"allow", "ask", "deny"} {
+	for _, verb := range []string{verbAllow, verbAsk, verbDeny} {
 		if action != "" && action != verb {
 			continue
 		}
@@ -343,7 +377,6 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 			if mode != "" && mode != o.mode {
 				continue
 			}
-			fits = true
 			if o = assess(o, onFile); o.covered == nil {
 				opts = append(opts, o)
 			} else if b := o.covered.tier + ": " + renderRule(o.covered.rule); !slices.Contains(blockers, b) {
@@ -352,74 +385,54 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 		}
 	}
 	switch {
-	case !fits && mode == modeHAS:
-		return option{}, errors.New("the command has no flag for --has")
-	case !fits:
-		return option{}, errors.New("a rule cannot hold one of the words (a substitution, or a line break or hidden character); only --any or --has can match it")
-	case len(opts) == 0:
-		return option{}, w.refuse("no such rule would change anything, because of", blockers)
+	case len(opts) > 0:
+		return opts, nil
+	case len(blockers) > 0:
+		return nil, w.refuse("no such rule would change anything, because of", blockers)
+	case mode == modeHAS:
+		return nil, errors.New("the command has no flag for --has")
 	}
+	return nil, errors.New("a rule cannot hold one of the words (a substitution, or a line break or hidden character); only --any or --has can match it")
+}
 
-	// narrow asks for one property of the options and keeps those that have it.
-	narrow := func(title string, of func(option) string, label func(option) string) error {
-		var values []string
-		var items []menuItem
-		for _, o := range opts {
-			if v := of(o); !slices.Contains(values, v) {
-				values = append(values, v)
-				items = append(items, menuItem{text: label(o)})
-			}
-		}
-		i, err := w.ask(title, items)
-		if err != nil {
-			return err
-		}
-		opts = slices.DeleteFunc(opts, func(o option) bool { return of(o) != values[i] })
-		return nil
-	}
-	if action == "" {
-		if err := narrow("What should the rule do?", func(o option) string { return o.rule.action }, func(o option) string {
-			return fmt.Sprintf("%-5s  %s", o.rule.action, map[string]string{
-				"allow": "run it without asking", "ask": "always ask first", "deny": "never run it"}[o.rule.action])
-		}); err != nil {
-			return option{}, err
+// narrow asks for one property of the options and returns those that have it.
+func (w addWizard) narrow(title string, opts []option, of, label func(option) string) ([]option, error) {
+	var values []string
+	var items []menuItem
+	for _, o := range opts {
+		if v := of(o); !slices.Contains(values, v) {
+			values = append(values, v)
+			items = append(items, menuItem{text: label(o)})
 		}
 	}
-	if opts[0].rule.action == "allow" && s.stdinFed && stdinDefault != "allow" {
-		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n",
-			map[string]string{"ask": "asked", "deny": "denied"}[stdinDefault], stdinDefault)
+	i, err := w.ask(title, items)
+	if err != nil {
+		return nil, err
 	}
-	if mode == "" {
-		if err := narrow("Match how?", func(o option) string { return o.mode }, func(o option) string {
-			switch o.mode {
-			case modeANY:
-				return "ANY    a prefix, then anything"
-			case modeHAS:
-				return "HAS    a flag, wherever it stands after a prefix"
-			}
-			return "exact  " + o.label()
-		}); err != nil {
-			return option{}, err
-		}
+	return slices.DeleteFunc(opts, func(o option) bool { return of(o) != values[i] }), nil
+}
+
+func verbLabel(o option) string {
+	what := map[string]string{verbAllow: "run it without asking", verbAsk: "always ask first", verbDeny: "never run it"}
+	return fmt.Sprintf("%-5s  %s", o.rule.action, what[o.rule.action])
+}
+
+func modeLabel(o option) string {
+	switch o.mode {
+	case modeANY:
+		return "ANY    a prefix, then anything"
+	case modeHAS:
+		return "HAS    a flag, wherever it stands after a prefix"
 	}
-	if opts[0].mode == modeHAS {
-		if err := narrow("Which flag?", func(o option) string { return o.flag }, func(o option) string {
-			for _, a := range s.argv[1:] {
-				if strings.HasPrefix(a, o.flag+"=") {
-					return o.flag + "   (any value)"
-				}
-			}
-			return o.flag
-		}); err != nil {
-			return option{}, err
-		}
+	return "exact  " + o.label()
+}
+
+// flagLabel tells `--x` from `--x=1` when argv has the latter.
+func flagLabel(flag string, argv []string) string {
+	if slices.ContainsFunc(argv[1:], func(a string) bool { return strings.HasPrefix(a, flag+"=") }) {
+		return flag + "   (any value)"
 	}
-	if opts[0].mode != modeExact {
-		if err := narrow("Match which prefix?", option.line, option.label); err != nil {
-			return option{}, err
-		}
-	}
-	return opts[0], nil
+	return flag
 }
 
 // label is the option in a menu: the rule without its verb, and its notes.

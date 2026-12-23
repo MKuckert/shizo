@@ -23,8 +23,15 @@ type ruleToken struct {
 	end    int  // byte offset after the word
 }
 
+// The verbs a rule can start with.
+const (
+	verbAllow = "allow"
+	verbAsk   = "ask"
+	verbDeny  = "deny"
+)
+
 type rule struct {
-	action    string      // "allow", "deny", or "ask"
+	action    string      // verbAllow, verbAsk, or verbDeny
 	tokens    []ruleToken // without the reason clause, which never affects matching
 	raw       string      // original line
 	text      string      // raw without the reason clause, for logs and decision reasons

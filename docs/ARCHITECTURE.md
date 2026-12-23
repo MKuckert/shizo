@@ -62,7 +62,7 @@ would silently drop the project's denies.
 | Project integrity      | Hash normalized tiers, including honored project `trust` lines, and verify a read-only attestation store | Workspace edits fail closed until approved by an operator                          |
 | Installation           | Engine, rules, and attestations below `$HOME/.shizo`, read-only in the sandbox | The agent cannot replace the gate; its registration is protected by the profile    |
 | Embedded docs          | `docs/*.md` compiled into the binary through a root-level embed package      | `shizo docs` serves the design reference from a bare release install, no source checkout needed |
-| Terminal menu          | `golang.org/x/term` for raw mode and the terminal size; the menu of `shizo add` is written here | The binary that runs the hook links two small modules more, not the 25 or so a prompt library brings |
+| Terminal menu          | `golang.org/x/term` for terminal detection, raw mode, and the terminal size; the menu of `shizo add` is written here | The binary that runs the hook links two small modules more, not the 25 or so a prompt library brings |
 | Hook failures          | Each adapter maps the outcome to its harness's blocking shape; the wrapper converts malformed outcomes to a denial | Crashes and invalid output do not silently permit execution                        |
 | Automode               | Defer only unmatched results; explicit ask rules emit `ask`                        | Explicit allow, deny, and ask policy remains authoritative                         |
 | Logging                | Require a writable log directory before evaluation                                 | Every attempted hook decision has a log destination, though logs remain tamperable |

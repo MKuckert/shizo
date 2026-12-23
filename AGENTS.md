@@ -61,7 +61,7 @@ warnings (dead rules, missing trust dirs, shadowed allows, ignored project-tier
 directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
 
 - Go 1.27. External deps: `mvdan.cc/sh/v3` parses commands, `golang.org/x/term`
-  drives the menu of `shizo add`. Unix-only in practice.
+  detects terminals and drives the menu of `shizo add`. Unix-only in practice.
 - `make test` needs a non-root user. If `id -u` prints 0 (cloud containers), run it
   as described in `docs/agents/testing-as-root.md`; never accept the failures or
   skips that root causes.
