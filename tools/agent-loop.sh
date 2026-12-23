@@ -130,7 +130,7 @@ $BODY
 Work through these steps:
 
 1. Create the branch $BRANCH from main.
-2. Implement the task, following CLAUDE.md: tests next to the code, the relevant docs updated, nothing outside the task's scope.
+2. Implement the task, following AGENTS.md: tests next to the code, the relevant docs updated, nothing outside the task's scope.
 3. Run make test. It must pass.
 4. Review the branch against main with the code-review skill and address every finding, then run make test again.
 5. Commit, run git push -u origin $BRANCH, and open a pull request against main with gh pr create, the body written with the pr skill.

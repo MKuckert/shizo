@@ -1,0 +1,167 @@
+# AGENTS.md
+
+## What this is
+
+`shizo` is a fail-closed gate for agentic harnesses' shell tools that
+allowlists Bash commands at **subcommand granularity**. It parses each command
+with `mvdan.cc/sh/v3/syntax`, splits pipes and `&&`/`||`/`;` chains, resolves
+every command against the inherited `PATH` plus a configured trusted-dir set,
+and matches argv tokens against a line-oriented rule DSL. Claude Code's
+`PreToolUse` hook (matcher `Bash`) is the reference integration; Codex,
+Copilot CLI, pi, and OpenCode attach through per-harness adapters (see Layout)
+that share the same decision pipeline.
+
+**Fail-closed is the core invariant:** anything that cannot be statically
+verified is denied. When in doubt, deny — never widen behavior to make a case
+"work." A deny always wins over an allow; an unmatched command yields `ask`.
+
+The `docs/` folder is the authoritative design reference — `ARCHITECTURE.md`
+(decisions, residual risks), `EVALUATION.md` (the ordered pipeline), `RULES.md`
+(the DSL), `CLAUDE_CODE_HOOKS.md` (the hook I/O contract), and per-harness
+notes in `CODEX.md`, `COPILOT.md`, `PI.md`, and `OPENCODE.md`. Update the
+relevant doc when you change the design. The original design plan is archived
+under `plans/`.
+
+## Build, test, install
+
+```sh
+make test         # go test -count=1 ./... from the repo root  — run before every commit
+make build        # -> dist/shizo
+make install      # installs to $HOME/.shizo (never clobbers rules)
+make install PREFIX=/tmp/x   # install elsewhere for verification
+```
+
+`shizo help` prints a subcommand overview; `help <cmd>` (or `<cmd> --help`)
+prints that command's usage. `shizo info` prints the paths this install
+resolves — one `key<TAB>value` line per entry, or a single bare value with
+`--<key>` (`rules=$(shizo info --global-rules-path)`). The operator docs
+themselves ship inside the binary: `shizo docs` lists them, `shizo docs
+<slug>` prints one.
+
+Lint rule files before installing them:
+
+```sh
+dist/shizo validate                 # resolved global + project (cwd) tiers
+dist/shizo validate FILE...         # explicit files, validated as a global tier
+dist/shizo validate --project FILE  # validate FILE as a project tier
+```
+
+Dry-run a command through the pipeline (operator-only; never logs or emits hook JSON):
+
+```sh
+dist/shizo test --assume-sandboxed 'git status'   # command from args or stdin
+dist/shizo test --cwd DIR --json 'git push'       # pick a project tier; log-line shape
+dist/shizo test --stdin-json < hook.json          # replay a full hook JSON
+```
+
+`validate` is operator-only — it never touches the hook pipeline. It reports every
+syntax error (not just the first, unlike the fail-closed loader) plus semantic
+warnings (dead rules, missing trust dirs, shadowed allows, ignored project-tier
+directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
+
+- Go 1.27, single external dep (`mvdan.cc/sh/v3`). Unix-only in practice.
+- `make test` needs a non-root user. If `id -u` prints 0 (cloud containers), run it
+  as described in `docs/agents/testing-as-root.md`; never accept the failures or
+  skips that root causes.
+- Tests are table-driven `_test.go` files next to each source file. Add cases
+  there; every behavior change needs a test.
+
+## Layout
+
+The Go module root is the repo root; the hook ships from `src/` (Go, plus the
+embedded `shizo.sh` wrapper, the `pi-shizo.ts` extension, and the
+`opencode-shizo.js` plugin), and a single root file embeds the docs and the
+agent skill.
+
+| File            | Responsibility                                             |
+| --------------- | ---------------------------------------------------------- |
+| `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
+| `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
+| `main.go`       | process entry; `shizo hook <event>` and the environment the hook trusts |
+| `cli.go`        | operator side: help text and subcommand routing            |
+| `paths.go`      | install layout: rules, attestation store, engine, logs     |
+| `log.go`        | decision log records; written after the decision           |
+| `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
+| `harness_claude.go` | Claude Code adapter — the reference envelope (`hook pretooluse`) |
+| `harness_codex.go`  | Codex adapter — always exit 0, decision in JSON; ask maps to deny |
+| `harness_copilot.go` | Copilot CLI adapter — dual payload format; ask maps to deny (#3590) |
+| `policy.go`     | `decide()` — the §2 evaluation pipeline, aggregates outcomes |
+| `rules.go`      | load/parse global + project rule tiers into `config`; denies all on any load or attestation failure |
+| `match.go`      | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
+| `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
+| `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |
+| `resolve.go`    | command resolution: safe builtins, uncond-deny, PATH lookup |
+| `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
+| `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
+| `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
+| `install.go`    | `shizo install` — usage and target routing                 |
+| `install_hook.go` | writes shizo.sh and registers it in Claude Code settings |
+| `install_extension.go` | renders and installs the embedded pi/OpenCode extensions; never-clobber file helpers |
+| `install_skill.go` | installs the embedded agent skill                       |
+| `attest_verify.go` | pure normalize/hash/compare helpers for rule attestation (no I/O) |
+| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records |
+| `attest.go`     | `shizo attest` — operator-only CLI                         |
+| `attest_diff.go` | `shizo attest --diff` — display of changes since attestation |
+| `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |
+| `shizo.sh`       | wrapper installed as the hook `command`; fails closed; embedded in the binary for `shizo install claude-hook` and the pi/OpenCode plugins |
+| `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
+| `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
+| `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
+| `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
+| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
+| `conf/`         | starter global rules, example Claude settings, editor grammar |
+
+## Rules DSL (see `docs/RULES.md`)
+
+- Directives (`returntype`, `trust`, `sandbox`, `project-trust`) are **global-tier only** and
+  must precede any `allow`/`deny`. In a project file they are ignored and logged — except
+  `trust`, which the global `project-trust under-cwd` gate honors, fenced to the project directory.
+- Project tier can never **widen a global `deny`**. It may add `deny` rules, and its `allow`
+  rules can turn an otherwise-unmatched (`ask`) command into `allow` — but a global `deny`
+  always wins. Loosening directives (`trust`/`sandbox`/`returntype`/`project-trust`) are global-only.
+- `allow git status ANY` — `ANY` matches 0-n tokens (max one per rule).
+- `deny git reset HAS --hard` — `HAS` matches one flag at any position.
+- A literal argument spelled `ANY`/`HAS` must be single-quoted.
+- `sandbox` is **required** in the global tier (no default) — a missing directive
+  denies everything. `sandbox nono` denies unless `NONO_CAP_FILE` is set;
+  `sandbox dangerously-none` removes that gate — trusted environments only.
+
+## Conventions & guardrails
+
+- Documentation reads as one piece, not a changelog. When updating `docs/` or `README.md`,
+  integrate new material into the existing narrative — rewrite surrounding
+  sentences so the result reads as if it were always written that way. Never
+  append "now mitigated" / "three historical vectors" / "as of v…" lists to
+  existing prose; a reader who didn't see the diff should not be able to tell
+  where old text ends and new text begins.
+- Match the existing terse comment style; comments cite the relevant `docs/` section.
+- Keep matching/extraction functions **pure** (no I/O) — that is what makes them
+  testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
+  `resolve.go`, `log.go`.
+- Never log or echo secrets. `SHIZO_DEBUG` mirrors raw hook JSON (attacker-
+  controlled command text, argv secrets) to `logs/stdin.log` — keep it unset by
+  default and never commit that file.
+- `dist/` is gitignored; don't commit build artifacts.
+- Don't loosen the uncond-deny set (`eval`, `exec`, `source`, `xargs`, `env`,
+  `sudo`, …) or the safe-builtin allowlist without a corresponding `docs/ARCHITECTURE.md`
+  update and tests.
+- Prefer builtin tools `Read`, `Edit`, `Grep`, `Glob` over `Bash` calls.
+- You're running inside a `nono` sandbox with restricted file access. Don't assume you can read/write arbitrary files or  directories.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on `MKuckert/shizo` (use the `gh` CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage labels, each named after its role (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Agent loop
+
+`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended. See `docs/agents/agent-loop.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
