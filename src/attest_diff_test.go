@@ -334,3 +334,17 @@ func TestRunAttestDiffErrors(t *testing.T) {
 		t.Errorf("malformed FILE: rc=%d, want 2", rc)
 	}
 }
+
+func TestEscapeHidden(t *testing.T) {
+	for in, want := range map[string]string{
+		`deny "é — \\n" ANY`: `deny "é — \\n" ANY`,
+		"a\tb\r\x00\x1b[2K":  `a\tb\r\x00\x1b[2K`,
+		"a\u202e\u200b\u00a0b": `a\u202e\u200b\u00a0b`,
+		"a\u034f\u3164\ufe0f":  `a\u034f\u3164\ufe0f`, // IsPrint accepts these
+		"a\xffb\ufffd":         "a\\xffb\ufffd",
+	} {
+		if got := escapeHidden(in); got != want {
+			t.Errorf("escapeHidden(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

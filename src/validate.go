@@ -383,6 +383,7 @@ func report(w io.Writer, findings []finding) int {
 	col := newColorer(w)
 	errors, warnings := 0, 0
 	for _, f := range findings {
+		f.file, f.msg = escapeHidden(f.file), escapeHidden(f.msg) // may quote agent-written text
 		var lvl string
 		switch f.level {
 		case levelError:

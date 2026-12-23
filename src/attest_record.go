@@ -118,16 +118,22 @@ func projectTrustGateFor(globalPath string) trustGate {
 // project tier's honored trust lines depend on the global project-trust gate
 // and the file's own directory (the fence base).
 func normalizeForAttest(content, abs string, global bool) (tierNorm, string, bool) {
+	return normalizeTier(content, operatorScope(abs, global))
+}
+
+// operatorScope is the scope the hook would load the tier at abs with.
+func operatorScope(abs string, global bool) tierScope {
 	if global {
-		return normalizeTier(content, tierScope{})
+		return tierScope{}
 	}
-	return normalizeTier(content, projectScope(projectTrustGateFor(globalRulesPath()), abs))
+	return projectScope(projectTrustGateFor(globalRulesPath()), abs)
 }
 
 // attestPath records operator approval of the tier at path (global or project)
 // and returns its name and the record's path. `attest` and `edit` share this
-// one read → normalize → hash → write code path, so an edit's attestation is
-// byte-identical to what a manual attest would write.
+// one read → normalize → hash → write code path (`edit --merge` its second
+// half, attestNorm), so an edit's attestation is byte-identical to what a
+// manual attest would write.
 func attestPath(path string, global bool) (tier, recordPath string, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -143,7 +149,12 @@ func attestPath(path string, global bool) (tier, recordPath string, err error) {
 	if !ok {
 		return "", "", errors.New(reason)
 	}
+	return attestNorm(norm, abs, global)
+}
 
+// attestNorm records approval of exactly norm for the tier at abs. It reads
+// nothing, so `edit --merge` can attest what it showed rather than the file.
+func attestNorm(norm tierNorm, abs string, global bool) (tier, recordPath string, err error) {
 	tier = "project"
 	root := installRoot()
 	recordPath = projectAttestPath(root, abs)
