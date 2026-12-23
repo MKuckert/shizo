@@ -457,9 +457,9 @@ func parseRuleWords(line string) ([]ruleToken, error) {
 		if err != nil {
 			return nil, err
 		}
-		pos := int(w.Pos().Offset())
+		pos, end := int(w.Pos().Offset()), int(w.End().Offset())
 		if kw, ok := keyword(w); ok && (kw != tokREASON || startsRule(toks)) {
-			toks = append(toks, ruleToken{kind: kw, pos: pos})
+			toks = append(toks, ruleToken{kind: kw, pos: pos, end: end})
 			continue
 		}
 		if startsRule(toks) && gluedReason(w) {
@@ -469,7 +469,7 @@ func parseRuleWords(line string) ([]ruleToken, error) {
 		if kind != kindLiteral {
 			return nil, fmt.Errorf("non-literal token in rule")
 		}
-		toks = append(toks, ruleToken{text: text, kind: tokLiteral, quoted: quotedWord(w), pos: pos})
+		toks = append(toks, ruleToken{text: text, kind: tokLiteral, quoted: quotedWord(w), pos: pos, end: end})
 	}
 	return toks, nil
 }

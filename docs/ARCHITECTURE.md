@@ -110,6 +110,13 @@ under the gate and fence, so an attacker who adds one to an attested project
 file breaks its hash. A line the loader ignores grants nothing and is left out
 of the hash.
 
+`edit --merge` is the one command that writes policy from a file an agent may
+have written, so the operator's confirmation has to cover exactly what lands. It
+reads draft and tier once, shows the change against the attested rules with
+hidden characters spelled out, and records the approval from memory rather than
+from the file. It writes nothing without a terminal, inside the sandbox, or when
+the tier changed while the operator was reading.
+
 In hook mode, the installation root comes from the password database rather
 than `$HOME` or `$SHIZO_DIR`, preventing an agent-controlled environment
 from selecting forged rules. Operator commands continue to honor those
