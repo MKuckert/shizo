@@ -229,7 +229,8 @@ rule.
 
 ### Common mistakes
 
-- Trailing comments: `allow ls ANY # read` adds tokens `#` and `read`.
+- Unquoted `#` at the start of a word: it begins a comment, so
+  `allow git show #12` is the rule `allow git show`. Quote it: `'#12'`.
 - Directive after the first rule, or any directive missing/duplicated →
   whole tier fails.
 - `HAS` not last, two `ANY`s, or `ANY` + `HAS` in one rule → load error.
@@ -245,6 +246,7 @@ rule.
 ### Workflow: edit → validate → attest → test
 
 ```sh
+shizo add "<command>"                 # menu builds one project rule, confirms, attests (terminal, outside sandbox)
 shizo edit [--global]                 # $EDITOR, then attests on clean exit (outside sandbox)
 shizo edit [--global] --merge FILE    # confirms and applies FILE's rules, then attests (outside sandbox)
 shizo validate                        # global + cwd project tier
@@ -291,13 +293,14 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `command not found` | not in `PATH` |
    | `denied by rule:` | a global or project deny matched — the rule is printed, then the operator's reason after ` — `; follow that reason instead of retrying variants |
    | `ask rule:` | an `ask` rule matched — printed the same way |
-   | `no rule matches:` | unmatched → ask; add a narrow `allow` |
+   | `no rule matches:` | unmatched → ask; add a narrow `allow`, for one command most easily with `shizo add "<command>"`, run by the operator |
    | `stdin-fed command downgraded` | `stdin ask\|deny` downgrades every allowed stdin-fed command, `allow STDIN` included; pass the input as a file argument instead of piping, or switch to `stdin allow` plus targeted `deny STDIN` rules |
    | `unresolvable word`, `assignment prefix`, `function declarations`, `write redirect …`, `stdin feeds a compound command`, `parse error` | structural — rewrite the command |
 
 3. Under Codex, Copilot, or OpenCode an `ask` arrives as a deny; the fix is
    the same (add an allow, or accept the prompt-less deny).
-4. After changing rules: validate → attest → re-test.
+4. After changing rules: validate → attest → re-test. `shizo add` and
+   `shizo edit --merge` validate and attest themselves.
 
 To disable a broken deployment, remove the hook registration outside the
 sandbox. `SHIZO_DEBUG` mirrors raw hook JSON (may contain secrets) to
