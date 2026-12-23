@@ -111,15 +111,14 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	for _, cmd := range ex.commands {
 		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed}
 		disp := strings.Join(cl.Argv, " ")
-		deny := func(text string) { cl.settle(&out, kindDeny, segmentReason{text: text}) }
 
 		switch {
 		case cmd.stdinCompound:
-			deny("stdin feeds a compound command; the receiving command is not statically identifiable")
+			cl.deny(&out, "stdin feeds a compound command; the receiving command is not statically identifiable")
 		case cmd.unresolvable: // step 7
-			deny("unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: " + disp)
+			cl.deny(&out, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: "+disp)
 		case cmd.hasAssign: // step 8
-			deny("assignment prefix or bare assignment is not allowed: " + disp)
+			cl.deny(&out, "assignment prefix or bare assignment is not allowed: "+disp)
 		case len(cmd.argv) == 0:
 			// empty CallExpr (bare assignment already handled above)
 		default:
@@ -170,9 +169,15 @@ func (cl *cmdLog) settle(out *Outcome, kind OutcomeKind, reasons ...segmentReaso
 	*out = escalate(*out, Outcome{kind, reasons[0].text})
 }
 
+// deny settles a segment on shizo's own reason.
+func (cl *cmdLog) deny(out *Outcome, text string) {
+	cl.settle(out, kindDeny, segmentReason{text: text})
+}
+
 // joinReasons lists the reasons of every segment decided as kind, in command
-// order. A text is shown once, and so is an operator's reason that several
-// rules share.
+// order. Kinds compare by their logged name, so an ask lists asked and unmatched
+// segments alike: both need confirmation. A text is shown once, and so is an
+// operator's reason that several rules share.
 func joinReasons(logs []cmdLog, kind OutcomeKind) string {
 	var parts []string
 	seenText, seenReason := map[string]bool{}, map[string]bool{}
@@ -210,10 +215,9 @@ func ruleReasons(prefix string, matched []rule) []segmentReason {
 func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 	cl *cmdLog, cdPresent bool, out *Outcome) {
 
-	deny := func(text string) { cl.settle(out, kindDeny, segmentReason{text: text}) }
 	name := cmd.argv[0]
 	if name == substToken || name == varToken {
-		deny("command name is not statically resolvable")
+		cl.deny(out, "command name is not statically resolvable")
 		return
 	}
 	base := filepath.Base(name)
@@ -221,21 +225,21 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 	// step 9 — uses raw basename, not resolved path: runs before resolution so
 	// an unresolvable or untrusted `eval` still denies.
 	if uncondDeny[base] {
-		deny("command '" + base + "' is unconditionally denied")
+		cl.deny(out, "command '"+base+"' is unconditionally denied")
 		return
 	}
 
 	// step 10 — a relative exec path resolves against cwd, which a `cd` in the
 	// same command invalidates; the trusted-dir check would verify the wrong file.
 	if cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name) {
-		deny("relative command path denied because 'cd' changes the resolution base: " + name)
+		cl.deny(out, "relative command path denied because 'cd' changes the resolution base: "+name)
 		return
 	}
 
 	res := resolveCommand(name, cfg.trusted, cwd, env.path)
 	if res.builtin {
 		if builtinAssigns(cmd.argv, cmd.globbed) {
-			deny("builtin may assign a variable later commands inherit: " + strings.Join(cl.Argv, " "))
+			cl.deny(out, "builtin may assign a variable later commands inherit: "+strings.Join(cl.Argv, " "))
 			return
 		}
 		cl.Decision = kindAllow.String()
@@ -243,7 +247,7 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		return
 	}
 	if res.err != "" {
-		deny(res.err)
+		cl.deny(out, res.err)
 		return
 	}
 	cl.Resolved = res.path
@@ -266,7 +270,7 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		if cmd.stdinFed {
 			switch cfg.stdinDefault {
 			case "deny":
-				deny("stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " "))
+				cl.deny(out, "stdin-fed command downgraded by stdin directive: "+strings.Join(cl.Argv, " "))
 				return
 			case "ask":
 				cl.settle(out, kindAsk, segmentReason{text: "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})

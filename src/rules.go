@@ -462,6 +462,9 @@ func parseRuleWords(line string) ([]ruleToken, error) {
 			toks = append(toks, ruleToken{kind: kw, pos: pos})
 			continue
 		}
+		if startsRule(toks) && gluedReason(w) {
+			return nil, fmt.Errorf("reason needs a space before its text (quote the whole word if it is an argument)")
+		}
 		text, kind := resolveWord(w, true)
 		if kind != kindLiteral {
 			return nil, fmt.Errorf("non-literal token in rule")
@@ -481,6 +484,16 @@ func startsRule(toks []ruleToken) bool {
 		return true
 	}
 	return false
+}
+
+// gluedReason reports whether w is `reason"<text>"` without the space. As the
+// literal argument it would otherwise be, it leaves a deny that never matches.
+func gluedReason(w *syntax.Word) bool {
+	if len(w.Parts) != 2 {
+		return false
+	}
+	lit, ok := w.Parts[0].(*syntax.Lit)
+	return ok && lit.Value == "reason" && quotedWord(&syntax.Word{Parts: w.Parts[1:]})
 }
 
 // quotedWord reports whether w is exactly one '…' or "…" string.

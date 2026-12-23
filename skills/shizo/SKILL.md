@@ -169,9 +169,9 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 - **`ANY`** — 0..n tokens at one position, max one per rule:
   `allow git log ANY`, `allow ddev ANY phpunit`.
 - **`HAS <flag>`** — one flag anywhere after the literal prefix; must be last
-  (only a `reason` may follow), max one. `--opt` also matches `--opt=val`; a two-char short flag matches
-  bundles (`HAS -f` hits `-rf`); `HAS --x=exec` pins the value;
-  `HAS --output=` accepts any value.
+  (only a `reason` may follow), max one. `--opt` also matches `--opt=val`; a
+  two-char short flag matches bundles (`HAS -f` hits `-rf`); `HAS --x=exec` pins
+  the value; `HAS --output=` accepts any value.
 - `ANY` and `HAS` never share a rule.
 - **`STDIN`** — first token after the verb; the rule matches only stdin-fed
   commands (pipe RHS, `<`, `<<<`): `deny STDIN python3 ANY` blocks

