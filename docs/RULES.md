@@ -235,13 +235,21 @@ Resolution happens before matching:
    Their assigning forms (`printf -v`, `printf %n`, `test -v`, …) are structural denials
    instead (below).
 
-3. A bare name uses the first executable found in inherited `PATH`; empty
-   entries are skipped. An absolute path is used directly, and a relative path
-   containing `/` is resolved from hook `cwd`. In every case, the executable's
-   containing directory must exactly belong to the trusted set. Resolution does
-   not call `realpath` or follow symlinks, so a path that contains `..` or
-   starts with `~` denies: `link/../bin/tool` and `~/bin/tool` may run a file
-   other than their text suggests.
+3. A bare name uses the first executable found in inherited `PATH`. An absolute
+   path is used directly, and a relative path containing `/` is resolved from
+   hook `cwd`. In every case, the executable's containing directory must exactly
+   belong to the trusted set. Resolution does not call `realpath` or follow
+   symlinks, so a path that contains `..` or starts with `~` denies:
+   `link/../bin/tool` and `~/bin/tool` may run a file other than their text
+   suggests.
+
+   For the same reason, a bare name denies when the lookup reaches a `PATH`
+   entry that is not an absolute path (empty, `.`, `node_modules/.bin`,
+   `~/bin`) or contains `..`, whether or not a file is there. Entries behind the
+   directory that provides the command don't matter: `/usr/bin:` still finds
+   `/usr/bin/git`, but a name missing from `/usr/bin` denies because of the
+   empty entry. The reason names the entry; make it absolute in the `PATH` the
+   harness starts with.
 
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as

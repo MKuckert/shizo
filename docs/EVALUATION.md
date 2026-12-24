@@ -81,8 +81,12 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     `/` denies, since the shell would resolve it against a directory other than
     `cwd`. A path with a `..` component or a leading `~` denies: the kernel
     follows a symlink before it applies `..`, and Bash expands `~`, so either
-    may run another file than the one checked. The resolved absolute path is
-    carried into step 11.
+    may run another file than the one checked. A bare name goes through the
+    `PATH` entries in order and denies at the first one that is not an absolute
+    path or has a `..` component, unless an earlier entry provides the command.
+    Bash looks up empty and relative entries from its current directory, which
+    a `cd` in the same command moves, so the denial doesn't depend on whether a
+    file is there. The resolved absolute path is carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
