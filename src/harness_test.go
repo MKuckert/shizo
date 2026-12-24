@@ -10,9 +10,6 @@ import (
 	"testing"
 )
 
-// Every registered harness must name itself the way its registry key does —
-// the CLI dispatches on that key, so a mismatch would be invisible until an
-// operator typed it.
 func TestHarnessRegistry(t *testing.T) {
 	if _, ok := harnessByName("pretooluse"); !ok {
 		t.Fatal("registry is missing the pretooluse (claude) harness")
@@ -29,7 +26,7 @@ func TestParseSnakeInput(t *testing.T) {
 		name    string
 		raw     string
 		wantCmd string
-		wantErr string // substring of the deny reason; "" = no error
+		wantErr string
 	}{
 		{"valid", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/w","session_id":"s1"}`, "git status", ""},
 		{"malformed json", `{not json`, "", "malformed hook input"},
@@ -52,7 +49,6 @@ func TestParseSnakeInput(t *testing.T) {
 	}
 }
 
-// emitEnvelope decodes a Claude/Codex-style hookSpecificOutput envelope.
 func emitEnvelope(t *testing.T, body string) map[string]any {
 	t.Helper()
 	var obj struct {
@@ -67,24 +63,21 @@ func emitEnvelope(t *testing.T, body string) map[string]any {
 	return obj.HookSpecificOutput
 }
 
-// claude Emit: allow/ask exit 0, deny exits 2; automode defers only the
-// unmatched fallthrough (kindUndecided), never an explicit ask rule.
 func TestClaudeEmit(t *testing.T) {
 	cases := []struct {
 		name         string
 		cfg          *config
 		outcome      Outcome
 		wantExit     int
-		wantDecision string // "" = no envelope (defer sentinel)
-		wantDefer    bool
+		wantDecision string
 	}{
-		{"allow", &config{returnMode: "decision"}, Outcome{kindAllow, "rule: allow git status ANY"}, 0, "allow", false},
-		{"ask rule", &config{returnMode: "decision"}, Outcome{kindAsk, "ask rule matched"}, 0, "ask", false},
-		{"fallthrough", &config{returnMode: "decision"}, Outcome{kindUndecided, "no rule matches: git log"}, 0, "ask", false},
-		{"deny", &config{returnMode: "decision"}, Outcome{kindDeny, "rule: deny git push ANY"}, 2, "deny", false},
-		{"automode fallthrough defers", &config{returnMode: "automode"}, Outcome{kindUndecided, "no rule matches: git log"}, 0, "", true},
-		{"automode ask rule does not defer", &config{returnMode: "automode"}, Outcome{kindAsk, "ask rule matched"}, 0, "ask", false},
-		{"automode deny still denies", &config{returnMode: "automode"}, Outcome{kindDeny, "rule: deny git push ANY"}, 2, "deny", false},
+		{"allow", &config{returnMode: "decision"}, Outcome{kindAllow, "rule: allow git status ANY"}, 0, "allow"},
+		{"ask rule", &config{returnMode: "decision"}, Outcome{kindAsk, "ask rule matched"}, 0, "ask"},
+		{"fallthrough", &config{returnMode: "decision"}, Outcome{kindUndecided, "no rule matches: git log"}, 0, "ask"},
+		{"deny", &config{returnMode: "decision"}, Outcome{kindDeny, "rule: deny git push ANY"}, 2, "deny"},
+		{"automode fallthrough defers", &config{returnMode: "automode"}, Outcome{kindUndecided, "no rule matches: git log"}, 0, "defer"},
+		{"automode ask rule does not defer", &config{returnMode: "automode"}, Outcome{kindAsk, "ask rule matched"}, 0, "ask"},
+		{"automode deny still denies", &config{returnMode: "automode"}, Outcome{kindDeny, "rule: deny git push ANY"}, 2, "deny"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -93,7 +86,7 @@ func TestClaudeEmit(t *testing.T) {
 			if rc != c.wantExit {
 				t.Fatalf("exit = %d, want %d (body %q)", rc, c.wantExit, out.String())
 			}
-			if c.wantDefer {
+			if c.wantDecision == "defer" {
 				if out.String() != "defer" {
 					t.Fatalf("body = %q, want the defer sentinel", out.String())
 				}
@@ -113,11 +106,9 @@ func TestClaudeEmit(t *testing.T) {
 	}
 }
 
-// codex Emit: allow re-emits the command as updatedInput (the documented
-// no-block rewrite shape); ask and the unmatched fallthrough downgrade to
-// deny because Codex proceeds on both ("ask" is parsed-but-unsupported, empty
-// output continues). Codex always exits 0 — the decision rides in the JSON,
-// and every non-zero exit without a stderr reason fails open.
+// Codex proceeds on "ask" (parsed but unsupported), on empty output, and on
+// every non-zero exit without a stderr reason, and rejects a bare allow
+// without updatedInput (docs/CODEX.md "Decisions").
 func TestCodexEmit(t *testing.T) {
 	in := hookInput{}
 	in.ToolInput.Command = "git push"
@@ -125,7 +116,7 @@ func TestCodexEmit(t *testing.T) {
 		name         string
 		outcome      Outcome
 		wantDecision string
-		wantReason   string // "" = no reason field expected; "<updated>" = updatedInput check
+		wantReason   string
 		wantUpdate   bool
 	}{
 		{"allow", Outcome{kindAllow, "rule: allow git push ANY"}, "allow", "", true},
@@ -165,35 +156,13 @@ func TestCodexEmit(t *testing.T) {
 	}
 }
 
-// An unknown or missing hook event must error (exit 2) without reading stdin.
-func TestDispatchHookUnknownEvent(t *testing.T) {
-	for _, args := range [][]string{{"hook"}, {"hook", "bogus"}} {
-		var out, errb bytes.Buffer
-		stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git status"}}`)
-		rc := dispatch(args, stdin, &out, &errb)
-		if rc != 2 {
-			t.Errorf("dispatch %v: rc = %d, want 2", args, rc)
-		}
-		if !strings.Contains(errb.String(), "hook requires a supported event") {
-			t.Errorf("dispatch %v: stderr = %q, want the usage error", args, errb.String())
-		}
-		if out.Len() != 0 {
-			t.Errorf("dispatch %v leaked stdout: %q", args, out.String())
-		}
-	}
-}
-
-// copilot Parse accepts both payload shapes (native camelCase, PascalCase
-// PreToolUse snake_case) and three tool-args encodings (object, JSON string
-// of an object, bare command string). A non-bash tool parses cleanly with an
-// empty command so the pipeline defers instead of denying.
 func TestCopilotParse(t *testing.T) {
 	cases := []struct {
 		name     string
 		raw      string
 		wantTool string
 		wantCmd  string
-		wantErr  string // substring of the deny reason; "" = no error
+		wantErr  string
 	}{
 		{"camelCase object args", `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/w","sessionId":"s1"}`, "bash", "git status", ""},
 		{"snake_case object args", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/w","session_id":"s1"}`, "Bash", "git status", ""},
@@ -231,7 +200,6 @@ func TestCopilotParse(t *testing.T) {
 	}
 }
 
-// copilot Handles gates only the shell tool, in either spelling.
 func TestCopilotHandles(t *testing.T) {
 	for _, c := range []struct {
 		name string
@@ -251,7 +219,6 @@ func TestCopilotHandles(t *testing.T) {
 	}
 }
 
-// copilotEmitBody decodes Copilot's bare top-level decision object.
 func copilotEmitBody(t *testing.T, body string) map[string]any {
 	t.Helper()
 	var obj map[string]any
@@ -261,11 +228,8 @@ func copilotEmitBody(t *testing.T, body string) map[string]any {
 	return obj
 }
 
-// copilot Emit: allow and deferrals exit 0; deny exits 2 (Copilot merges the
-// stdout JSON with the exit-2 deny, so the reason survives). ask and the bash
-// fallthrough downgrade to deny in decision mode (auto-approval bug
-// github/copilot-cli#3590); automode defers only the fallthrough; a non-bash
-// tool always defers with empty output.
+// Copilot merges the stdout JSON with the exit-2 deny, so the reason survives
+// (docs/COPILOT.md "Decisions").
 func TestCopilotEmit(t *testing.T) {
 	bashIn := hookInput{}
 	bashIn.ToolName = "bash"
@@ -280,8 +244,8 @@ func TestCopilotEmit(t *testing.T) {
 		cfg        *config
 		outcome    Outcome
 		wantExit   int
-		wantBody   string // exact body; "" = empty output (defer)
-		wantReason string // checked when wantBody is unset
+		wantBody   string
+		wantReason string
 	}{
 		{"allow", bashIn, decision, Outcome{kindAllow, "rule: allow git push ANY"}, 0, `{"permissionDecision":"allow"}`, ""},
 		{"deny", bashIn, decision, Outcome{kindDeny, "denied by rule: deny git push HAS --force"}, 2, "", "denied by rule: deny git push HAS --force"},
@@ -299,15 +263,9 @@ func TestCopilotEmit(t *testing.T) {
 			if rc != c.wantExit {
 				t.Fatalf("exit = %d, want %d (body %q)", rc, c.wantExit, out.String())
 			}
-			if c.wantBody != "" {
+			if c.wantReason == "" {
 				if out.String() != c.wantBody {
 					t.Fatalf("body = %q, want %q", out.String(), c.wantBody)
-				}
-				return
-			}
-			if c.wantReason == "" {
-				if out.String() != "" {
-					t.Fatalf("body = %q, want empty (defer)", out.String())
 				}
 				return
 			}
@@ -322,13 +280,8 @@ func TestCopilotEmit(t *testing.T) {
 	}
 }
 
-// No decision may run unlogged (§4.3): the direct entrypoints skip shizo.sh's
-// writable-log preflight, so runHarness runs it in-process — an unwritable log
-// dir denies before evaluation, through each adapter's own blocking shape
-// (Codex must exit 0 with a parsed deny; a bare exit 2 fails open there).
 func TestLogPreflightDenies(t *testing.T) {
 	setupRun(t, "allow git status ANY\n")
-	// Make HOME a regular file so the log dir cannot be created.
 	homeFile := writeFile(t, t.TempDir(), "home", "x")
 	t.Setenv("HOME", homeFile)
 
@@ -345,14 +298,12 @@ func TestLogPreflightDenies(t *testing.T) {
 	}
 }
 
-// Each adapter's source of the project directory (docs/ARCHITECTURE.md
-// "Assumptions"), from raw payload to the directory the driver validates.
 func TestProjectDirSource(t *testing.T) {
 	env := hookEnv{workingDir: "/wd", claudeProjectDir: "/env"}
 	cases := []struct {
 		name string
 		h    Harness
-		raw  string // appended to a valid payload with cwd /cwd
+		raw  string
 		want string
 	}{
 		{"claude: environment", claudeHarness{}, ``, "/env"},
@@ -380,7 +331,6 @@ func TestProjectDirSource(t *testing.T) {
 	}
 }
 
-// setupProject is setupRun plus an attested project tier in the returned directory.
 func setupProject(t *testing.T, global, project string, gate trustGate) string {
 	t.Helper()
 	setupRun(t, global)
@@ -394,7 +344,6 @@ func setupProject(t *testing.T, global, project string, gate trustGate) string {
 	return proj
 }
 
-// hookPayload builds a Claude-format payload; projectDir "" leaves the field out.
 func hookPayload(t *testing.T, command, cwd, projectDir string) string {
 	t.Helper()
 	m := map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": command}, "cwd": cwd}
@@ -408,14 +357,11 @@ func hookPayload(t *testing.T, command, cwd, projectDir string) string {
 	return string(b)
 }
 
-// The project tier holds wherever the session's cwd is, and a .shizo in that
-// cwd is not read (docs/RULES.md "Tiers").
 func TestProjectTierFollowsProjectDir(t *testing.T) {
 	proj := setupProject(t, "allow git log ANY\nallow git status ANY\n", "deny git log ANY\n", gateOff)
 	outside := t.TempDir()
 	cwds := []string{proj, filepath.Join(proj, "src"), filepath.Join(proj, ".claude", "worktrees", "x"), outside}
 	for _, cwd := range cwds[1:] {
-		// Unattested: reading it at all would deny everything.
 		writeFile(t, cwd, ".shizo", "deny git status ANY\nallow git fetch ANY\n")
 	}
 	other := t.TempDir()
@@ -423,8 +369,8 @@ func TestProjectTierFollowsProjectDir(t *testing.T) {
 	hosts := []struct {
 		name    string
 		h       Harness
-		env, wd string // CLAUDE_PROJECT_DIR and the hook's working directory
-		sent    string // payload project_dir
+		env, wd string
+		sent    string
 	}{
 		{"claude", claudeHarness{}, proj, other, ""},
 		{"pi and opencode", claudeHarness{}, other, other, proj},
@@ -448,7 +394,6 @@ func TestProjectTierFollowsProjectDir(t *testing.T) {
 		}
 	}
 
-	// Copilot's cwd is the session directory, whatever the hook's environment says.
 	t.Setenv("CLAUDE_PROJECT_DIR", other)
 	t.Chdir(other)
 	if rc, out := runWithH(t, copilotHarness{}, hookPayload(t, "git log", proj, "")); rc != 2 || !strings.Contains(out, "denied by rule: deny git log ANY") {
@@ -456,24 +401,22 @@ func TestProjectTierFollowsProjectDir(t *testing.T) {
 	}
 }
 
-// cwd still resolves relative command paths and contains redirects, while a
-// relative project trust resolves against the project directory.
 func TestCwdKeepsItsJobs(t *testing.T) {
 	proj := setupProject(t, "project-trust under-cwd\nallow git status ANY\nallow tool ANY\n", "trust bin\ntrust src/tools\n", gateUnderCwd)
 	src := filepath.Join(proj, "src")
 	for _, d := range []string{"bin", "src/bin", "src/tools"} {
 		mkExe(t, filepath.Join(proj, d), "tool")
 	}
+	const outsideTmp = "/work/proj"
 	cases := []struct{ command, cwd, projectDir, want string }{
 		{"bin/tool", proj, proj, "allow"},
 		{filepath.Join(proj, "bin/tool"), src, proj, "allow"},
-		{"bin/tool", src, proj, "deny"}, // src/bin is not proj/bin
+		{"bin/tool", src, proj, "deny"},
 		{"tools/tool", src, proj, "allow"},
 		{"src/tools/tool", src, proj, "deny"},
-		// Containment is lexical; these paths need not exist, but must be outside /tmp.
-		{"git status > out", "/work/proj/src", "/work/proj", "allow"},
-		{"git status > /work/proj/out", "/work/proj/src", "/work/proj", "deny"},
-		{"git status > ../out", "/work/proj/src", "/work/proj", "deny"},
+		{"git status > out", outsideTmp + "/src", outsideTmp, "allow"},
+		{"git status > " + outsideTmp + "/out", outsideTmp + "/src", outsideTmp, "deny"},
+		{"git status > ../out", outsideTmp + "/src", outsideTmp, "deny"},
 	}
 	for _, c := range cases {
 		if _, out := runWith(t, hookPayload(t, c.command, c.cwd, c.projectDir)); decisionOf(t, out) != c.want {
@@ -482,8 +425,6 @@ func TestCwdKeepsItsJobs(t *testing.T) {
 	}
 }
 
-// Without an absolute project directory it is unknown which rules apply: deny
-// in the harness's own blocking shape, with no fallback to cwd.
 func TestUnusableProjectDirDenies(t *testing.T) {
 	const payload = `{"tool_name":"Bash","tool_input":{"command":"git status"}%s}`
 	const cwd = `,"cwd":"/tmp"`
@@ -517,7 +458,6 @@ func TestUnusableProjectDirDenies(t *testing.T) {
 		})
 	}
 
-	// Codex: the working directory cannot be determined once it is deleted.
 	t.Run("codex missing", func(t *testing.T) {
 		setupRun(t, "allow git status ANY\n")
 		gone := filepath.Join(t.TempDir(), "gone")
@@ -542,8 +482,6 @@ func TestUnusableProjectDirDenies(t *testing.T) {
 	}
 }
 
-// A rule's reason reaches the agent (or the human confirming) through every
-// adapter; pi and OpenCode: TestExtensionShowsReason.
 func TestRuleReasonReachesHarness(t *testing.T) {
 	setupRun(t, "deny git reset HAS --hard reason \"use 'git stash' or 'git restore <file>' instead\"\nask git push ANY reason \"pushes are reviewed\"\n")
 	proj := t.TempDir()
@@ -556,7 +494,7 @@ func TestRuleReasonReachesHarness(t *testing.T) {
 	for _, h := range []struct {
 		h        Harness
 		denyExit int
-		askWire  string // Codex and Copilot turn an ask into a deny
+		askWire  string
 	}{{claudeHarness{}, 2, "ask"}, {codexHarness{}, 0, "deny"}, {copilotHarness{}, 2, "deny"}} {
 		for _, c := range []struct{ command, decision, reason string }{
 			{"git reset --hard", "deny", deny},

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// --- the `attest` CLI subcommand ---
-
 func TestRunAttestGlobalThenLoadConfigTrusts(t *testing.T) {
 	root := t.TempDir()
 	bin := t.TempDir()
@@ -25,7 +23,7 @@ func TestRunAttestGlobalThenLoadConfigTrusts(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("attest --global: rc=%d err=%s", rc, errb.String())
 	}
-	if cfg := loadConfig(globalRulesPath(), "", installRoot()); cfg.denyAll {
+	if cfg := loadConfig(globalRulesPath(), "", operatorRoot()); cfg.denyAll {
 		t.Fatalf("global attested via CLI should be trusted: %s", cfg.denyReason)
 	}
 }
@@ -45,7 +43,7 @@ func TestRunAttestProjectThenLoadConfigTrusts(t *testing.T) {
 	if rc != 0 {
 		t.Fatalf("attest project: rc=%d err=%s", rc, errb.String())
 	}
-	if cfg := loadConfig(g, proj, installRoot()); cfg.denyAll {
+	if cfg := loadConfig(g, proj, operatorRoot()); cfg.denyAll {
 		t.Fatalf("project attested via CLI should be trusted: %s", cfg.denyReason)
 	}
 }
@@ -94,7 +92,7 @@ func TestRunAttestProjectTrustHonored(t *testing.T) {
 	if !strings.Contains(string(recData), want) {
 		t.Errorf("record should attest the honored trust line %q:\n%s", want, recData)
 	}
-	cfg := loadConfig(g, proj, installRoot())
+	cfg := loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -105,7 +103,7 @@ func TestRunAttestProjectTrustHonored(t *testing.T) {
 
 func TestRunAttestProjectTrustGateOff(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root) // no global/rules -> gate off
+	t.Setenv("SHIZO_DIR", root)
 	projDir := t.TempDir()
 	projBody := "trust node_modules/.bin\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
@@ -151,7 +149,7 @@ func TestRunAttestRelativeProjectFile(t *testing.T) {
 	if !strings.Contains(string(recData), want) {
 		t.Errorf("record should attest the honored trust line %q:\n%s", want, recData)
 	}
-	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), installRoot())
+	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}

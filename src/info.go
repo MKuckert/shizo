@@ -8,12 +8,6 @@ import (
 	"path/filepath"
 )
 
-// The `info` subcommand prints the paths shizo resolves (§0), so install
-// scripts and troubleshooting stop hardcoding ~/.shizo/... , and the hashes of
-// the embedded extension sources, which installed extensions compare with
-// their own (docs/PI.md, docs/OPENCODE.md). Never reads stdin, never logs,
-// never emits a hook decision.
-
 const infoUsage = `usage: shizo info [--cwd DIR] [--KEY]
 
 Print the paths shizo resolves and the source hashes of the extensions it
@@ -47,7 +41,7 @@ func runInfo(args []string, stdout, stderr io.Writer) int {
 		want[k] = fs.Bool(k, false, "print "+k+" only")
 	}
 	if err := fs.Parse(args); err != nil {
-		return 2 // flag already printed the error + usage
+		return 2
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(stderr, "info: unexpected argument %q\n\n%s\n", fs.Arg(0), infoUsage)
@@ -59,9 +53,7 @@ func runInfo(args []string, stdout, stderr io.Writer) int {
 			*cwd = wd
 		}
 	}
-	root := installRoot()
-	// The engine is wherever this binary runs from (brew puts it outside the
-	// install root), so hook-command matches what `install claude-hook` writes.
+	root := operatorRoot()
 	engine, err := exeDir()
 	if err != nil {
 		engine = engineDirIn(root)

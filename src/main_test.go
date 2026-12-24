@@ -9,16 +9,13 @@ import (
 	"testing"
 )
 
-// setupRun points SHIZO_DIR at a temp install with a global/rules
-// file and a trusted bin dir, and marks the process sandboxed.
 func setupRun(t *testing.T, rulesBody string) string {
 	t.Helper()
 	root := t.TempDir()
 	bin := t.TempDir()
 	mkExe(t, bin, "git")
 	// Root bypasses file permissions, so chmod-based lockdown can't simulate
-	// a read-only attestation store — use dangerously-none to skip the
-	// sandbox gate and writability probe that are untestable as root.
+	// a read-only attestation store (docs/ARCHITECTURE.md "Residual risks").
 	sandbox := "sandbox nono"
 	if euidFn() == 0 {
 		sandbox = "sandbox dangerously-none"
@@ -27,8 +24,8 @@ func setupRun(t *testing.T, rulesBody string) string {
 	writeFile(t, root, "global/rules", body)
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("PATH", bin)
-	t.Setenv("HOME", t.TempDir())               // isolate logs
-	t.Setenv("CLAUDE_PROJECT_DIR", t.TempDir()) // a project without a .shizo
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CLAUDE_PROJECT_DIR", t.TempDir())
 	attestGlobal(t, root, body)
 	lockdownAttestDir(t, root)
 	if euidFn() != 0 {
@@ -40,8 +37,6 @@ func setupRun(t *testing.T, rulesBody string) string {
 	return bin
 }
 
-// lockdownAttestDir makes the attestation store and its parent read-only so
-// the store-writability probe in verifyAttestation passes.
 func lockdownAttestDir(t *testing.T, root string) {
 	t.Helper()
 	attestDir := filepath.Join(root, "attestations")
@@ -116,16 +111,14 @@ func TestRunDenyExit2(t *testing.T) {
 	}
 }
 
-// End-to-end pipeline runs for the non-Claude adapters: raw stdin in, exit
-// code + envelope out, with no unit-level Emit stubbing.
 func TestRunCodexEndToEnd(t *testing.T) {
 	setupRun(t, "allow git status ANY\ndeny git push ANY\n")
 	cases := []struct {
 		name           string
 		in             string
 		wantDecision   string
-		wantReason     string // substring; "" = unchecked
-		wantUpdatedCmd string // "" = absent
+		wantReason     string
+		wantUpdatedCmd string
 	}{
 		{"allow re-emits updatedInput", `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`, "allow", "", "git status"},
 		{"deny keeps its reason", `{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"/tmp"}`, "deny", "", ""},
@@ -166,8 +159,8 @@ func TestRunCopilotEndToEnd(t *testing.T) {
 		name         string
 		in           string
 		wantRC       int
-		wantContains string // "" = unchecked
-		wantEmpty    bool   // stdout must be empty
+		wantContains string
+		wantEmpty    bool
 	}{
 		{"allow", `{"toolName":"bash","toolArgs":{"command":"git status"},"cwd":"/tmp"}`, 0, `"permissionDecision":"allow"`, false},
 		{"deny exits 2 with reason", `{"toolName":"bash","toolArgs":{"command":"git push"},"cwd":"/tmp"}`, 2, `"permissionDecision":"deny"`, false},
@@ -191,10 +184,6 @@ func TestRunCopilotEndToEnd(t *testing.T) {
 	}
 }
 
-// When the password-database lookup cannot determine the home directory, the
-// deny must go through the adapter's Emit: Codex blocks only on a parsed deny
-// (exit 0 + JSON) or exit 2 with a non-empty stderr reason, so the old
-// hardcoded `return 2` failed open there (docs/CODEX.md).
 func TestHarnessUnresolvableHome(t *testing.T) {
 	old := hookRootFn
 	hookRootFn = func() string { return "" }
@@ -213,8 +202,6 @@ func TestHarnessUnresolvableHome(t *testing.T) {
 	}
 }
 
-// dispatch("hook", "pretooluse", ...) must behave exactly as arg-less run() did
-// before this change: hook JSON on stdin -> a decision.
 func TestDispatchHookPreToolUse(t *testing.T) {
 	setupRun(t, "allow git status ANY\n")
 	var out, errb bytes.Buffer
@@ -225,7 +212,6 @@ func TestDispatchHookPreToolUse(t *testing.T) {
 	}
 }
 
-// A missing or unknown hook event must exit 2 without reading stdin.
 func TestDispatchHookBadEvent(t *testing.T) {
 	for _, args := range [][]string{{"hook"}, {"hook", "bogus"}} {
 		var out, errb bytes.Buffer
@@ -233,22 +219,22 @@ func TestDispatchHookBadEvent(t *testing.T) {
 		if rc != 2 || !strings.Contains(errb.String(), "supported event") {
 			t.Errorf("%v: rc=%d err=%q", args, rc, errb.String())
 		}
-		if strings.Contains(out.String(), "permissionDecision") {
-			t.Errorf("%v leaked a hook decision: %q", args, out.String())
+		if out.Len() != 0 {
+			t.Errorf("%v leaked stdout: %q", args, out.String())
 		}
 	}
 }
 
 func TestDefaultHookRootReturnsValidPath(t *testing.T) {
-	root := defaultHookRoot()
+	root := passwdHookRoot()
 	if root == "" {
-		t.Fatal("defaultHookRoot returned empty string")
+		t.Fatal("passwdHookRoot returned empty string")
 	}
 	if !filepath.IsAbs(root) {
-		t.Errorf("defaultHookRoot should return an absolute path, got %q", root)
+		t.Errorf("passwdHookRoot should return an absolute path, got %q", root)
 	}
 	if !strings.HasSuffix(root, ".shizo") {
-		t.Errorf("defaultHookRoot should end in .shizo, got %q", root)
+		t.Errorf("passwdHookRoot should end in .shizo, got %q", root)
 	}
 }
 
@@ -297,17 +283,14 @@ func TestLoadConfigRootGate(t *testing.T) {
 
 func TestRunAutomodeDefer(t *testing.T) {
 	setupRun(t, "returntype automode\nallow git status ANY\n")
-	// allow-rule match -> emit allow decision, exit 0 (only fallthrough defers)
 	rc, out := runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`)
 	if rc != 0 || decisionOf(t, out) != "allow" {
 		t.Errorf("automode allow should emit allow: rc=%d out=%q", rc, out)
 	}
-	// unmatched (ask fallthrough) -> defer sentinel, exit 0
 	rc, out = runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git log"},"cwd":"/tmp"}`)
 	if rc != 0 || out != "defer" {
 		t.Errorf("automode unmatched should defer: rc=%d out=%q", rc, out)
 	}
-	// deny-rule match still emits the deny object on exit 2
 	setupRun(t, "returntype automode\ndeny git push ANY\n")
 	rc, out = runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git push"},"cwd":"/tmp"}`)
 	if rc != 2 || decisionOf(t, out) != "deny" {
@@ -318,7 +301,6 @@ func TestRunAutomodeDefer(t *testing.T) {
 func TestRunAutomodeExplicitAskNotDeferred(t *testing.T) {
 	bin := setupRun(t, "returntype automode\nask rm HAS -rf\nallow rm ANY\n")
 	mkExe(t, bin, "rm")
-	// explicit ask rule -> should emit ask decision, NOT defer
 	rc, out := runWith(t, `{"tool_name":"Bash","tool_input":{"command":"rm -rf /tmp/x"},"cwd":"/tmp"}`)
 	if rc != 0 {
 		t.Errorf("explicit ask: rc=%d", rc)

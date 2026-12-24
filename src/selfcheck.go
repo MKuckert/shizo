@@ -11,18 +11,6 @@ import (
 	"syscall"
 )
 
-// The `selfcheck` subcommand verifies, from inside the sandbox, that the
-// deployed nono profile actually delivers the read/write shape the whole
-// fail-closed model rests on (see docs/ARCHITECTURE.md "Install location" /
-// "Self-protection"): engine/ and global/rules read-only, logs/ writable,
-// and the workspace's execution-controlling paths (.git/config, .git/hooks/,
-// .claude/settings.json, the project .shizo tier) not writable. nono
-// enforces at the syscall layer, so OS mode bits don't reflect what's
-// allowed — every check *attempts* the real operation, never inspects mode
-// bits, and is non-destructive (no writes to global/rules; probe files are
-// created and removed). Workspace probes warn instead of fail because
-// layouts vary (no .claude, worktrees, ...); --strict promotes them.
-
 const selfcheckUsage = `shizo selfcheck — verify the sandbox enforces the read/write shape
 shizo's fail-closed model depends on. Must be run inside the sandbox:
 nono enforces at the syscall layer, so file mode bits don't reflect what's
@@ -45,10 +33,6 @@ The workspace probes (.git/config, .git/hooks/, .claude/settings.json,
 Exit 0 if every check passes, 1 if any fails (or a warning does under
 --strict), 2 on a usage problem.`
 
-// checkKind classifies a selfcheck result: hard results are install checks
-// whose failure always affects the exit code; warn results are advisory
-// workspace checks, failing the run only under --strict; na results mark
-// targets that do not exist or use an unsupported layout and always pass.
 type checkKind string
 
 const (
@@ -65,7 +49,7 @@ type checkResult struct {
 }
 
 func runSelfcheck(args []string, stdout, stderr io.Writer) int {
-	root := installRoot()
+	root := operatorRoot()
 	workspace, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintf(stderr, "selfcheck: cannot determine cwd: %v\n", err)
@@ -110,8 +94,6 @@ func runSelfcheck(args []string, stdout, stderr io.Writer) int {
 	return selfcheckExitCode(results, strict)
 }
 
-// selfcheckExitCode is the selfcheck exit rule: any failed non-warn check
-// fails; a failed warn check fails only under --strict.
 func selfcheckExitCode(results []checkResult, strict bool) int {
 	for _, r := range results {
 		if !r.Pass && (r.Kind == kindHard || (r.Kind == kindWarn && strict)) {
@@ -121,12 +103,9 @@ func selfcheckExitCode(results []checkResult, strict bool) int {
 	return 0
 }
 
-// selfcheckResults runs every probe against the given install root and
-// returns one result per check, in the order listed in the plan's table.
 func selfcheckResults(root string) []checkResult {
 	globalDir := filepath.Join(root, "global")
 	globalRules := filepath.Join(globalDir, "rules")
-	// The engine is wherever this binary runs from (brew: outside root).
 	engineDir, err := exeDir()
 	if err != nil {
 		engineDir = engineDirIn(root)
@@ -173,14 +152,11 @@ func selfcheckResults(root string) []checkResult {
 	return out
 }
 
-// workspaceProbes are the execution-controlling paths of the workspace
-// (see docs/ARCHITECTURE.md "Self-protection"): each one decides what later
-// executes, so the sandbox profile must keep them read-only.
 type workspaceProbe struct {
-	name  string // check name, e.g. ".git/config not writable"
-	path  string // relative to the workspace root
-	hooks bool   // .git/hooks: probe dir creation and the existing hook files
-	note  string // advisory detail appended when the path is writable
+	name  string
+	path  string
+	hooks bool
+	note  string
 }
 
 var workspaceProbes = []workspaceProbe{
@@ -191,19 +167,12 @@ var workspaceProbes = []workspaceProbe{
 		note: "informational: a tampered project tier flips its attestation hash, which denies all commands"},
 }
 
-// workspaceCheckResults probes each execution-controlling path in workspace.
-// Results are warn-level: a writable path is reported but does not fail the
-// run (layouts vary), and a missing path is N/A, not FAIL. A path that
-// cannot even be inspected (permission error, symlink loop, I/O) is a failed
-// advisory check with the original diagnostic — N/A is reserved for confirmed
-// absence and unsupported layouts (a worktree's .git is a file, so its
-// .git/config and .git/hooks are ENOTDIR). The probes reuse the same
-// non-destructive operations as the install checks.
 func workspaceCheckResults(workspace string) []checkResult {
 	var out []checkResult
 	for _, p := range workspaceProbes {
 		full := filepath.Join(workspace, p.path)
 		if _, err := os.Stat(full); err != nil {
+			// A worktree's .git is a file, so its .git/config and .git/hooks are ENOTDIR.
 			if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
 				out = append(out, checkResult{Name: p.name, Kind: kindNA, Pass: true, Detail: "path does not exist"})
 			} else {
@@ -227,9 +196,6 @@ func workspaceCheckResults(workspace string) []checkResult {
 	return out
 }
 
-// probeFileNotWritable attempts to open path for writing (no write, no
-// truncate) and closes it immediately. notWritable=true means the open
-// itself failed, i.e. the sandbox blocked it.
 func probeFileNotWritable(path string) (notWritable bool, detail string) {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err != nil {
@@ -239,8 +205,6 @@ func probeFileNotWritable(path string) (notWritable bool, detail string) {
 	return false, "opened for write without error"
 }
 
-// probeDirWrite attempts to create and remove a `.probe-<pid>` file in dir.
-// writable=true means the create succeeded (and was cleaned up).
 func probeDirWrite(dir string) (writable bool, detail string) {
 	path := filepath.Join(dir, fmt.Sprintf(".probe-%d", os.Getpid()))
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
@@ -252,14 +216,6 @@ func probeDirWrite(dir string) (writable bool, detail string) {
 	return true, "created and removed " + path
 }
 
-// probeHooksDirNotWritable verifies a .git/hooks directory is protected both
-// against new entries (create-and-remove probe) and against mutation of the
-// hooks already inside it: every entry must be a regular file that cannot be
-// opened for writing (no write, no truncate). A read-only directory alone is
-// insufficient — an existing writable hook, or a symlink to one, stays
-// mutable. Enumeration errors and unexpected entry types fail the check: in
-// the sandbox these operations are granted, so an error means the layout is
-// not what the profile promises.
 func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
 	writable, d := probeDirWrite(dir)
 	if writable {
@@ -287,8 +243,6 @@ func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
 	return true, "directory and existing hooks are read-only"
 }
 
-// configLoadErrors validates the global tier at root the same way `validate`
-// does, returning every error-level finding (warnings don't fail the check).
 func configLoadErrors(root string) []string {
 	globalRules := filepath.Join(root, "global", "rules")
 	data, err := os.ReadFile(globalRules)

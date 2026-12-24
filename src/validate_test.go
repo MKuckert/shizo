@@ -38,7 +38,7 @@ func findingAtLine(fs []finding, line int) (finding, bool) {
 }
 
 func TestValidateClean(t *testing.T) {
-	dir := t.TempDir() // a real, existing trust dir -> no trust warning
+	dir := t.TempDir()
 	body := "returntype decision\nsandbox nono\ntrust " + dir + "\nallow git status ANY\ndeny git push ANY\n"
 	fs := validateFile("rules", body, tierScope{})
 	if errs, warns := countLevels(fs); errs != 0 || warns != 0 {
@@ -47,7 +47,6 @@ func TestValidateClean(t *testing.T) {
 }
 
 func TestValidateRequiresSandbox(t *testing.T) {
-	// Global tier without a sandbox directive is an error, mirroring loadConfig.
 	body := "trust /opt/x\nallow ls ANY\n"
 	fs := validateFile("rules", body, tierScope{})
 	if !hasMsg(fs, "must declare a sandbox directive") {
@@ -56,13 +55,11 @@ func TestValidateRequiresSandbox(t *testing.T) {
 	if errs, _ := countLevels(fs); errs != 1 {
 		t.Errorf("missing sandbox should be an error: %+v", fs)
 	}
-	// The loader agrees: same body denies all.
 	dir := t.TempDir()
 	g := writeFile(t, dir, "rules", body)
-	if cfg := loadConfig(g, "", installRoot()); !cfg.denyAll {
+	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
 		t.Error("missing sandbox should deny all")
 	}
-	// Project tier does not require it (directives are global-only there).
 	fs = validateFile(".shizo", body, tierScope{true, "off", t.TempDir()})
 	if hasMsg(fs, "must declare a sandbox directive") {
 		t.Errorf("project tier must not require sandbox: %+v", fs)
@@ -70,7 +67,6 @@ func TestValidateRequiresSandbox(t *testing.T) {
 }
 
 func TestValidateReportsAllErrors(t *testing.T) {
-	// Two malformed lines (3 and 5); lines 1, 2 and 4 are fine.
 	body := "sandbox nono\nallow git status ANY\nwat is this\nallow ls ANY\nallow git ANY ANY\n"
 	fs := validateFile("rules", body, tierScope{})
 	errs, _ := countLevels(fs)
@@ -105,7 +101,6 @@ func TestValidateShadow(t *testing.T) {
 	if !hasMsg(fs, "fully shadowed") {
 		t.Errorf("expected shadow warning: %+v", fs)
 	}
-	// `allow git status ANY` must NOT be flagged (no false positive).
 	for _, f := range fs {
 		if strings.Contains(f.msg, "git status") {
 			t.Errorf("false-positive shadow warning: %+v", f)
@@ -127,7 +122,6 @@ func TestValidateIgnoredDirectiveProjectTier(t *testing.T) {
 	if !hasMsg(fs, "directive ignored in project tier") {
 		t.Errorf("expected ignored-directive warnings: %+v", fs)
 	}
-	// The trust line gets its own, more specific warning (gate off).
 	if !hasMsg(fs, "project-trust gate is off") {
 		t.Errorf("expected project-trust gate warning: %+v", fs)
 	}
@@ -164,14 +158,13 @@ func TestDenyShadowsAllow(t *testing.T) {
 		{"closed deny, longer allow", mk(lit("rm"), lit("-rf")), mk(lit("rm")), false},
 		{"deny ANY shadows all", mk(lit("anything"), any), mk(any), true},
 		{"has never shadows", mk(lit("git"), lit("push")), mk(lit("git"), has, lit("-c")), false},
-		// basename canonicalization
 		{"bare deny shadows abs allow", mk(lit("/usr/bin/git"), lit("push"), any), mk(lit("git"), lit("push"), any), true},
 		{"abs deny cannot shadow bare allow", mk(lit("git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), false},
 		{"abs deny cannot shadow diff abs", mk(lit("/opt/bin/git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), false},
 		{"abs deny same path shadows", mk(lit("/usr/bin/git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), true},
 	}
 	for _, c := range cases {
-		if got := denyShadowsAllow(c.a, c.d); got != c.want {
+		if got := denyShadows(c.a, c.d); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}
@@ -198,16 +191,12 @@ func TestRunValidateExplicitPath(t *testing.T) {
 func TestRunValidateProjectFlagRoutes(t *testing.T) {
 	dir := t.TempDir()
 	f := writeFile(t, dir, "proj", "sandbox nono\ntrust /opt/x\ndeny rm ANY\n")
-	// Isolate the resolved global tier that supplies the project-trust gate.
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)
 	var out, errOut bytes.Buffer
-	// As global tier the trust line is valid (dir missing -> warning, exit 0).
 	if rc := runValidate([]string{f}, &out, &errOut); rc != 0 {
 		t.Errorf("global-tier trust should not error: rc=%d %s", rc, out.String())
 	}
-	// With --project and the gate off (no global tier present) the trust line
-	// gets a gate-off warning.
 	out.Reset()
 	if rc := runValidate([]string{"--project", f}, &out, &errOut); rc != 0 {
 		t.Errorf("project-tier should exit 0: rc=%d %s", rc, out.String())
@@ -215,8 +204,6 @@ func TestRunValidateProjectFlagRoutes(t *testing.T) {
 	if !strings.Contains(out.String(), "project-trust gate is off") {
 		t.Errorf("expected gate-off warning, got %q", out.String())
 	}
-	// With the gate on in the installed global tier, /opt/x escapes the file's
-	// directory -> under-cwd fence warning.
 	writeFile(t, root, "global/rules", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n")
 	out.Reset()
 	if rc := runValidate([]string{"--project", f}, &out, &errOut); rc != 0 {
@@ -236,7 +223,7 @@ func TestRunValidateUnknownFlag(t *testing.T) {
 
 func TestRunValidateInstalledMissingGlobal(t *testing.T) {
 	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root) // no global/rules under it
+	t.Setenv("SHIZO_DIR", root)
 	var out, errOut bytes.Buffer
 	rc := runValidate(nil, &out, &errOut)
 	if rc != 1 {
@@ -309,7 +296,7 @@ func TestValidateProjectTrustFence(t *testing.T) {
 }
 
 func TestValidateProjectTrustHonoredMissingDir(t *testing.T) {
-	dir := t.TempDir() // node_modules/.bin does not exist
+	dir := t.TempDir()
 	body := "trust node_modules/.bin\n"
 	fs := validateFile(".shizo", body, tierScope{true, "under-cwd", dir})
 	if !hasMsg(fs, "does not exist") {
@@ -341,8 +328,6 @@ func TestValidateProjectTrustMalformed(t *testing.T) {
 	}
 }
 
-// The hook's fence is lexical, so validate points out a trusted dir that a
-// symlink leads out of the project — and only then.
 func TestValidateProjectTrustSymlink(t *testing.T) {
 	dir, outside := t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {

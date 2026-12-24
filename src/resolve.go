@@ -6,21 +6,14 @@ import (
 	"strings"
 )
 
-// §3 — the nine safe builtins. These short-circuit to allow without path
-// resolution or a rule. Everything else (export, set, shopt, alias, kill,
-// history, ...) is denied.
 var safeBuiltins = map[string]bool{
 	"cd": true, "echo": true, "printf": true, "pwd": true, "true": true,
 	"false": true, "test": true, "[": true, ":": true,
 }
 
-// builtinAssigns reports whether a safe-builtin argv can assign a shell
-// variable a later segment inherits (EVALUATION.md step 8, RULES.md
-// "Structural denials"): `printf -v NAME`, a printf format with a `%n`
-// conversion (stores the byte count in the next argument's NAME), and
-// `test`/`[` `-v`/`-R`, whose array subscripts are arithmetic. A `<subst>`
-// token or an unquoted glob (globbed, parallel to argv) may expand to any of
-// these, so it counts too.
+// Bash assigns NAME in `printf -v NAME` and for a printf `%n` conversion, and
+// evaluates an array subscript in `test -v NAME` as arithmetic. An unquoted glob
+// may match a file named `-v`.
 func builtinAssigns(argv []string, globbed []bool) bool {
 	switch argv[0] {
 	case "printf":
@@ -30,11 +23,11 @@ func builtinAssigns(argv []string, globbed []bool) bool {
 		if argv[1] == substToken || globbed[1] || strings.HasPrefix(argv[1], "-v") {
 			return true
 		}
-		f := 1 // format index; `--` ends options
+		formatAt := 1
 		if argv[1] == "--" {
-			f = 2
+			formatAt = 2
 		}
-		return f < len(argv) && (argv[f] == substToken || globbed[f] || formatAssigns(argv[f]))
+		return formatAt < len(argv) && (argv[formatAt] == substToken || globbed[formatAt] || formatAssigns(argv[formatAt]))
 	case "test", "[":
 		for i, a := range argv[1:] {
 			if isVarTestFlag(a) || a == substToken || globbed[i+1] {
@@ -45,9 +38,6 @@ func builtinAssigns(argv []string, globbed []bool) bool {
 	return false
 }
 
-// formatAssigns reports whether a printf format holds a `%n` conversion,
-// skipping flags, width, precision, and length modifiers (`%-5ln`). `%%` is a
-// literal percent. Over-approximates bash's grammar, the fail-closed side.
 func formatAssigns(format string) bool {
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
@@ -63,17 +53,13 @@ func formatAssigns(format string) bool {
 		if i < len(format) && format[i] == 'n' {
 			return true
 		}
-		i-- // rescan the stop byte: `%-%n` must not hide the `%n`
+		i--
 	}
 	return false
 }
 
-// §2 step 9 — names denied regardless of any allow rule: execution-hiding
-// commands, then bash builtins that assign variables, run code, or alter later
-// lookup, cwd, or process state. Several have trusted /usr/bin shims on macOS
-// (`read`, `hash`, `umask`, …), but bash runs its builtin, not the shim. The
-// declaration builtins and `let` parse as their own nodes only when unquoted;
-// `'export' PATH=x` is a plain call that still runs the builtin.
+// Bash runs its builtin even where a /usr/bin shim exists (`read`, `hash`, …), and
+// `'export' PATH=x` parses as a plain call that still runs the builtin.
 var uncondDeny = map[string]bool{
 	"eval": true, "exec": true, "source": true, ".": true, "command": true,
 	"builtin": true, "enable": true, "trap": true, "xargs": true, "env": true,
@@ -90,14 +76,10 @@ var uncondDeny = map[string]bool{
 
 type resolveResult struct {
 	builtin bool
-	path    string // resolved executable path (empty when builtin or on error)
-	err     string // non-empty -> deny with this reason
+	path    string
+	err     string
 }
 
-// resolveCommand implements §2 step 10: safe-builtin short-circuit, then
-// inherited-PATH lookup (slash names relative to cwd), then a trusted-dir check.
-// No realpath, no symlink following: spellings whose file only the kernel or the
-// shell can tell deny instead.
 func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveResult {
 	if safeBuiltins[name] {
 		return resolveResult{builtin: true}
@@ -124,10 +106,9 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 		return resolveResult{path: path}
 	}
 
-	// Bare name: search the inherited PATH, first match wins (as bash does).
 	for _, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
 		if dir == "" {
-			continue // skip empty entries; do not treat as cwd
+			continue
 		}
 		cand := filepath.Join(dir, name)
 		if isExecutable(cand) {
@@ -140,10 +121,8 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 	return resolveResult{err: "command not found in PATH: " + name}
 }
 
-// unresolvablePath returns why a command name cannot be mapped to a file by its
-// text alone, or "". filepath.Clean drops `link/..` where the kernel follows
-// link first, and Bash expands a leading `~`. A quoted `~` is literal in Bash
-// but denies too, the fail-closed side.
+// filepath.Clean drops `link/..` where the kernel follows link first, and Bash
+// expands a leading `~`.
 func unresolvablePath(name string) string {
 	if strings.HasPrefix(name, "~") {
 		return "command path starts with '~', which the shell expands"

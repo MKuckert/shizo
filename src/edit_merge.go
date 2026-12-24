@@ -12,19 +12,10 @@ import (
 	"strings"
 )
 
-// The I/O half of `shizo edit --merge` (docs/RULES.md "Attestation"): confirm a
-// merge with the operator, write the tier, attest it. merge.go is the pure half.
-
-// confirmTerminal returns the input a confirmation is read from. ok is false
-// unless the operator can both see the diff and answer it. Var so tests can
-// supply an answer; the binary has no flag or variable that does.
 var confirmTerminal = func(stdout io.Writer) (in io.Reader, ok bool) {
 	return os.Stdin, isTerminal(os.Stdin) && isTerminal(stdout)
 }
 
-// confirm asks on the terminal; anything but a full line saying yes is a no.
-// Input typed or pasted before the question is dropped, since it cannot be an
-// answer to it: a pasted command may carry a second line saying "y".
 func confirm(in io.Reader, stdout io.Writer, question string) bool {
 	if f, ok := in.(*os.File); ok {
 		if err := flushInput(f); err != nil {
@@ -45,11 +36,6 @@ func confirm(in io.Reader, stdout io.Writer, question string) bool {
 	return false
 }
 
-// mergeIntoTier merges a draft's rules into the tier at path, shows the
-// operator what that approves, and on a yes writes and attests it (docs/RULES.md
-// "Attestation"). The draft is agent-writable and so is a project tier: both are
-// passed in or read once, up front, and what is written and attested is what was
-// shown.
 func mergeIntoTier(path string, global bool, draft string, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintf(stderr, "edit: %s\n", escapeHidden(err.Error()))
@@ -116,7 +102,6 @@ func mergeIntoTier(path string, global bool, draft string, stdout, stderr io.Wri
 	}
 	tier, recordPath, err := attestNorm(norm, abs, global)
 	if err != nil {
-		// The safe direction: the tier does not match its record.
 		flag := ""
 		if global {
 			flag = " --global"
@@ -127,16 +112,12 @@ func mergeIntoTier(path string, global bool, draft string, stdout, stderr io.Wri
 	return 0
 }
 
-// tierFile is a tier as found on disk; a missing one is empty.
 type tierFile struct {
 	exists bool
 	mode   fs.FileMode
 	data   []byte
 }
 
-// readTierFile reads the tier --merge is about to replace. It refuses anything
-// but a regular file: a rename would replace a symlink, and following one would
-// let a link planted at a project's .shizo choose the file that is written.
 func readTierFile(path string) (tierFile, error) {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -155,16 +136,12 @@ func readTierFile(path string) (tierFile, error) {
 	return tierFile{exists: true, mode: fi.Mode().Perm(), data: data}, nil
 }
 
-// changesSinceAttested returns the diff --merge asks about: the last attested
-// rules against norm, plus the trusted-PATH snapshot a global attestation
-// approves. A record the diff cannot rely on counts as none, so that everything
-// is shown as added.
 func changesSinceAttested(abs string, global bool, norm tierNorm) (header string, lines []string, err error) {
 	var tier, recordPath string
 	if global {
-		tier, recordPath = "global", globalAttestPath(installRoot())
+		tier, recordPath = "global", globalAttestPath(operatorRoot())
 	} else {
-		tier, recordPath = "project", projectAttestPath(installRoot(), abs)
+		tier, recordPath = "project", projectAttestPath(operatorRoot(), abs)
 	}
 	data, err := os.ReadFile(recordPath)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -187,7 +164,7 @@ func changesSinceAttested(abs string, global bool, norm tierNorm) (header string
 	if global {
 		drift := pathDriftLines(norm, record, os.Getenv("PATH"))
 		if record == nil && len(drift) > 0 {
-			drift = drift[1:] // nothing was attested before
+			drift = drift[1:]
 		}
 		lines = append(lines, drift...)
 	}

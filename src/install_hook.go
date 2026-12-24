@@ -10,13 +10,8 @@ import (
 	"strings"
 )
 
-// `shizo install claude-hook`: writes the wrapper and registers it in a Claude
-// Code settings file (docs/CLAUDE_CODE_HOOKS.md).
-
-// installExe resolves this executable; var so tests can override.
 var installExe = os.Executable
 
-// installClaudeHook registers the wrapper in scope's settings file.
 func installClaudeHook(scope installScope, stdout, stderr io.Writer) int {
 	var target string
 	switch scope {
@@ -58,11 +53,6 @@ func installClaudeHook(scope installScope, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// ensureWrapper resolves the shizo.sh next to the running binary, writing it
-// from the embedded source if missing. We register the wrapper, never the
-// binary (docs/CLAUDE_CODE_HOOKS.md). A present file that differs from the
-// embedded source is refused, never overwritten: an operator may have patched
-// it.
 func ensureWrapper() (string, error) {
 	dir, err := exeDir()
 	if err != nil {
@@ -72,12 +62,8 @@ func ensureWrapper() (string, error) {
 	cur, err := os.ReadFile(p)
 	switch {
 	case os.IsNotExist(err):
-		if err := os.WriteFile(p, embeddedWrapper, 0o644); err != nil {
+		if err := atomicWrite(p, embeddedWrapper, 0o755); err != nil {
 			return "", fmt.Errorf("cannot write wrapper %s: %w", p, err)
-		}
-		// WriteFile's mode is umask-masked; the hook needs the exec bit.
-		if err := os.Chmod(p, 0o755); err != nil {
-			return "", fmt.Errorf("cannot make wrapper %s executable: %w", p, err)
 		}
 	case err != nil:
 		return "", fmt.Errorf("cannot read wrapper %s: %w", p, err)
@@ -86,8 +72,6 @@ func ensureWrapper() (string, error) {
 			return "", fmt.Errorf("%s differs from the wrapper built into this binary — review and remove it first", p)
 		}
 		if fi, err := os.Stat(p); err == nil && fi.Mode().Perm()&0o100 == 0 {
-			// Our own content, exec bit lost: restore it rather than register
-			// a wrapper the hook cannot spawn.
 			if err := os.Chmod(p, 0o755); err != nil {
 				return "", fmt.Errorf("cannot make wrapper %s executable: %w", p, err)
 			}
@@ -96,11 +80,8 @@ func ensureWrapper() (string, error) {
 	return p, nil
 }
 
-// exeDir is the directory holding the running binary, symlinks resolved —
-// the engine dir for every install method (make install, brew, ...). A brew
-// keg dir is swapped for its version-independent opt link — only if that link
-// points back at this keg — so a registered hook survives `brew upgrade` +
-// `brew cleanup`.
+// A brew keg dir is swapped for its version-independent opt link, so a
+// registered hook survives `brew upgrade` + `brew cleanup`.
 func exeDir() (string, error) {
 	exe, err := installExe()
 	if err != nil {
@@ -110,8 +91,6 @@ func exeDir() (string, error) {
 		exe = resolved
 	}
 	dir := filepath.Dir(exe)
-	// Only an opt link that resolves to this very keg is used: a stale or
-	// foreign opt dir would register a wrapper that is not ours.
 	if opt := brewOptDir(dir); opt != "" {
 		if r, err := filepath.EvalSymlinks(opt); err == nil && r == dir {
 			return opt, nil
@@ -120,15 +99,13 @@ func exeDir() (string, error) {
 	return dir, nil
 }
 
-// brewOptDir maps <prefix>/Cellar/<formula>/<version>/bin to
-// <prefix>/opt/<formula>/bin, or returns "" for any other dir. Pure.
 func brewOptDir(dir string) string {
 	if filepath.Base(dir) != "bin" {
 		return ""
 	}
-	keg := filepath.Dir(dir)        // .../Cellar/<formula>/<version>
-	formula := filepath.Dir(keg)    // .../Cellar/<formula>
-	cellar := filepath.Dir(formula) // .../Cellar
+	keg := filepath.Dir(dir)
+	formula := filepath.Dir(keg)
+	cellar := filepath.Dir(formula)
 	if filepath.Base(cellar) != "Cellar" {
 		return ""
 	}
@@ -153,11 +130,6 @@ func readSettings(path string) (map[string]any, error) {
 	return m, nil
 }
 
-// addBashHook merges the command into hooks.PreToolUse's "Bash" matcher,
-// creating any missing level. Returns false if the wrapper is already
-// registered there (idempotent re-run). A key that exists with an unexpected
-// shape is an error, never an overwrite: we refuse rather than silently drop
-// a hand-edited value.
 func addBashHook(settings map[string]any, cmd string) (bool, error) {
 	hooks, err := objectAt(settings, "hooks")
 	if err != nil {
@@ -192,9 +164,6 @@ func addBashHook(settings map[string]any, cmd string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// A wrapper entry already present is updated in place rather than
-	// duplicated: a stale path from an earlier install root would otherwise
-	// leave a dangling hook behind a false "already installed".
 	for _, h := range list {
 		m, ok := h.(map[string]any)
 		if !ok {
@@ -217,8 +186,6 @@ func addBashHook(settings map[string]any, cmd string) (bool, error) {
 	return true, nil
 }
 
-// objectAt / arrayAt read a key that must be absent, null, or the expected
-// JSON shape. Anything else is reported so the caller can refuse the write.
 func objectAt(m map[string]any, key string) (map[string]any, error) {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -248,26 +215,5 @@ func writeSettings(path string, settings map[string]any) error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(append(b, '\n')); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// CreateTemp makes the file 0600; widen to the usual settings mode before
-	// the rename, which lands in the same directory and preserves it.
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return atomicWrite(path, append(b, '\n'), 0o644)
 }

@@ -1,11 +1,3 @@
-// Command agentloop is the host-side gate of the automated agent loop
-// (docs/agents/agent-loop.md). It talks to GitHub only through `gh api` and
-// fails closed: any API error means no eligible issue. tools/agent-loop.sh
-// is the only caller in a run and passes every flag; there are no defaults.
-//
-//	agentloop pick --repo O/R --labelers a,b     -> JSON {number,title,body}; exit 3 = nothing to do
-//	agentloop link --repo O/R --head BRANCH N    -> append "Closes #N" to the PR; exit 3 = no PR
-//	agentloop fail --repo O/R N MESSAGE          -> swap ready-for-agent for ready-for-human, comment
 package main
 
 import (
@@ -27,7 +19,6 @@ const (
 	perPage     = 100
 )
 
-// ghFunc runs `gh api ARGS...` and returns stdout. Tests substitute it.
 type ghFunc func(args ...string) ([]byte, error)
 
 func ghAPI(args ...string) ([]byte, error) {
@@ -119,19 +110,16 @@ func issueNumber(rest []string, want int) (int, bool) {
 	return n, err == nil && n > 0
 }
 
-// client is one repository on GitHub, reached through gh.
 type client struct {
 	gh   ghFunc
 	repo repo
 	log  io.Writer
 }
 
-// path builds a REST path below repos/OWNER/NAME.
 func (c client) path(format string, a ...any) string {
 	return "repos/" + c.repo.String() + fmt.Sprintf(format, a...)
 }
 
-// getJSON fetches one REST resource into v.
 func (c client) getJSON(path string, v any) error {
 	out, err := c.gh(path)
 	if err != nil {
@@ -143,7 +131,6 @@ func (c client) getJSON(path string, v any) error {
 	return nil
 }
 
-// getPages walks a list endpoint page by page (--paginate can stop early).
 func getPages[T any](c client, path string) ([]T, error) {
 	var all []T
 	for page := 1; ; page++ {
@@ -167,8 +154,6 @@ type pull struct {
 	} `json:"head"`
 }
 
-// link finds the open PR the agent opened from head and appends the issue
-// link to its body.
 func (c client) link(head string, n int) error {
 	var pulls []pull
 	if err := c.getJSON(c.path("/pulls?state=open&head=%s:%s", c.repo.Owner, head), &pulls); err != nil {
@@ -187,19 +172,22 @@ func (c client) link(head string, n int) error {
 	return nil
 }
 
-// fail takes the issue out of the pool, then reports the failed run on it.
-// The label goes first: if a later call fails, the issue is at least not
-// picked again.
 func (c client) fail(n int, msg string) error {
-	base := c.path("/issues/%d", n)
-	for _, args := range [][]string{
-		{"-X", "DELETE", base + "/labels/" + labelReady},
-		{"-X", "POST", base + "/labels", "-f", "labels[]=" + labelReadyForHuman},
-		{"-X", "POST", base + "/comments", "-f", "body=" + msg},
-	} {
-		if _, err := c.gh(args...); err != nil {
-			return err
-		}
+	if err := c.takeOutOfPool(n); err != nil {
+		return err
 	}
-	return nil
+	return c.handToHuman(n, msg)
+}
+
+func (c client) takeOutOfPool(n int) error {
+	_, err := c.gh("-X", "DELETE", c.path("/issues/%d/labels/%s", n, labelReady))
+	return err
+}
+
+func (c client) handToHuman(n int, msg string) error {
+	if _, err := c.gh("-X", "POST", c.path("/issues/%d/labels", n), "-f", "labels[]="+labelReadyForHuman); err != nil {
+		return err
+	}
+	_, err := c.gh("-X", "POST", c.path("/issues/%d/comments", n), "-f", "body="+msg)
+	return err
 }

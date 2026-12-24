@@ -10,10 +10,8 @@ import (
 	"testing"
 )
 
-// unmarked lists the files .reviewmap.json leaves out on purpose: nothing in
-// them can loosen the gate. They are not `low` entries in the map, because
-// Review Map calls every file it lists sensitive (docs/tooling/CI.md). The map
-// wins where a folder or wildcard here also covers a file it lists.
+// Not `low` entries in .reviewmap.json, because Review Map calls every file it
+// lists sensitive (docs/tooling/CI.md).
 var unmarked = []string{
 	"*_test.go",
 	"*.md",
@@ -44,7 +42,7 @@ var unmarked = []string{
 }
 
 // mapGlob compiles a path pattern the way Review Map 1.16.0 does (globToRegExp
-// in its src/core/config.ts): without an inner slash it matches in any folder.
+// in its src/core/config.ts).
 func mapGlob(glob string) *regexp.Regexp {
 	folder := "(?:.*/)?"
 	if strings.Contains(strings.TrimSuffix(glob, "/"), "/") {
@@ -54,11 +52,7 @@ func mapGlob(glob string) *regexp.Regexp {
 	if strings.HasSuffix(g, "/") {
 		g += "**"
 	}
-	re := regexp.QuoteMeta(g)
-	for _, r := range [][2]string{{`\*\*/`, "(?:.*/)?"}, {`\*\*`, ".*"}, {`\*`, "[^/]*"}, {`\?`, "[^/]"}} {
-		// The replacements hold "*" and "?" themselves, but never escaped.
-		re = strings.ReplaceAll(re, r[0], r[1])
-	}
+	re := strings.NewReplacer(`\*\*/`, "(?:.*/)?", `\*\*`, ".*", `\*`, "[^/]*", `\?`, "[^/]").Replace(regexp.QuoteMeta(g))
 	return regexp.MustCompile("^" + folder + re + "(?:/.*)?$")
 }
 
@@ -83,8 +77,6 @@ func TestMapGlob(t *testing.T) {
 	}
 }
 
-// Every tracked file is either in the map or left out on purpose, and no
-// pattern is dead, so a new or renamed file cannot go unnoticed.
 func TestReviewMapCoversEveryFile(t *testing.T) {
 	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
 	needs(t, err == nil, "not a git checkout")
@@ -102,7 +94,6 @@ func TestReviewMapCoversEveryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// matches returns the files a pattern covers and reports a dead one.
 	matches := func(where, glob string) []string {
 		re := mapGlob(glob)
 		var hit []string

