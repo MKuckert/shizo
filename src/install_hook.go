@@ -3,8 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,45 +12,27 @@ import (
 
 var installExe = os.Executable
 
-func installClaudeHook(scope installScope, stdout, stderr io.Writer) int {
-	var target string
-	switch scope {
-	case scopeGlobal:
-		target = filepath.Join(os.Getenv("HOME"), ".claude", "settings.json")
-	case scopeLocal:
-		target = filepath.Join(".claude", "settings.local.json")
-	case scopeProject:
-		target = filepath.Join(".claude", "settings.json")
-	}
-
+func installClaudeHook(path string) (string, error) {
 	cmd, err := ensureWrapper()
 	if err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+		return "", err
 	}
-
-	settings, err := readSettings(target)
+	settings, err := readSettings(path)
 	if err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+		return "", err
 	}
-
 	changed, err := addBashHook(settings, cmd)
 	if err != nil {
-		fmt.Fprintf(stderr, "install: %s %v — fix or move it first\n", target, err)
-		return 1
+		return "", fmt.Errorf("%s %w — fix or move it first", path, err)
 	}
 	if !changed {
-		fmt.Fprintf(stdout, "already installed -> %s\n", target)
-		return 0
+		return alreadyInstalled, nil
 	}
-
-	if err := writeSettings(target, settings); err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
+	b, err := json.MarshalIndent(settings, "", "  ")
+	if err != nil {
+		return "", err
 	}
-	fmt.Fprintf(stdout, "installed hook -> %s\n", target)
-	return 0
+	return "installed hook", atomicWrite(path, append(b, '\n'), 0o644)
 }
 
 func ensureWrapper() (string, error) {
@@ -59,23 +41,22 @@ func ensureWrapper() (string, error) {
 		return "", err
 	}
 	p := filepath.Join(dir, "shizo.sh")
+	doing := "read wrapper %s"
 	cur, err := os.ReadFile(p)
-	switch {
-	case os.IsNotExist(err):
-		if err := atomicWrite(p, embeddedWrapper, 0o755); err != nil {
-			return "", fmt.Errorf("cannot write wrapper %s: %w", p, err)
-		}
-	case err != nil:
-		return "", fmt.Errorf("cannot read wrapper %s: %w", p, err)
-	default:
+	if os.IsNotExist(err) {
+		doing = "write wrapper %s"
+		err = atomicWrite(p, embeddedWrapper, 0o755)
+	} else if err == nil {
 		if !bytes.Equal(cur, embeddedWrapper) {
 			return "", fmt.Errorf("%s differs from the wrapper built into this binary — review and remove it first", p)
 		}
-		if fi, err := os.Stat(p); err == nil && fi.Mode().Perm()&0o100 == 0 {
-			if err := os.Chmod(p, 0o755); err != nil {
-				return "", fmt.Errorf("cannot make wrapper %s executable: %w", p, err)
-			}
+		if fi, statErr := os.Stat(p); statErr == nil && fi.Mode().Perm()&0o100 == 0 {
+			doing = "make wrapper %s executable"
+			err = os.Chmod(p, 0o755)
 		}
+	}
+	if err != nil {
+		return "", fmt.Errorf("cannot "+doing+": %w", p, err)
 	}
 	return p, nil
 }
@@ -114,24 +95,23 @@ func brewOptDir(dir string) string {
 
 func readSettings(path string) (map[string]any, error) {
 	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return map[string]any{}, nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	if len(strings.TrimSpace(string(b))) == 0 {
-		return map[string]any{}, nil
+	var settings map[string]any
+	if len(bytes.TrimSpace(b)) > 0 {
+		if err := json.Unmarshal(b, &settings); err != nil {
+			return nil, fmt.Errorf("%s is not valid JSON (%v) — fix or move it first", path, err)
+		}
 	}
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		return nil, fmt.Errorf("%s is not valid JSON (%v) — fix or move it first", path, err)
+	if settings == nil { // no file, an empty one, or JSON null
+		settings = map[string]any{}
 	}
-	return m, nil
+	return settings, nil
 }
 
-func addBashHook(settings map[string]any, cmd string) (bool, error) {
-	hooks, err := objectAt(settings, "hooks")
+func addBashHook(settings map[string]any, cmd string) (changed bool, err error) {
+	hooks, err := valueAt[map[string]any](settings, "hooks", "object")
 	if err != nil {
 		return false, err
 	}
@@ -139,81 +119,59 @@ func addBashHook(settings map[string]any, cmd string) (bool, error) {
 		hooks = map[string]any{}
 		settings["hooks"] = hooks
 	}
-	pre, err := arrayAt(hooks, "PreToolUse")
+	pre, err := valueAt[[]any](hooks, "PreToolUse", "array")
 	if err != nil {
 		return false, err
 	}
-
-	var entry map[string]any
-	for _, e := range pre {
-		m, ok := e.(map[string]any)
-		if !ok {
-			return false, fmt.Errorf("has a non-object entry in hooks.PreToolUse")
-		}
-		if m["matcher"] == "Bash" {
-			entry = m
-			break
-		}
+	entry, err := findObject(pre, "hooks.PreToolUse", func(m map[string]any) bool { return m["matcher"] == "Bash" })
+	if err != nil {
+		return false, err
 	}
 	if entry == nil {
 		entry = map[string]any{"matcher": "Bash"}
-		pre = append(pre, entry)
+		hooks["PreToolUse"] = append(pre, entry)
 	}
 
-	list, err := arrayAt(entry, "hooks")
+	list, err := valueAt[[]any](entry, "hooks", "array")
 	if err != nil {
 		return false, err
 	}
-	for _, h := range list {
-		m, ok := h.(map[string]any)
-		if !ok {
-			return false, fmt.Errorf("has a non-object entry in the Bash matcher's hooks")
-		}
+	hook, err := findObject(list, "the Bash matcher's hooks", func(m map[string]any) bool {
 		s, _ := m["command"].(string)
-		if !strings.HasSuffix(s, "shizo.sh") {
-			continue
-		}
-		if s == cmd {
-			return false, nil
-		}
-		m["command"] = cmd
-		m["type"] = "command"
-		hooks["PreToolUse"] = pre
-		return true, nil
+		return strings.HasSuffix(s, "shizo.sh")
+	})
+	if err != nil {
+		return false, err
 	}
-	entry["hooks"] = append(list, map[string]any{"type": "command", "command": cmd})
-	hooks["PreToolUse"] = pre
+	if hook == nil {
+		hook = map[string]any{}
+		entry["hooks"] = append(list, hook)
+	}
+	if hook["command"] == cmd {
+		return false, nil
+	}
+	hook["type"], hook["command"] = "command", cmd
 	return true, nil
 }
 
-func objectAt(m map[string]any, key string) (map[string]any, error) {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return nil, nil
+// valueAt treats null like a missing key.
+func valueAt[T any](m map[string]any, key, kind string) (T, error) {
+	v, ok := m[key].(T)
+	if !ok && m[key] != nil {
+		return v, fmt.Errorf("has a non-%s %q key", kind, key)
 	}
-	o, ok := v.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("has a non-object %q key", key)
-	}
-	return o, nil
+	return v, nil
 }
 
-func arrayAt(m map[string]any, key string) ([]any, error) {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return nil, nil
+func findObject(list []any, where string, match func(map[string]any) bool) (map[string]any, error) {
+	for _, e := range list {
+		m, ok := e.(map[string]any)
+		if !ok {
+			return nil, errors.New("has a non-object entry in " + where)
+		}
+		if match(m) {
+			return m, nil
+		}
 	}
-	a, ok := v.([]any)
-	if !ok {
-		return nil, fmt.Errorf("has a non-array %q key", key)
-	}
-	return a, nil
-}
-
-func writeSettings(path string, settings map[string]any) error {
-	b, err := json.MarshalIndent(settings, "", "  ")
-	if err != nil {
-		return err
-	}
-	return atomicWrite(path, append(b, '\n'), 0o644)
+	return nil, nil
 }

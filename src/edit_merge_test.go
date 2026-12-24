@@ -5,32 +5,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
-
-type mergeFixture struct {
-	root, tier, draft string
-	out, errb         bytes.Buffer
-}
-
-func newMergeFixture(t *testing.T) *mergeFixture {
-	t.Helper()
-	root, projDir := t.TempDir(), t.TempDir()
-	t.Chdir(projDir)
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("NONO_CAP_FILE", "")
-	t.Setenv("PATH", "/bin")
-	t.Setenv("EDITOR", writeEditor(t, root, `touch "`+root+`/editor-ran"`))
-	writeFile(t, root, "global/rules", "sandbox nono\nproject-trust under-cwd\ntrust /bin\n")
-	f := &mergeFixture{root: root, tier: filepath.Join(projDir, ".shizo"), draft: filepath.Join(root, "draft")}
-	t.Cleanup(func() {
-		if _, err := os.Stat(root + "/editor-ran"); err == nil {
-			t.Error("--merge ran the editor")
-		}
-	})
-	return f
-}
 
 type terminalFunc struct {
 	before func()
@@ -44,53 +22,46 @@ func (r terminalFunc) Read(p []byte) (int, error) {
 	return r.answer.Read(p)
 }
 
-func (f *mergeFixture) run(t *testing.T, draft, answer string, before func(), args ...string) int {
+func newMergeFixture(t *testing.T) *fixture {
 	t.Helper()
-	if err := os.WriteFile(f.draft, []byte(draft), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	old := confirmTerminal
-	defer func() { confirmTerminal = old }()
-	confirmTerminal = func(io.Writer) (io.Reader, bool) {
+	f := newFixture(t)
+	f.write(true, "sandbox nono\nproject-trust under-cwd\ntrust $BIN\n")
+	f.Setenv("EDITOR", f.editor(`: > "`+f.root+`/editor-ran"`))
+	t.Cleanup(func() {
+		if exists(f.root + "/editor-ran") {
+			t.Error("--merge ran the editor")
+		}
+	})
+	return f
+}
+
+// merge runs edit --merge; before runs while it waits for the answer.
+func (f *fixture) merge(rc int, out, err, draft, answer string, before func(), args ...string) {
+	f.Helper()
+	writeFile(f.T, f.root, "draft", draft)
+	swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) {
 		return terminalFunc{before, strings.NewReader(answer)}, true
-	}
-	f.out.Reset()
-	f.errb.Reset()
-	return runEdit(append(args, "--merge", f.draft), &f.out, &f.errb)
+	})
+	f.run(rc, out, err, append([]string{"edit", "--merge", f.root + "/draft"}, args...)...)
 }
 
-func (f *mergeFixture) attested(t *testing.T, path string, global bool) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+// holds checks a tier; "" is a missing or empty one.
+func (f *fixture) holds(global bool, want string) {
+	f.Helper()
+	got, err := os.ReadFile(f.tier(global).path)
+	if string(got) != f.expand(want) || err != nil && !os.IsNotExist(err) {
+		f.Errorf("tier = %q (%v), want %q", got, err, want)
 	}
-	norm, reason, ok := normalizeForAttest(string(data), path, global)
-	if !ok {
-		return reason
-	}
-	recordPath := projectAttestPath(f.root, path)
-	if global {
-		recordPath = globalAttestPath(f.root)
-	}
-	rec, err := readAttestRecord(recordPath)
-	if err != nil {
-		return err.Error()
-	}
-	if global {
-		return checkGlobalRecord(norm, rec, os.Getenv("PATH"))
-	}
-	return checkRecord("project", norm, rec)
 }
 
-func wantFile(t *testing.T, path, want string) {
-	t.Helper()
-	got, err := os.ReadFile(path)
-	if want == "" && os.IsNotExist(err) {
-		return
+func (f *fixture) attested(global bool) {
+	f.Helper()
+	cfg, err := f.tier(global).read()
+	if err == nil {
+		err = verifyTier(cfg, f.tier(global).recordPath())
 	}
-	if err != nil || string(got) != want {
-		t.Errorf("%s = %q (%v), want %q", path, got, err, want)
+	if err != nil {
+		f.Errorf("not attested: %s", err)
 	}
 }
 
@@ -126,104 +97,63 @@ func TestRunEditMerge(t *testing.T) {
 		{"declined new tier", "", "", "ask a\n", "n\n", "+ ask \"a\"\n", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newMergeFixture(t)
-			if c.attested != "" {
-				writeFile(t, filepath.Dir(f.tier), ".shizo", c.attested)
-				if _, _, err := attestPath(f.tier, false); err != nil {
-					t.Fatal(err)
-				}
-			}
+			f := newMergeFixture(t).install("", c.attested)
 			if c.tier != "" {
-				writeFile(t, filepath.Dir(f.tier), ".shizo", c.tier)
+				f.write(false, c.tier)
 			}
-			recordPath := projectAttestPath(f.root, f.tier)
-			before, _ := os.ReadFile(recordPath)
-			if rc := f.run(t, c.draft, c.answer, nil); rc != 0 {
-				t.Fatalf("rc=%d err=%s", rc, f.errb.String())
-			}
-			_, diff, _ := strings.Cut(f.out.String(), "+++ merged project tier "+f.tier+"\n")
+			before, _ := readAttestRecord(f.tier(false).recordPath())
+			f.merge(0, "", "", c.draft, c.answer, nil)
+			_, diff, _ := strings.Cut(f.out, "+++ merged project tier "+f.tier(false).path+"\n")
 			diff, _, _ = strings.Cut(diff, "\nWrite and attest")
-			if want := strings.ReplaceAll(c.diff, "$PROJ", filepath.Dir(f.tier)); diff != want {
-				t.Errorf("diff:\n%s\nwant:\n%s", diff, want)
+			if diff != f.expand(c.diff) {
+				t.Errorf("diff:\n%s\nwant:\n%s", diff, f.expand(c.diff))
 			}
-			wantFile(t, f.tier, c.want)
-			if strings.Contains(f.out.String(), "declined") {
-				if after, _ := os.ReadFile(recordPath); !bytes.Equal(before, after) {
+			f.holds(false, c.want)
+			if strings.Contains(f.out, "declined") {
+				if after, _ := readAttestRecord(f.tier(false).recordPath()); !reflect.DeepEqual(before, after) {
 					t.Error("declining changed the record")
 				}
 				return
 			}
-			if c.answer == "n\n" || !strings.Contains(f.out.String(), "attested project tier") {
-				t.Errorf("unexpected output: %s", f.out.String())
+			if c.answer == "n\n" || !strings.Contains(f.out, "attested project tier") {
+				t.Errorf("unexpected output: %s", f.out)
 			}
-			if reason := f.attested(t, f.tier, false); reason != "" {
-				t.Errorf("not attested: %s", reason)
-			}
+			f.attested(false)
 		})
 	}
 }
 
 func TestRunEditMergeNothingToDo(t *testing.T) {
-	f := newMergeFixture(t)
-	writeFile(t, filepath.Dir(f.tier), ".shizo", "allow ls # x\n")
-	if _, _, err := attestPath(f.tier, false); err != nil {
-		t.Fatal(err)
-	}
-	asked := func() { t.Error("asked for nothing") }
-	if rc := f.run(t, "allow 'ls'\n", "y\n", asked); rc != 0 || !strings.Contains(f.out.String(), "nothing to merge") {
-		t.Errorf("rc=%d out=%s err=%s", rc, f.out.String(), f.errb.String())
-	}
-	wantFile(t, f.tier, "allow ls # x\n")
+	f := newMergeFixture(t).install("", "allow ls # x\n")
+	f.merge(0, "nothing to merge", "", "allow 'ls'\n", "y\n", func() { t.Error("asked for nothing") })
+	f.holds(false, "allow ls # x\n")
 }
 
 func TestRunEditMergeGlobal(t *testing.T) {
 	f := newMergeFixture(t)
-	path := filepath.Join(f.root, "global", "rules")
-	if _, _, err := attestPath(path, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(path, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", "/nowhere")
-	if rc := f.run(t, "deny rm ANY\n", "y\n", nil, "--global"); rc != 0 {
-		t.Fatalf("rc=%d err=%s", rc, f.errb.String())
-	}
-	if want := "+ deny \"rm\" ANY\n- PATH /bin\n+ PATH \n"; !strings.Contains(f.out.String(), want) {
-		t.Errorf("output:\n%s\nwant:\n%s", f.out.String(), want)
-	}
-	wantFile(t, path, "sandbox nono\nproject-trust under-cwd\ntrust /bin\ndeny rm ANY\n")
-	wantFile(t, f.tier, "")
-	if reason := f.attested(t, path, true); reason != "" {
-		t.Errorf("not attested: %s", reason)
-	}
+	f.attest(true)
+	path := f.tier(true).path
+	chmod(t, 0o600, path)
+	f.Setenv("PATH", "/nowhere")
+	f.merge(0, "+ deny \"rm\" ANY\n- PATH $BIN\n+ PATH \n", "", "deny rm ANY\n", "y\n", nil, "--global")
+	f.holds(true, "sandbox nono\nproject-trust under-cwd\ntrust $BIN\ndeny rm ANY\n")
+	f.holds(false, "")
+	f.attested(true)
 	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", fi.Mode())
 	}
 
-	os.Remove(globalAttestPath(f.root))
-	t.Setenv("PATH", "/bin")
-	if rc := f.run(t, "deny rm ANY\n", "n\n", nil, "--global"); rc != 0 {
-		t.Fatalf("rc=%d err=%s", rc, f.errb.String())
-	}
-	if want := "+ sandbox nono\n+ stdin \n+ project-trust under-cwd\n+ trust /bin\n+ deny \"rm\" ANY\n+ PATH /bin\n\n"; !strings.Contains(f.out.String(), want) {
-		t.Errorf("output:\n%s\nwant:\n%s", f.out.String(), want)
-	}
+	os.Remove(f.tier(true).recordPath())
+	f.Setenv("PATH", f.bin)
+	f.merge(0, "+ sandbox nono\n+ stdin \n+ project-trust under-cwd\n+ trust $BIN\n+ deny \"rm\" ANY\n+ PATH $BIN\n\n", "",
+		"deny rm ANY\n", "n\n", nil, "--global")
 }
 
 func TestRunEditMergeDraftChangedAfterRead(t *testing.T) {
 	f := newMergeFixture(t)
-	swap := func() {
-		if err := os.WriteFile(f.draft, []byte("allow rm ANY\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if rc := f.run(t, "allow ls\n", "y\n", swap); rc != 0 {
-		t.Fatalf("rc=%d err=%s", rc, f.errb.String())
-	}
-	wantFile(t, f.draft, "allow rm ANY\n")
-	wantFile(t, f.tier, "allow ls\n")
-	checkAttestRecord(t, projectAttestPath(f.root, f.tier), "allow ls\n", true)
+	f.merge(0, "", "", "allow ls\n", "y\n", func() { writeFile(t, f.root, "draft", "allow rm ANY\n") })
+	f.holds(false, "allow ls\n")
+	f.attested(false)
 }
 
 func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
@@ -247,25 +177,22 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t)
 			if c.tier != "" {
-				writeFile(t, filepath.Dir(f.tier), ".shizo", c.tier)
+				f.write(false, c.tier)
 			}
 			once := false
-			rc := f.run(t, "ask a\n", "y\n", func() {
+			f.merge(1, "", "edit: ", "ask a\n", "y\n", func() {
 				if !once {
-					if err := c.change(f.tier); err != nil {
+					if err := c.change(f.tier(false).path); err != nil {
 						t.Fatal(err)
 					}
 				}
 				once = true
 			})
-			if rc != 1 || f.errb.Len() == 0 {
-				t.Errorf("rc=%d err=%q, want an abort", rc, f.errb.String())
-			}
-			wantFile(t, f.tier, c.want)
-			if _, err := os.Stat(projectAttestPath(f.root, f.tier)); !os.IsNotExist(err) {
+			f.holds(false, c.want)
+			if exists(f.tier(false).recordPath()) {
 				t.Error("an aborted merge must not attest")
 			}
-			if left, _ := filepath.Glob(filepath.Join(filepath.Dir(f.tier), ".shizo-*")); len(left) > 0 {
+			if left, _ := filepath.Glob(".shizo-*"); len(left) > 0 {
 				t.Errorf("temp files left: %v", left)
 			}
 		})
@@ -275,42 +202,35 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 func TestRunEditMergeRefuses(t *testing.T) {
 	for _, c := range []struct {
 		name, tier, draft string
-		setup             func(t *testing.T, f *mergeFixture)
+		setup             func(f *fixture)
 		args              []string
 		wantErr           string
 	}{
 		{name: "in the sandbox", tier: "allow ls\n", draft: "ask a\n", wantErr: "outside the sandbox",
-			setup: func(t *testing.T, _ *mergeFixture) { t.Setenv("NONO_CAP_FILE", "/tmp/cap") }},
+			setup: func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/tmp/cap") }},
 		{name: "directive in the draft", tier: "allow ls\n", draft: "ask a\ntrust /tmp\n", wantErr: "draft line 2"},
 		{name: "directive in a global draft", draft: "stdin allow\n", args: []string{"--global"}, wantErr: "draft line 1"},
 		{name: "malformed draft", tier: "allow ls\n", draft: "ask 'a\n", wantErr: "draft line 1"},
 		{name: "malformed tier", tier: "allow ls\nbogus\n", draft: "ask a\n", wantErr: "has errors"},
 		{name: "missing global tier", draft: "ask a\n", args: []string{"--global"}, wantErr: "no global tier",
-			setup: func(t *testing.T, f *mergeFixture) { os.Remove(filepath.Join(f.root, "global", "rules")) }},
+			setup: func(f *fixture) { os.Remove(f.tier(true).path) }},
 		{name: "linked tier", draft: "ask a\n", wantErr: "not a regular file",
-			setup: func(t *testing.T, f *mergeFixture) {
-				if err := os.Symlink(filepath.Join(f.root, "global", "rules"), f.tier); err != nil {
-					t.Fatal(err)
-				}
-			}},
+			setup: func(f *fixture) { os.Symlink(f.tier(true).path, f.tier(false).path) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t)
 			if c.tier != "" {
-				writeFile(t, filepath.Dir(f.tier), ".shizo", c.tier)
+				f.write(false, c.tier)
 			}
 			if c.setup != nil {
-				c.setup(t, f)
+				c.setup(f)
 			}
-			before, _ := os.ReadFile(f.tier)
-			global, _ := os.ReadFile(filepath.Join(f.root, "global", "rules"))
-			rc := f.run(t, c.draft, "y\n", func() { t.Error("asked anyway") }, c.args...)
-			if rc != 1 || !strings.Contains(f.errb.String(), c.wantErr) {
-				t.Errorf("rc=%d err=%q, want %q", rc, f.errb.String(), c.wantErr)
-			}
-			wantFile(t, f.tier, string(before))
-			wantFile(t, filepath.Join(f.root, "global", "rules"), string(global))
-			if _, err := os.Stat(attestDirIn(f.root)); !os.IsNotExist(err) {
+			before, _ := os.ReadFile(f.tier(false).path)
+			global, _ := os.ReadFile(f.tier(true).path)
+			f.merge(1, "", c.wantErr, c.draft, "y\n", func() { t.Error("asked anyway") }, c.args...)
+			f.holds(false, string(before))
+			f.holds(true, string(global))
+			if exists(attestDirIn(f.root)) {
 				t.Error("a refused merge must not attest")
 			}
 		})
@@ -320,75 +240,47 @@ func TestRunEditMergeRefuses(t *testing.T) {
 func TestRunEditMergeNoTerminal(t *testing.T) {
 	f := newMergeFixture(t)
 	writeFile(t, f.root, "draft", "allow ls\n")
-	answer := writeFile(t, f.root, "answer", "y\n")
-	stdin := os.Stdin
-	defer func() { os.Stdin = stdin }()
-	for _, name := range []string{answer, os.DevNull} {
+	for _, name := range []string{writeFile(t, f.root, "answer", "y\n"), os.DevNull} {
 		in, err := os.Open(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.Stdin = in
-		rc := runEdit([]string{"--merge", f.draft}, &f.out, &f.errb)
-		in.Close()
-		if rc != 1 || !strings.Contains(f.errb.String(), "no terminal") {
-			t.Errorf("stdin %s: rc=%d err=%q", name, rc, f.errb.String())
-		}
+		defer in.Close()
+		swap(t, &os.Stdin, in)
+		f.run(1, "", "no terminal", "edit", "--merge", f.root+"/draft")
 	}
-	wantFile(t, f.tier, "")
+	f.holds(false, "")
 }
 
 func TestRunEditMergeAttestFails(t *testing.T) {
 	f := newMergeFixture(t)
-	writeFile(t, f.root, "attestations", "in the way of the directory\n")
-	rc := f.run(t, "allow ls\n", "y\n", nil)
-	if rc != 1 {
-		t.Fatalf("rc=%d out=%s", rc, f.out.String())
-	}
-	wantFile(t, f.tier, "")
-
-	os.Remove(filepath.Join(f.root, "attestations"))
-	rc = f.run(t, "allow ls\n", "y\n", func() { writeFile(t, f.root, "attestations", "x") })
-	if rc != 1 || !strings.Contains(f.errb.String(), "written but not attested") {
-		t.Errorf("rc=%d err=%q", rc, f.errb.String())
-	}
-	wantFile(t, f.tier, "allow ls\n")
+	block := func() { writeFile(t, f.root, "attestations", "in the way of the directory\n") }
+	block()
+	f.merge(1, "", "", "allow ls\n", "y\n", nil)
+	f.holds(false, "")
+	os.Remove(attestDirIn(f.root))
+	f.merge(1, "", "written but not attested", "allow ls\n", "y\n", block)
+	f.holds(false, "allow ls\n")
 }
 
 func TestRunEditMergeUnusableRecord(t *testing.T) {
 	for _, field := range []string{"norm-version", "schema", "rules-hash"} {
-		f := newMergeFixture(t)
-		writeFile(t, filepath.Dir(f.tier), ".shizo", "allow rm ANY\n")
-		_, recordPath, err := attestPath(f.tier, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		rec, _ := readAttestRecord(recordPath)
-		rec[field] = "0"
-		if err := writeAttestRecord(recordPath, rec, `allow "rm" ANY`); err != nil {
-			t.Fatal(err)
-		}
-		if rc := f.run(t, "ask a\n", "n\n", nil); rc != 0 || !strings.Contains(f.out.String(), "+ allow \"rm\" ANY\n") ||
-			!strings.Contains(f.out.String(), "no usable attestation record") {
-			t.Errorf("%s: rc=%d out=%s err=%s", field, rc, f.out.String(), f.errb.String())
+		f := newMergeFixture(t).install("", "allow rm ANY\n")
+		f.tamper(false, field, "0")
+		f.merge(0, "no usable attestation record", "", "ask a\n", "n\n", nil)
+		if !strings.Contains(f.out, "+ allow \"rm\" ANY\n") {
+			t.Errorf("%s: the diff must show every rule: %s", field, f.out)
 		}
 	}
 }
 
 func TestRunEditMergeShowsIgnoredDirectives(t *testing.T) {
 	f := newMergeFixture(t)
-	writeFile(t, filepath.Dir(f.tier), ".shizo", "trust '/etc\x1b[8m'\nsandbox dangerously-none\n")
-	if rc := f.run(t, "ask a\n", "n\n", nil); rc != 0 {
-		t.Fatalf("rc=%d err=%s", rc, f.errb.String())
-	}
-	shown, _, _ := strings.Cut(f.out.String(), "Write and attest")
-	for _, want := range []string{`trust '/etc\x1b[8m'`, "sandbox dangerously-none"} {
-		if !strings.Contains(shown, want) {
-			t.Errorf("missing %q in:\n%s", want, shown)
-		}
-	}
-	if strings.Contains(f.out.String(), "\x1b") {
-		t.Errorf("raw escape in %q", f.out.String())
+	f.write(false, "trust '/etc\x1b[8m'\nsandbox dangerously-none\n")
+	f.merge(0, "", "", "ask a\n", "n\n", nil)
+	shown, _, _ := strings.Cut(f.out, "Write and attest")
+	if !strings.Contains(shown, `trust '/etc\x1b[8m'`) || !strings.Contains(shown, "sandbox dangerously-none") || strings.Contains(f.out, "\x1b") {
+		t.Errorf("ignored directives missing or not escaped: %q", f.out)
 	}
 }
 

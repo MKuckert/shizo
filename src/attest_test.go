@@ -1,156 +1,39 @@
 package main
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-func TestRunAttestGlobalThenLoadConfigTrusts(t *testing.T) {
-	root := t.TempDir()
-	bin := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("NONO_CAP_FILE", "")
-	t.Setenv("PATH", bin)
-	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
-	writeFile(t, root, "global/rules", body)
+func TestRunAttest(t *testing.T) {
+	const gated = "project-trust under-cwd\nsandbox nono\n"
+	f := newFixture(t)
+	f.write(true, "sandbox nono\ntrust $BIN\nallow git status ANY\n")
+	f.run(0, "", "", "attest", "--global")
+	f.loads()
 
-	var out, errb bytes.Buffer
-	rc := runAttest([]string{"--global"}, &out, &errb)
-	if rc != 0 {
-		t.Fatalf("attest --global: rc=%d err=%s", rc, errb.String())
-	}
-	if cfg := loadConfig(globalRulesPath(), "", operatorRoot()); cfg.denyAll {
-		t.Fatalf("global attested via CLI should be trusted: %s", cfg.denyReason)
-	}
-}
+	f.write(false, "deny git push ANY\n")
+	f.run(0, "", "", "attest", f.tier(false).abs)
+	f.loads()
 
-func TestRunAttestProjectThenLoadConfigTrusts(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
+	f.install(gated, "")
+	f.write(false, "trust node_modules/.bin\n")
+	for _, file := range []string{f.tier(false).abs, ".shizo"} {
+		f.run(0, "", "", "attest", file)
+		if want := `trust "` + f.proj + `/node_modules/.bin"`; f.record(false).rules[0] != want {
+			t.Errorf("%s: record %q should hold the honored trust line %q", file, f.record(false).rules, want)
+		}
+		f.loads()
+	}
 
-	projDir := t.TempDir()
-	proj := writeFile(t, projDir, ".shizo", "deny git push ANY\n")
+	f.write(true, "sandbox nono\n")
+	f.run(0, "", "", "attest", ".shizo")
+	if got := strings.Join(f.record(false).rules, "\n"); strings.Contains(got, "trust ") {
+		t.Errorf("gate off: record must not hold the trust line: %s", got)
+	}
 
-	var out, errb bytes.Buffer
-	rc := runAttest([]string{proj}, &out, &errb)
-	if rc != 0 {
-		t.Fatalf("attest project: rc=%d err=%s", rc, errb.String())
-	}
-	if cfg := loadConfig(g, proj, operatorRoot()); cfg.denyAll {
-		t.Fatalf("project attested via CLI should be trusted: %s", cfg.denyReason)
-	}
-}
-
-func TestRunAttestInsideSandboxRefuses(t *testing.T) {
-	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--global"}, &out, &errb); rc != 1 {
-		t.Errorf("attest inside sandbox: rc=%d, want 1", rc)
-	}
-	if !strings.Contains(errb.String(), "must be run outside the sandbox") {
-		t.Errorf("missing sandbox hint: %q", errb.String())
-	}
-}
-
-func TestRunAttestRejectsMalformedRules(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	writeFile(t, root, "global/rules", "wat is this\n")
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--global"}, &out, &errb); rc != 1 {
-		t.Errorf("attest --global on malformed rules: rc=%d", rc)
-	}
-}
-
-func TestRunAttestProjectTrustHonored(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	body := "project-trust under-cwd\nsandbox nono\nallow git status ANY\n"
-	g := writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
-
-	projDir := t.TempDir()
-	projBody := "trust node_modules/.bin\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{proj}, &out, &errb); rc != 0 {
-		t.Fatalf("runAttest: rc=%d %s", rc, errb.String())
-	}
-	abs, _ := filepath.Abs(proj)
-	recData, err := os.ReadFile(projectAttestPath(root, abs))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "trust " + strconv.Quote(filepath.Join(projDir, "node_modules", ".bin"))
-	if !strings.Contains(string(recData), want) {
-		t.Errorf("record should attest the honored trust line %q:\n%s", want, recData)
-	}
-	cfg := loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	if len(cfg.trusted) != 1 || cfg.trusted[0] != filepath.Join(projDir, "node_modules", ".bin") {
-		t.Errorf("trusted = %+v", cfg.trusted)
-	}
-}
-
-func TestRunAttestProjectTrustGateOff(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	projDir := t.TempDir()
-	projBody := "trust node_modules/.bin\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{proj}, &out, &errb); rc != 0 {
-		t.Fatalf("runAttest: rc=%d %s", rc, errb.String())
-	}
-	abs, _ := filepath.Abs(proj)
-	recData, err := os.ReadFile(projectAttestPath(root, abs))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(recData), "trust ") {
-		t.Errorf("gate off: record must not attest the trust line:\n%s", recData)
-	}
-}
-
-func TestRunAttestRelativeProjectFile(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	body := "project-trust under-cwd\nsandbox nono\nallow git status ANY\n"
-	g := writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
-
-	projDir := t.TempDir()
-	projBody := "trust node_modules/.bin\n"
-	writeFile(t, projDir, ".shizo", projBody)
-
-	old, _ := os.Getwd()
-	defer os.Chdir(old)
-	if err := os.Chdir(projDir); err != nil {
-		t.Fatal(err)
-	}
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{".shizo"}, &out, &errb); rc != 0 {
-		t.Fatalf("runAttest relative: rc=%d %s", rc, errb.String())
-	}
-	recData, err := os.ReadFile(projectAttestPath(root, filepath.Join(projDir, ".shizo")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "trust " + strconv.Quote(filepath.Join(projDir, "node_modules", ".bin"))
-	if !strings.Contains(string(recData), want) {
-		t.Errorf("record should attest the honored trust line %q:\n%s", want, recData)
-	}
-	cfg := loadConfig(g, filepath.Join(projDir, ".shizo"), operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
+	f.write(true, "wat is this\n")
+	f.run(1, "", "unknown directive", "attest", "--global")
+	f.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
+	f.run(1, "", "must be run outside the sandbox", "attest", "--global")
 }

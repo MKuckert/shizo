@@ -8,31 +8,35 @@ import (
 	"strings"
 )
 
-var safeBuiltins = map[string]bool{
-	"cd": true, "echo": true, "printf": true, "pwd": true, "true": true,
-	"false": true, "test": true, "[": true, ":": true,
+var safeBuiltins = wordSet("cd echo printf pwd true false test [ :")
+
+func wordSet(words string) map[string]bool {
+	set := map[string]bool{}
+	for _, w := range strings.Fields(words) {
+		set[w] = true
+	}
+	return set
 }
 
 // Bash assigns NAME in `printf -v NAME` and for a printf `%n` conversion, and
 // evaluates an array subscript in `test -v NAME` as arithmetic. An unquoted glob
 // may match a file named `-v`.
 func builtinAssigns(argv []string, globbed []bool) bool {
+	unknown := func(i int) bool { return argv[i] == substToken || globbed[i] }
+	args := argv[1:]
 	switch argv[0] {
 	case "printf":
-		if len(argv) < 2 {
-			return false
-		}
-		if argv[1] == substToken || globbed[1] || strings.HasPrefix(argv[1], "-v") {
+		if len(args) > 0 && (unknown(1) || strings.HasPrefix(args[0], "-v")) {
 			return true
 		}
 		formatAt := 1
-		if argv[1] == "--" {
+		if len(args) > 0 && args[0] == "--" {
 			formatAt = 2
 		}
-		return formatAt < len(argv) && (argv[formatAt] == substToken || globbed[formatAt] || formatAssigns(argv[formatAt]))
+		return formatAt < len(argv) && (unknown(formatAt) || formatAssigns(argv[formatAt]))
 	case "test", "[":
-		for i, a := range argv[1:] {
-			if isVarTestFlag(a) || a == substToken || globbed[i+1] {
+		for i, a := range args {
+			if isVarTestFlag(a) || unknown(i+1) {
 				return true
 			}
 		}
@@ -41,40 +45,29 @@ func builtinAssigns(argv []string, globbed []bool) bool {
 }
 
 func formatAssigns(format string) bool {
-	for i := 0; i < len(format); i++ {
-		if format[i] != '%' {
+	for {
+		_, spec, found := strings.Cut(format, "%")
+		if !found {
+			return false
+		}
+		if rest, escaped := strings.CutPrefix(spec, "%"); escaped {
+			format = rest
 			continue
 		}
-		i++
-		if i < len(format) && format[i] == '%' {
-			continue
-		}
-		for i < len(format) && strings.IndexByte("#'-+ 0123456789*.hjlLqtz", format[i]) >= 0 {
-			i++
-		}
-		if i < len(format) && format[i] == 'n' {
+		format = strings.TrimLeft(spec, "#'-+ 0123456789*.hjlLqtz")
+		if strings.HasPrefix(format, "n") {
 			return true
 		}
-		i--
 	}
-	return false
 }
 
 // Bash runs its builtin even where a /usr/bin shim exists (`read`, `hash`, …), and
 // `'export' PATH=x` parses as a plain call that still runs the builtin.
-var uncondDeny = map[string]bool{
-	"eval": true, "exec": true, "source": true, ".": true, "command": true,
-	"builtin": true, "enable": true, "trap": true, "xargs": true, "env": true,
-	"sudo": true, "doas": true, "su": true, "nohup": true, "setsid": true,
-
-	"export": true, "declare": true, "typeset": true, "readonly": true,
-	"local": true, "let": true,
-	"read": true, "mapfile": true, "readarray": true, "getopts": true, "wait": true,
-	"unset": true, "set": true, "shopt": true, "hash": true, "alias": true,
-	"unalias": true, "umask": true, "ulimit": true, "pushd": true, "popd": true,
-	"jobs": true, "fc": true, "history": true, "compgen": true, "complete": true,
-	"bind": true,
-}
+var uncondDeny = wordSet(`
+	eval exec source . command builtin enable trap xargs env sudo doas su nohup setsid
+	export declare typeset readonly local let
+	read mapfile readarray getopts wait unset set shopt hash alias unalias umask ulimit
+	pushd popd jobs fc history compgen complete bind`)
 
 type resolveResult struct {
 	builtin bool
@@ -92,20 +85,12 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string, probe pa
 	if reason := unresolvablePath(name); reason != "" {
 		return resolveResult{err: reason + ": " + name}
 	}
-
 	if strings.ContainsRune(name, '/') {
 		path := name
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(cwd, path)
 		}
-		path = filepath.Clean(path)
-		if !isExecutable(path) {
-			return resolveResult{err: "command not found: " + name}
-		}
-		if !dirTrusted(filepath.Dir(path), trusted) {
-			return resolveResult{err: "command resolves outside trusted directories: " + path}
-		}
-		return resolveResult{path: path}
+		return resolveFile(filepath.Clean(path), name, trusted)
 	}
 
 	entries := strings.Split(pathEnv, string(os.PathListSeparator))
@@ -113,27 +98,36 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string, probe pa
 		if reason := pathEntryDenyReason(i+1, dir, name); reason != "" {
 			return resolveResult{err: reason}
 		}
-		cand := filepath.Join(dir, name)
-		if isExecutable(cand) {
-			if !dirTrusted(filepath.Dir(cand), trusted) {
-				return resolveResult{err: "command resolves outside trusted directories: " + cand}
-			}
-			if reason := changeableEntryDenyReason(entries[:i], trusted, name, probe); reason != "" {
-				return resolveResult{err: reason}
-			}
-			return resolveResult{path: cand}
+		path := filepath.Join(dir, name)
+		if !isExecutable(path) {
+			continue
 		}
+		res := resolveFile(path, name, trusted)
+		if res.err == "" {
+			res.err = changeableEntryDenyReason(entries[:i], trusted, name, probe)
+		}
+		return res
 	}
 	return resolveResult{err: "command not found in PATH: " + name}
+}
+
+func resolveFile(path, name string, trusted []string) resolveResult {
+	if !isExecutable(path) {
+		return resolveResult{err: "command not found: " + name}
+	}
+	if !dirTrusted(filepath.Dir(path), trusted) {
+		return resolveResult{err: "command resolves outside trusted directories: " + path}
+	}
+	return resolveResult{path: path}
 }
 
 // filepath.Clean drops `link/..` where the kernel follows link first, and Bash
 // expands a leading `~`.
 func unresolvablePath(name string) string {
-	if strings.HasPrefix(name, "~") {
+	switch {
+	case strings.HasPrefix(name, "~"):
 		return "command path starts with '~', which the shell expands"
-	}
-	if hasDotDot(name) {
+	case hasDotDot(name):
 		return "command path contains '..', which may leave through a symlink"
 	}
 	return ""
@@ -182,11 +176,5 @@ func isExecutable(path string) bool {
 }
 
 func dirTrusted(dir string, trusted []string) bool {
-	dir = filepath.Clean(dir)
-	for _, t := range trusted {
-		if filepath.Clean(t) == dir {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(trusted, func(t string) bool { return filepath.Clean(t) == filepath.Clean(dir) })
 }

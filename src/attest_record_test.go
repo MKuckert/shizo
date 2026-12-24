@@ -7,53 +7,38 @@ import (
 	"testing"
 )
 
-func attestGlobal(t *testing.T, root, content string) {
-	t.Helper()
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("NONO_CAP_FILE", "")
-	norm, reason, ok := normalizeTier(content, tierScope{})
-	if !ok {
-		t.Fatalf("attestGlobal: fixture content failed to normalize: %s", reason)
+func (f *fixture) record(global bool) attestRecord {
+	f.Helper()
+	rec, err := readAttestRecord(f.tier(global).recordPath())
+	if err != nil {
+		f.Fatal(err)
 	}
-	rec := map[string]string{
-		"schema": attestSchema, "tier": "global", "norm-version": normVersion,
-		"rules-hash":      hashCanonical(norm.canonical),
-		"normalized-path": normalizedPath(os.Getenv("PATH"), norm.trusted),
-	}
-	if err := writeAttestRecord(globalAttestPath(root), rec, norm.canonical); err != nil {
-		t.Fatalf("attestGlobal: %s", err)
-	}
+	return rec
 }
 
-func attestProject(t *testing.T, root, path, content string, gate trustGate) {
-	t.Helper()
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		t.Fatalf("attestProject: %s", err)
+// tamper changes a field of the record, or its rules.
+func (f *fixture) tamper(global bool, field, value string) {
+	f.Helper()
+	rec := f.record(global)
+	if field == "rules" {
+		rec.rules = strings.Split(f.expand(value), "\n")
+	} else {
+		rec.fields[field] = value
 	}
-	norm, reason, ok := normalizeTier(content, projectScope(gate, abs))
-	if !ok {
-		t.Fatalf("attestProject: fixture content failed to normalize: %s", reason)
-	}
-	rec := map[string]string{
-		"schema": attestSchema, "tier": "project", "norm-version": normVersion,
-		"rules-hash": hashCanonical(norm.canonical),
-	}
-	if err := writeAttestRecord(projectAttestPath(root, abs), rec, norm.canonical); err != nil {
-		t.Fatalf("attestProject: %s", err)
+	if err := writeAttestRecord(f.tier(global).recordPath(), rec); err != nil {
+		f.Fatal(err)
 	}
 }
 
 func TestAttestRecordRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "x.attest")
+	path := filepath.Join(t.TempDir(), "x.attest")
 	fields := map[string]string{
 		"schema": attestSchema, "tier": "global", "norm-version": normVersion,
 		"rules-path": "/repo/.shizo", "rules-hash": "sha256:deadbeef",
 		"attested-at": "2026-09-09T12:34:56Z", "attested-by": "me@host",
 		"normalized-path": "/usr/bin:/bin",
 	}
-	if err := writeAttestRecord(path, fields, "allow git status ANY"); err != nil {
+	if err := writeAttestRecord(path, attestRecord{fields, []string{"allow git status ANY"}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := readAttestRecord(path)
@@ -61,253 +46,83 @@ func TestAttestRecordRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	for k, v := range fields {
-		if got[k] != v {
-			t.Errorf("field %q: got %q, want %q", k, got[k], v)
+		if got.fields[k] != v {
+			t.Errorf("field %q: got %q, want %q", k, got.fields[k], v)
 		}
 	}
-	data, _ := os.ReadFile(path)
-	if !strings.Contains(string(data), "\nrules\nallow git status ANY\n") {
+	if data := readFile(t, path); !strings.Contains(data, "\nrules\nallow git status ANY\n") {
 		t.Errorf("advisory rules block missing from record:\n%s", data)
 	}
 }
 
-func TestLoadConfigDeniesWithoutAttestation(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("SHIZO_DIR", dir)
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if !cfg.denyAll {
-		t.Fatal("unattested global rules must deny all")
-	}
-}
-
-func TestLoadConfigDeniesOnHashMismatch(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	writeFile(t, dir, "rules", body+"allow git push ANY\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Fatal("global rules changed since attestation must deny all")
-	}
-}
-
-func TestLoadConfigDeniesOnNormVersionBump(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	rec, err := readAttestRecord(globalAttestPath(dir))
-	if err != nil {
-		t.Fatal(err)
-	}
-	rec["norm-version"] = "999"
-	if err := writeAttestRecord(globalAttestPath(dir), rec, ""); err != nil {
-		t.Fatal(err)
-	}
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Fatal("norm-version mismatch must deny all, not silently pass")
-	}
-}
-
-func TestLoadConfigDeniesOnMissingProjectAttestation(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	proj := writeFile(t, projDir, ".shizo", "deny git push ANY\n")
-	if cfg := loadConfig(g, proj, operatorRoot()); !cfg.denyAll {
-		t.Fatal("an unattested project tier must deny all, even though it only tightens")
-	}
-}
-
-func TestLoadConfigDeniesOnProjectHashMismatch(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	projBody := "deny git push ANY\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "off")
-	writeFile(t, projDir, ".shizo", projBody+"allow rm ANY\n")
-	if cfg := loadConfig(g, proj, operatorRoot()); !cfg.denyAll {
-		t.Fatal("project rules changed since attestation must deny all")
-	}
-}
-
-func TestLoadConfigNoProjectFileSkipsProjectCheck(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, filepath.Join(t.TempDir(), ".shizo"), operatorRoot()); cfg.denyAll {
-		t.Fatalf("an absent project tier needs no attestation: %s", cfg.denyReason)
-	}
-}
-
-func TestLoadConfigDeniesOnPathDrift(t *testing.T) {
-	dir := t.TempDir()
-	bin := t.TempDir()
-	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	t.Setenv("PATH", bin)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll {
-		t.Fatalf("should pass right after attesting: %s", cfg.denyReason)
-	}
-	t.Setenv("PATH", t.TempDir())
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Fatal("PATH drift relative to the attested trust-dir snapshot must deny all")
+func TestLoadConfigNeedsAttestation(t *testing.T) {
+	const global = "project-trust under-cwd\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY reason \"ask first\"\n"
+	const project = "deny git push ANY\nask rm ANY reason \"check the path\"\n"
+	const globalChanged, projectChanged = "global rules changed", "project rules changed"
+	for _, c := range []struct {
+		name   string
+		change func(f *fixture)
+		want   string // "" loads
+	}{
+		{"attested", func(f *fixture) {}, ""},
+		{"global not attested", func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, "run `shizo attest --global`"},
+		{"project not attested", func(f *fixture) { os.Remove(f.tier(false).recordPath()) }, "run `shizo attest`"},
+		{"no project tier", func(f *fixture) { os.Remove(f.tier(false).path) }, ""},
+		{"global rule added", func(f *fixture) { f.write(true, global+"allow git push ANY\n") }, globalChanged},
+		{"global reason changed", func(f *fixture) { f.write(true, strings.Replace(global, "ask first", "just do it", 1)) }, globalChanged},
+		{"global reason dropped", func(f *fixture) { f.write(true, strings.Replace(global, ` reason "ask first"`, "", 1)) }, globalChanged},
+		{"project rule added", func(f *fixture) { f.write(false, project+"allow rm ANY\n") }, projectChanged},
+		{"project reason changed", func(f *fixture) { f.write(false, strings.Replace(project, "check", "ignore", 1)) }, projectChanged},
+		{"project trust added", func(f *fixture) { f.write(false, project+"trust node_modules/.bin\n") }, projectChanged},
+		{"ignored project trust added", func(f *fixture) { f.write(false, project+"trust /tmp/evil\n") }, ""},
+		{"norm-version", func(f *fixture) { f.tamper(true, "norm-version", "999") }, "mismatch — re-attest"},
+		{"schema", func(f *fixture) { f.tamper(false, "schema", "999") }, "mismatch — re-attest"},
+		{"PATH drift", func(f *fixture) { f.Setenv("PATH", "/nowhere") }, "PATH (trust-dir subset) changed"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t).install(global, project)
+			c.change(f)
+			if c.want == "" {
+				f.loads()
+			} else {
+				f.denies(c.want)
+			}
+		})
 	}
 }
 
 func TestDangerouslyNoneSkipsAttestation(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("SHIZO_DIR", dir)
-	t.Setenv("NONO_CAP_FILE", "")
-	body := "sandbox dangerously-none\nallow git status ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if cfg.denyAll {
-		t.Fatalf("dangerously-none should skip attestation: %s", cfg.denyReason)
-	}
-	if cfg.sandboxMode != "dangerously-none" {
-		t.Error("sandboxMode should be dangerously-none")
-	}
-}
-
-func TestLoadConfigDeniesOnProjectTrustChange(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\ndeny git push ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	projBody := "deny rm ANY\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "under-cwd")
-	if cfg := loadConfig(g, proj, operatorRoot()); cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	writeFile(t, projDir, ".shizo", projBody+"trust node_modules/.bin\n")
-	if cfg := loadConfig(g, proj, operatorRoot()); !cfg.denyAll {
-		t.Error("adding a project trust line must break attestation")
-	}
-}
-
-func TestLoadConfigProjectTrustEscapeDoesNotFlipHash(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\ndeny git push ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	projBody := "deny rm ANY\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "under-cwd")
-	writeFile(t, projDir, ".shizo", projBody+"trust /tmp/evil\n")
-	if cfg := loadConfig(g, proj, operatorRoot()); cfg.denyAll {
-		t.Errorf("an ignored (escaping) trust line must not break attestation: %s", cfg.denyReason)
-	}
+	f := newFixture(t)
+	f.write(true, "sandbox dangerously-none\nallow git status ANY\n")
+	f.loads()
 }
 
 func TestProbeStoreReadOnly(t *testing.T) {
 	skipIfRoot(t)
-
-	dir := t.TempDir()
-	writeFile(t, dir, "global.attest", "schema 1\n")
-	ok, _ := probeStoreReadOnly(dir)
-	if ok {
-		t.Error("writable store with .attest file: should report not read-only")
-	}
-
-	empty := t.TempDir()
-	ok, _ = probeStoreReadOnly(empty)
-	if ok {
-		t.Error("writable empty dir: should report not read-only via create check")
-	}
-
-	root := t.TempDir()
-	attestDir := filepath.Join(root, "attestations")
-	os.MkdirAll(attestDir, 0o755)
-	os.Chmod(attestDir, 0o555)
-	t.Cleanup(func() { os.Chmod(attestDir, 0o755) })
-	ok, detail := probeStoreReadOnly(attestDir)
-	if ok {
-		t.Errorf("writable parent: should fail, got detail=%q", detail)
-	}
-	if !strings.Contains(detail, "parent is writable") {
-		t.Errorf("expected parent-writable detail, got %q", detail)
-	}
-
-	ok, _ = probeStoreReadOnly(filepath.Join(t.TempDir(), "nope"))
-	if ok {
-		t.Error("non-existent dir: should fail closed")
-	}
-
-	roRoot := t.TempDir()
-	roDir := filepath.Join(roRoot, "attestations")
-	os.MkdirAll(roDir, 0o755)
-	writeFile(t, roDir, "global.attest", "schema 1\n")
-	os.Chmod(filepath.Join(roDir, "global.attest"), 0o444)
-	os.Chmod(roDir, 0o555)
-	os.Chmod(roRoot, 0o555)
-	t.Cleanup(func() {
-		os.Chmod(roRoot, 0o755)
-		os.Chmod(roDir, 0o755)
-		os.Chmod(filepath.Join(roDir, "global.attest"), 0o644)
-	})
-	ok, detail = probeStoreReadOnly(roDir)
-	if !ok {
-		t.Errorf("read-only path should pass, got detail=%q", detail)
-	}
-}
-
-func TestHookDeniesWhenStoreWritable(t *testing.T) {
-	skipIfRoot(t)
-	root := t.TempDir()
-	bin := t.TempDir()
-	mkExe(t, bin, "git")
-	body := "sandbox nono\ntrust " + bin + "\n" + "allow git status ANY\n"
-	writeFile(t, root, "global/rules", body)
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("PATH", bin)
-	t.Setenv("HOME", t.TempDir())
-	attestGlobal(t, root, body)
-	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
-	old := hookRootFn
-	hookRootFn = func() string { return root }
-	t.Cleanup(func() { hookRootFn = old })
-
-	rc, out := runWith(t, `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`)
-	if rc != 2 {
-		t.Errorf("writable store should deny: rc=%d", rc)
-	}
-	if decisionOf(t, out) != "deny" {
-		t.Errorf("writable store: decision=%s", decisionOf(t, out))
-	}
-}
-
-func TestReasonChangeInvalidatesAttestation(t *testing.T) {
-	dir := t.TempDir()
-	global := "sandbox nono\ndeny git push ANY reason \"ask first\"\n"
-	project := "ask rm ANY reason \"check the path\"\n"
-	g, p := writeFile(t, dir, "global/rules", global), writeFile(t, dir, "repo/.shizo", project)
-	attestGlobal(t, dir, global)
-	attestProject(t, dir, p, project, gateOff)
-	if cfg := loadConfig(g, p, dir); cfg.denyAll {
-		t.Fatalf("attested tiers: %s", cfg.denyReason)
-	}
-	for _, c := range []struct{ file, old, new, want string }{
-		{"global/rules", global, strings.Replace(global, "ask first", "just do it", 1), "global rules changed"},
-		{"global/rules", global, "sandbox nono\ndeny git push ANY\n", "global rules changed"},
-		{"repo/.shizo", project, strings.Replace(project, "check", "ignore", 1), "project rules changed"},
-	} {
-		writeFile(t, dir, c.file, c.new)
-		if cfg := loadConfig(g, p, dir); !cfg.denyAll || !strings.Contains(cfg.denyReason, c.want) {
-			t.Errorf("%q: denyAll=%v (%s), want %q", c.new, cfg.denyAll, cfg.denyReason, c.want)
+	store := func(record bool) string {
+		dir := filepath.Join(t.TempDir(), "attestations")
+		if record {
+			writeFile(t, dir, "global.attest", "schema 1\n")
+		} else if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
 		}
-		writeFile(t, dir, c.file, c.old)
+		return dir
 	}
+	check := func(dir string, want bool, detail string) {
+		t.Helper()
+		if ok, got := probeStoreReadOnly(dir); ok != want || !strings.Contains(got, detail) {
+			t.Errorf("got %v (%s), want %v (%s)", ok, got, want, detail)
+		}
+	}
+	check(filepath.Join(t.TempDir(), "nope"), false, "cannot read")
+	check(store(true), false, "overwrite succeeded")
+	empty := store(false)
+	check(empty, false, "create succeeded")
+	chmod(t, 0o555, empty)
+	check(empty, false, "parent is writable")
+	locked := store(true)
+	chmod(t, 0o444, filepath.Join(locked, "global.attest"))
+	check(locked, false, "create succeeded")
+	chmod(t, 0o555, locked, filepath.Dir(locked))
+	check(locked, true, "")
 }

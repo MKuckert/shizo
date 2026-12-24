@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -17,19 +17,12 @@ current directory. FILE arguments are validated as a global tier unless
 the installed global tier. Exit 0 when no errors (warnings allowed), 1 on errors,
 2 on a usage problem.`
 
-type level int
+type level string
 
 const (
-	levelError level = iota
-	levelWarn
+	levelError level = "error"
+	levelWarn  level = "warning"
 )
-
-func (l level) String() string {
-	if l == levelError {
-		return "error"
-	}
-	return "warning"
-}
 
 type finding struct {
 	file  string
@@ -38,22 +31,11 @@ type finding struct {
 	msg   string
 }
 
-func runValidate(args []string, stdout, stderr io.Writer) int {
+func runValidate(c *cli, args []string) int {
 	project := false
-	var paths []string
-	for _, a := range args {
-		switch {
-		case a == "--project":
-			project = true
-		case a == "-h" || a == "--help":
-			fmt.Fprintln(stdout, validateUsage)
-			return 0
-		case strings.HasPrefix(a, "-"):
-			fmt.Fprintf(stderr, "validate: unknown flag %q\n\n%s\n", a, validateUsage)
-			return 2
-		default:
-			paths = append(paths, a)
-		}
+	paths, rc, done := c.parse(args, argSpec{max: len(args), flags: map[string]flagFunc{"--project": on(&project)}})
+	if done {
+		return rc
 	}
 
 	type target struct {
@@ -62,301 +44,161 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		optional bool
 	}
 	var targets []target
+	for _, p := range paths {
+		targets = append(targets, target{p, project, false})
+	}
 	if len(paths) == 0 {
 		targets = append(targets, target{globalRulesPath(), false, false})
 		if cwd, err := os.Getwd(); err == nil {
 			targets = append(targets, target{projectRulesPathFor(cwd), true, true})
-		}
-	} else {
-		for _, p := range paths {
-			targets = append(targets, target{p, project, false})
-		}
-	}
-
-	gate := gateOff
-	for _, t := range targets {
-		if t.project {
-			gate = projectTrustGateFor(globalRulesPath())
-			break
 		}
 	}
 
 	var findings []finding
 	for _, t := range targets {
 		data, err := os.ReadFile(t.file)
-		if err != nil {
-			if t.optional && os.IsNotExist(err) {
-				fmt.Fprintf(stdout, "%s: not present, skipped\n", t.file)
-				continue
-			}
+		switch {
+		case t.optional && os.IsNotExist(err):
+			fmt.Fprintf(c.stdout, "%s: not present, skipped\n", t.file)
+		case err != nil:
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
-			continue
+		case t.project:
+			findings = append(findings, validateFile(t.file, string(data), projectScope(installedGate(), t.file))...)
+		default:
+			findings = append(findings, validateFile(t.file, string(data), tierScope{})...)
 		}
-		var sc tierScope
-		if t.project {
-			sc = projectScope(gate, t.file)
-		}
-		findings = append(findings, validateFile(t.file, string(data), sc)...)
 	}
-
-	return report(stdout, findings)
+	return report(c.stdout, findings)
 }
 
 func validateFile(file, content string, sc tierScope) []finding {
 	cfg := newConfig()
-	var st tierState
 	var out []finding
+	add := func(line int, lvl level, msg string) { out = append(out, finding{file, line, lvl, msg}) }
 
-	lineByRaw := map[string]int{}
+	ruleLine := map[string]int{} // by text, the last line that has it
 	trustLine := map[string]int{}
-	seenRule := map[string]int{}
-
+	seen := map[string]int{}
 	for i, line := range strings.Split(content, "\n") {
-		lineNo := i + 1
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if skipLine(line) {
 			continue
 		}
-
-		beforeTrust := len(cfg.trusted)
-		reason, ok := parseLine(cfg, trimmed, sc, &st)
-		if !ok {
-			out = append(out, finding{file, lineNo, levelError, reason})
+		line, trusted := strings.TrimSpace(line), len(cfg.trusted)
+		if err := parseLine(cfg, line, sc); err != nil {
+			add(i+1, levelError, err.Error())
 			continue
 		}
-		lineByRaw[trimmed] = lineNo
-		if len(cfg.trusted) > beforeTrust {
-			trustLine[cfg.trusted[beforeTrust]] = lineNo
+		ruleLine[line] = i + 1
+		if len(cfg.trusted) > trusted {
+			trustLine[cfg.trusted[trusted]] = i + 1
 		}
-		if strings.HasPrefix(trimmed, "allow ") || strings.HasPrefix(trimmed, "deny ") || strings.HasPrefix(trimmed, "ask ") {
-			if first, dup := seenRule[trimmed]; dup {
-				out = append(out, finding{file, lineNo, levelWarn,
-					fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, trimmed)})
-			} else {
-				seenRule[trimmed] = lineNo
-			}
+		if verb, _, _ := strings.Cut(line, " "); !slices.Contains(verbsByPrecedence, verb) {
+			continue
+		}
+		if first, dup := seen[line]; dup {
+			add(i+1, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, line))
+		} else {
+			seen[line] = i + 1
 		}
 	}
 
-	if !sc.project && !st.sawSandbox {
-		out = append(out, finding{file, 0, levelError,
-			"global tier must declare a sandbox directive (nono or dangerously-none)"})
+	if !sc.project && cfg.sandboxMode == "" {
+		add(0, levelError, errNoSandbox.Error())
 	}
-	out = append(out, lintDeadRules(cfg, file, lineByRaw)...)
-	out = append(out, lintShadowedRules(cfg, file, lineByRaw)...)
-	out = append(out, lintIgnoredDirectives(cfg, file, lineByRaw)...)
-	out = append(out, lintTrustDirs(cfg, file, trustLine)...)
-	if sc.project {
-		out = append(out, lintTrustSymlinks(cfg, file, sc.baseDir, trustLine)...)
-	}
-	out = append(out, lintDeadStdinRules(cfg, file, lineByRaw)...)
-
-	sort.SliceStable(out, func(i, j int) bool { return out[i].line < out[j].line })
-	return out
-}
-
-func lintDeadRules(cfg *config, file string, lineOf map[string]int) []finding {
-	var out []finding
-	check := func(r rule) {
-		cmd, ok := ruleCommand(r)
-		if !ok {
-			return
-		}
-		base := filepath.Base(cmd)
-		switch {
-		case uncondDeny[base]:
-			out = append(out, finding{file, lineOf[r.raw], levelWarn,
-				fmt.Sprintf("rule has no effect: %q is unconditionally denied: %s", base, r.raw)})
-		case safeBuiltins[base]:
-			out = append(out, finding{file, lineOf[r.raw], levelWarn,
-				fmt.Sprintf("rule has no effect: %q is a safe builtin (always allowed before rules): %s", base, r.raw)})
+	for _, r := range slices.Concat(cfg.rules[verbDeny], cfg.rules[verbAsk], cfg.rules[verbAllow]) {
+		for _, msg := range lintRule(r, cfg) {
+			add(ruleLine[r.raw], levelWarn, msg)
 		}
 	}
-	for _, r := range cfg.allowRules {
-		check(r)
-	}
-	for _, r := range cfg.denyRules {
-		check(r)
-	}
-	for _, r := range cfg.askRules {
-		check(r)
-	}
-	return out
-}
-
-func lintShadowedRules(cfg *config, file string, lineOf map[string]int) []finding {
-	var out []finding
-	check := func(action string, rules []rule) {
-		for _, a := range rules {
-			for _, d := range cfg.denyRules {
-				if denyShadows(a, d) {
-					out = append(out, finding{file, lineOf[a.raw], levelWarn,
-						fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", action, d.raw, a.raw)})
-					break
-				}
-			}
-		}
-	}
-	check(verbAllow, cfg.allowRules)
-	check(verbAsk, cfg.askRules)
-	return out
-}
-
-func lintIgnoredDirectives(cfg *config, file string, lineOf map[string]int) []finding {
-	var out []finding
 	for _, ig := range cfg.ignored {
-		out = append(out, finding{file, lineOf[ig.text], levelWarn, ig.reason + ": " + ig.text})
+		add(ruleLine[ig.text], levelWarn, ig.reason+": "+ig.text)
 	}
-	return out
-}
-
-// The fence is lexical, so the hook accepts such a symlink
-// (docs/ARCHITECTURE.md "Residual risks").
-func lintTrustSymlinks(cfg *config, file, baseDir string, lineOf map[string]int) []finding {
-	base, err := filepath.EvalSymlinks(baseDir)
-	if err != nil {
-		return nil
-	}
-	var out []finding
 	for _, dir := range cfg.trusted {
-		if real, err := filepath.EvalSymlinks(dir); err == nil && !insideFence(real, base) {
-			out = append(out, finding{file, lineOf[dir], levelWarn,
-				"trusted directory leads out of the project through a symlink: " + dir + " -> " + real})
+		for _, msg := range lintTrustDir(dir, sc) {
+			add(trustLine[dir], levelWarn, msg)
 		}
 	}
+	slices.SortStableFunc(out, func(a, b finding) int { return a.line - b.line })
 	return out
 }
 
-func lintTrustDirs(cfg *config, file string, lineOf map[string]int) []finding {
-	var out []finding
-	for _, dir := range cfg.trusted {
-		if msg, ok := checkTrustDir(dir); !ok {
-			out = append(out, finding{file, lineOf[dir], levelWarn, msg})
+// lintRule lists why the rule has no effect.
+func lintRule(r rule, cfg *config) []string {
+	var out []string
+	if r.tokens[0].kind == tokLiteral {
+		switch base := filepath.Base(r.tokens[0].text); {
+		case uncondDeny[base]:
+			out = append(out, fmt.Sprintf("rule has no effect: %q is unconditionally denied: %s", base, r.raw))
+		case safeBuiltins[base]:
+			out = append(out, fmt.Sprintf("rule has no effect: %q is a safe builtin (always allowed before rules): %s", base, r.raw))
 		}
+	}
+	if r.action != verbDeny {
+		denies := cfg.rules[verbDeny]
+		if i := slices.IndexFunc(denies, func(d rule) bool { return denyShadows(r, d) }); i >= 0 {
+			out = append(out, fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", r.action, denies[i].raw, r.raw))
+		}
+	}
+	if r.action == verbAllow && r.stdinOnly && cfg.stdinDefault == verbDeny {
+		out = append(out, "STDIN allow rule has no effect under 'stdin deny': "+r.raw)
 	}
 	return out
-}
-
-func checkTrustDir(dir string) (string, bool) {
-	fi, err := os.Stat(dir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "trusted directory does not exist: " + dir, false
-		}
-		return "trusted directory not readable: " + dir + " (" + err.Error() + ")", false
-	}
-	if !fi.IsDir() {
-		return "trusted path is not a directory: " + dir, false
-	}
-	return "", true
-}
-
-func lintDeadStdinRules(cfg *config, file string, lineOf map[string]int) []finding {
-	if cfg.stdinDefault != verbDeny {
-		return nil
-	}
-	var out []finding
-	check := func(r rule) {
-		if r.stdinOnly && r.action == verbAllow {
-			out = append(out, finding{file, lineOf[r.raw], levelWarn,
-				"STDIN allow rule has no effect under 'stdin deny': " + r.raw})
-		}
-	}
-	for _, r := range cfg.allowRules {
-		check(r)
-	}
-	return out
-}
-
-func ruleCommand(r rule) (string, bool) {
-	if len(r.tokens) == 0 || r.tokens[0].kind != tokLiteral {
-		return "", false
-	}
-	return r.tokens[0].text, true
 }
 
 func denyShadows(a, d rule) bool {
-	if d.stdinOnly && !a.stdinOnly {
+	prefix, rest := d.split()
+	words, _ := a.split()
+	exact := len(rest) == 0
+	if d.stdinOnly && !a.stdinOnly || !exact && (rest[0].kind != tokANY || len(rest) > 1) ||
+		len(words) < len(prefix) || exact && len(a.tokens) != len(prefix) {
 		return false
 	}
-	var prefix []string
-	trailingAny := false
-	for i, t := range d.tokens {
-		switch t.kind {
-		case tokLiteral:
-			if trailingAny {
-				return false
-			}
-			prefix = append(prefix, t.text)
-		case tokANY:
-			if i != len(d.tokens)-1 {
-				return false
-			}
-			trailingAny = true
-		case tokHAS:
+	for i, t := range prefix {
+		if !matchTok(i, t.text, words[i].text, words[0].text) {
 			return false
 		}
 	}
+	return true
+}
 
-	if len(a.tokens) < len(prefix) {
-		return false
+func lintTrustDir(dir string, sc tierScope) []string {
+	fi, err := os.Stat(dir)
+	switch {
+	case os.IsNotExist(err):
+		return []string{"trusted directory does not exist: " + dir}
+	case err != nil:
+		return []string{"trusted directory not readable: " + dir + " (" + err.Error() + ")"}
 	}
-	for i := range prefix {
-		if a.tokens[i].kind != tokLiteral {
-			return false
-		}
-		if i == 0 {
-			aCmd, dCmd := a.tokens[0].text, prefix[0]
-			dHasSlash := strings.ContainsRune(dCmd, '/')
-			aHasSlash := strings.ContainsRune(aCmd, '/')
-			switch {
-			case !dHasSlash && !aHasSlash:
-				if aCmd != dCmd {
-					return false
-				}
-			case !dHasSlash && aHasSlash:
-				if dCmd != filepath.Base(aCmd) {
-					return false
-				}
-			case dHasSlash && !aHasSlash:
-				return false
-			default:
-				if aCmd != dCmd {
-					return false
-				}
-			}
-		} else if a.tokens[i].text != prefix[i] {
-			return false
-		}
+	var out []string
+	if !fi.IsDir() {
+		out = append(out, "trusted path is not a directory: "+dir)
 	}
-	if trailingAny {
-		return true
+	// The fence is lexical, so the hook accepts such a symlink
+	// (docs/ARCHITECTURE.md "Residual risks").
+	base, baseErr := filepath.EvalSymlinks(sc.baseDir)
+	real, err := filepath.EvalSymlinks(dir)
+	if sc.project && baseErr == nil && err == nil && !insideFence(real, base) {
+		out = append(out, "trusted directory leads out of the project through a symlink: "+dir+" -> "+real)
 	}
-	return len(a.tokens) == len(prefix)
+	return out
 }
 
 func report(w io.Writer, findings []finding) int {
 	col := newColorer(w)
-	errors, warnings := 0, 0
+	count := map[level]int{}
 	for _, f := range findings {
-		f.file, f.msg = escapeHidden(f.file), escapeHidden(f.msg)
-		var lvl string
-		switch f.level {
-		case levelError:
-			errors++
-			lvl = col.error(f.level.String())
-		default:
-			warnings++
-			lvl = col.warning(f.level.String())
+		count[f.level]++
+		paint, at := col.warning, ""
+		if f.level == levelError {
+			paint = col.error
 		}
 		if f.line > 0 {
-			fmt.Fprintf(w, "%s:%d: %s: %s\n", f.file, f.line, lvl, f.msg)
-		} else {
-			fmt.Fprintf(w, "%s: %s: %s\n", f.file, lvl, f.msg)
+			at = fmt.Sprintf(":%d", f.line)
 		}
+		fmt.Fprintf(w, "%s%s: %s: %s\n", escapeHidden(f.file), at, paint(string(f.level)), escapeHidden(f.msg))
 	}
-	summary := fmt.Sprintf("%d error(s), %d warning(s)", errors, warnings)
-	if errors > 0 {
+	summary := fmt.Sprintf("%d error(s), %d warning(s)", count[levelError], count[levelWarn])
+	if count[levelError] > 0 {
 		fmt.Fprintln(w, col.error(summary))
 		return 1
 	}

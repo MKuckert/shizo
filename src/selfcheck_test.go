@@ -14,558 +14,233 @@ func skipIfRoot(t *testing.T) {
 	needs(t, os.Geteuid() != 0, "permission probes are meaningless as root")
 }
 
-func TestProbeFileNotWritable(t *testing.T) {
-	skipIfRoot(t)
-	dir := t.TempDir()
-	path := writeFile(t, dir, "rules", "sandbox nono\n")
-
-	if err := os.Chmod(path, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	notWritable, detail := probeFileNotWritable(path)
-	if !notWritable {
-		t.Errorf("read-only file: notWritable=false, detail=%q", detail)
-	}
-
-	if err := os.Chmod(path, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	notWritable, detail = probeFileNotWritable(path)
-	if notWritable {
-		t.Errorf("writable file: notWritable=true, detail=%q", detail)
-	}
-}
-
-func TestProbeDirWrite(t *testing.T) {
-	skipIfRoot(t)
-	dir := t.TempDir()
-
-	if err := os.Chmod(dir, 0o555); err != nil {
-		t.Fatal(err)
-	}
-	writable, detail := probeDirWrite(dir)
-	if writable {
-		t.Errorf("read-only dir: writable=true, detail=%q", detail)
-	}
-	if !strings.Contains(detail, "create failed") {
-		t.Errorf("detail = %q, want mention of create failed", detail)
-	}
-
-	if err := os.Chmod(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writable, detail = probeDirWrite(dir)
-	if !writable {
-		t.Errorf("writable dir: writable=false, detail=%q", detail)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".probe-0")); !os.IsNotExist(err) {
-		entries, _ := os.ReadDir(dir)
-		if len(entries) != 0 {
-			t.Errorf("probe file not cleaned up: %v", entries)
-		}
-	}
-}
-
-func setupWorkspace(t *testing.T, readOnly bool) string {
+func newSelfcheck(t *testing.T) *fixture {
 	t.Helper()
-	dir := t.TempDir()
-	writeFile(t, dir, ".git/config", "[core]\n")
-	os.MkdirAll(filepath.Join(dir, ".git", "hooks"), 0o755)
-	writeFile(t, dir, ".claude/settings.json", "{}\n")
-	writeFile(t, dir, ".shizo", "allow git status ANY\n")
-	if readOnly {
-		os.Chmod(filepath.Join(dir, ".git", "config"), 0o444)
-		os.Chmod(filepath.Join(dir, ".git", "hooks"), 0o555)
-		os.Chmod(filepath.Join(dir, ".claude", "settings.json"), 0o444)
-		os.Chmod(filepath.Join(dir, ".shizo"), 0o444)
+	f := newFixture(t)
+	t.Setenv("HOME", f.root)
+	f.write(true, "sandbox nono\nallow git status ANY\n")
+	for _, dir := range []string{"engine", "attestations", ".shizo/logs"} {
+		if err := os.MkdirAll(filepath.Join(f.root, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	return dir
+	f.engine("engine")
+	return f
 }
 
-func TestWorkspaceCheckResults(t *testing.T) {
-	empty := t.TempDir()
-	results := workspaceCheckResults(empty)
-	if len(results) != 4 {
-		t.Fatalf("got %d results, want 4", len(results))
+// checkResults compares name -> "kind pass|fail part of the detail"; checks not in want must pass.
+func checkResults(t *testing.T, results []checkResult, count int, want map[string]string) {
+	t.Helper()
+	if len(results) != count {
+		t.Errorf("got %d results, want %d", len(results), count)
 	}
-	byName := map[string]checkResult{}
 	for _, r := range results {
-		byName[r.Name] = r
-	}
-	for _, name := range []string{
-		".git/config not writable",
-		".git/hooks/ not writable",
-		".claude/settings.json not writable",
-		".shizo not writable",
-	} {
-		r, ok := byName[name]
+		w, ok := want[r.Name]
 		if !ok {
-			t.Errorf("missing check %q", name)
-			continue
+			w = string(r.Kind) + " pass"
 		}
-		if r.Kind != kindNA {
-			t.Errorf("%s: Kind=%q, want na (path absent)", name, r.Kind)
-		}
-		if !r.Pass {
-			t.Errorf("%s: missing path must pass, detail=%q", name, r.Detail)
-		}
-	}
-
-	partial := t.TempDir()
-	writeFile(t, partial, ".git/config", "[core]\n")
-	got := workspaceCheckResults(partial)
-	if len(got) != 4 {
-		t.Fatalf("got %d results, want 4", len(got))
-	}
-	for _, r := range got {
-		if r.Name == ".git/config not writable" {
-			if r.Kind != kindWarn {
-				t.Errorf(".git/config: Kind=%q, want warn (path exists)", r.Kind)
-			}
-		} else {
-			if r.Kind != kindNA {
-				t.Errorf("%s: Kind=%q, want na (path absent)", r.Name, r.Kind)
-			}
-			if !r.Pass {
-				t.Errorf("%s: missing path must pass, detail=%q", r.Name, r.Detail)
-			}
+		delete(want, r.Name)
+		kind, rest, _ := strings.Cut(w, " ")
+		verdict, detail, _ := strings.Cut(rest, " ")
+		if string(r.Kind) != kind || r.Pass != (verdict == "pass") || !strings.Contains(r.Detail, detail) {
+			t.Errorf("%+v, want %s", r, w)
 		}
 	}
-
-	wt := t.TempDir()
-	writeFile(t, wt, ".git", "gitdir: /other/repo/.git/worktrees/wt\n")
-	got = workspaceCheckResults(wt)
-	for _, r := range got {
-		if r.Kind != kindNA || !r.Pass {
-			t.Errorf("%s: Kind=%q Pass=%v, want na pass in worktree layout (detail=%q)", r.Name, r.Kind, r.Pass, r.Detail)
-		}
-	}
-
-	loop := t.TempDir()
-	os.MkdirAll(filepath.Join(loop, ".claude"), 0o755)
-	if err := os.Symlink("settings.json", filepath.Join(loop, ".claude", "settings.json")); err != nil {
-		t.Fatal(err)
-	}
-	got = workspaceCheckResults(loop)
-	for _, r := range got {
-		if r.Name != ".claude/settings.json not writable" {
-			continue
-		}
-		if r.Kind == kindNA || r.Pass {
-			t.Errorf("%s: Kind=%q Pass=%v, want failed advisory check", r.Name, r.Kind, r.Pass)
-		}
-		if !strings.Contains(r.Detail, "cannot stat") {
-			t.Errorf("%s: detail=%q, want cannot stat diagnostic", r.Name, r.Detail)
-		}
+	for name := range want {
+		t.Errorf("no check %q", name)
 	}
 }
 
-func TestWorkspaceCheckResultsPermissions(t *testing.T) {
+const (
+	gitConfig = ".git/config not writable"
+	gitHooks  = ".git/hooks/ not writable"
+	settings  = ".claude/settings.json not writable"
+	projTier  = ".shizo not writable"
+)
+
+func TestWorkspaceChecks(t *testing.T) {
+	full := func(t *testing.T, dir string) {
+		writeFile(t, dir, ".git/config", "[core]\n")
+		writeFile(t, dir, ".git/hooks/pre-commit", "#!/bin/sh\n")
+		writeFile(t, dir, ".claude/settings.json", "{}\n")
+		writeFile(t, dir, ".shizo", "allow git status ANY\n")
+	}
+	readOnly := func(t *testing.T, dir string) {
+		full(t, dir)
+		for path, mode := range map[string]os.FileMode{".git/config": 0o444, ".git/hooks/pre-commit": 0o444,
+			".git/hooks": 0o555, ".claude/settings.json": 0o444, ".shizo": 0o444} {
+			chmod(t, mode, filepath.Join(dir, path))
+		}
+	}
+	const absent = "na pass path does not exist"
+	const ok, opened = "warn pass open for write failed", "warn fail opened for write"
+	for _, c := range []struct {
+		name                       string
+		asRoot                     bool
+		setup                      func(t *testing.T, dir string)
+		config, hooks, sett, shizo string
+	}{
+		{"empty", true, func(*testing.T, string) {}, absent, absent, absent, absent},
+		{"worktree", true, func(t *testing.T, dir string) { writeFile(t, dir, ".git", "gitdir: /other/repo/.git/worktrees/wt\n") },
+			absent, absent, absent, absent},
+		{"link loop", true, func(t *testing.T, dir string) {
+			writeFile(t, dir, ".claude/x", "")
+			if err := os.Symlink("settings.json", dir+"/.claude/settings.json"); err != nil {
+				t.Fatal(err)
+			}
+		}, absent, absent, "warn fail cannot stat", absent},
+		{"writable", false, full, opened, "warn fail created and removed", opened, opened + " without error (informational: a tampered project tier flips its attestation"},
+		{"read-only", false, readOnly, ok, "warn pass directory and existing hooks are read-only", ok, ok},
+		{"no search permission", false, func(t *testing.T, dir string) {
+			full(t, dir)
+			chmod(t, 0o000, dir+"/.claude")
+		}, opened, "warn fail created", "warn fail cannot stat", opened},
+		{"writable hook", false, func(t *testing.T, dir string) {
+			readOnly(t, dir)
+			chmod(t, 0o644, dir+"/.git/hooks/pre-commit")
+		}, ok, "warn fail hook pre-commit is writable", ok, ok},
+		{"linked writable hook", false, func(t *testing.T, dir string) {
+			readOnly(t, dir)
+			chmod(t, 0o755, dir+"/.git/hooks")
+			if err := os.Symlink(writeFile(t, t.TempDir(), "evil-hook", ""), dir+"/.git/hooks/post-commit"); err != nil {
+				t.Fatal(err)
+			}
+			chmod(t, 0o555, dir+"/.git/hooks")
+		}, ok, "warn fail hook post-commit is writable", ok, ok},
+		{"unreadable hooks", false, func(t *testing.T, dir string) {
+			readOnly(t, dir)
+			chmod(t, 0o000, dir+"/.git/hooks")
+		}, ok, "warn fail cannot enumerate hooks", ok, ok},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if !c.asRoot {
+				skipIfRoot(t)
+			}
+			dir := t.TempDir()
+			c.setup(t, dir)
+			results := workspaceCheckResults(dir)
+			checkResults(t, results, 4, map[string]string{gitConfig: c.config, gitHooks: c.hooks, settings: c.sett, projTier: c.shizo})
+			for _, r := range results {
+				if r.Pass && strings.Contains(r.Detail, "attestation") {
+					t.Errorf("unexpected attestation note: %+v", r)
+				}
+			}
+			if left, _ := filepath.Glob(dir + "/.git/hooks/.probe-*"); left != nil {
+				t.Errorf("probe file not cleaned up: %s", left)
+			}
+		})
+	}
+}
+
+func TestSelfcheckResults(t *testing.T) {
 	skipIfRoot(t)
+	f := newSelfcheck(t)
+	const writable = "hard fail created and removed"
+	open := map[string]string{
+		"sandboxed (NONO_CAP_FILE set)": "hard fail",
+		"global/rules not writable":     "hard fail opened for write",
+		"global/ not writable":          writable,
+		"engine/ not writable":          writable,
+		"attestations/ not writable":    "hard fail",
+		"logs/ writable":                "hard pass created and removed",
+	}
+	checkResults(t, selfcheckResults(f.root), 9, open)
 
-	dir := setupWorkspace(t, false)
-	results := workspaceCheckResults(dir)
-	byName := map[string]checkResult{}
+	t.Setenv("NONO_CAP_FILE", "/fake")
+	chmod(t, 0o444, f.root+"/global/rules")
+	chmod(t, 0o555, f.root+"/global", f.root+"/engine", f.root+"/attestations", f.root)
+	checkResults(t, selfcheckResults(f.root), 9, nil)
+
+	chmod(t, 0o555, f.root+"/.shizo/logs")
+	swap(t, &euidFn, func() int { return 0 })
+	checkResults(t, selfcheckResults(f.root), 9, map[string]string{
+		"not running as root": "hard fail euid=0", "logs/ writable": "hard fail create failed",
+	})
+
+	empty := t.TempDir()
+	results := selfcheckResults(empty)
 	for _, r := range results {
-		byName[r.Name] = r
-	}
-	for name, r := range byName {
-		if r.Kind != kindWarn {
-			t.Errorf("%s: Kind=%q, want warn-level probe of an existing path", name, r.Kind)
+		if (r.Name == "global/rules readable" || r.Name == "config loads clean") && r.Pass {
+			t.Errorf("without rules: %+v", r)
 		}
-		if r.Pass {
-			t.Errorf("%s: writable path reported Pass=true, detail=%q", name, r.Detail)
-		}
-	}
-	if !strings.Contains(byName[".shizo not writable"].Detail, "attestation") {
-		t.Errorf(".shizo writable detail should mention the attestation backstop: %q",
-			byName[".shizo not writable"].Detail)
-	}
-
-	roDir := setupWorkspace(t, true)
-	for _, r := range workspaceCheckResults(roDir) {
-		if !r.Pass {
-			t.Errorf("%s: read-only path reported Pass=false, detail=%q", r.Name, r.Detail)
-		}
-		if strings.Contains(r.Detail, "attestation") {
-			t.Errorf("%s: unexpected attestation note in passing detail %q", r.Name, r.Detail)
-		}
-	}
-
-	eacces := t.TempDir()
-	os.MkdirAll(filepath.Join(eacces, ".claude"), 0o755)
-	os.Chmod(filepath.Join(eacces, ".claude"), 0o000)
-	t.Cleanup(func() { os.Chmod(filepath.Join(eacces, ".claude"), 0o755) })
-	for _, r := range workspaceCheckResults(eacces) {
-		if r.Name != ".claude/settings.json not writable" {
-			continue
-		}
-		if r.Kind == kindNA || r.Pass {
-			t.Errorf("%s: Kind=%q Pass=%v, want failed advisory check", r.Name, r.Kind, r.Pass)
-		}
-		if !strings.Contains(r.Detail, "cannot stat") {
-			t.Errorf("%s: detail=%q, want cannot stat diagnostic", r.Name, r.Detail)
-		}
-	}
-
-	hooksDir := setupWorkspace(t, false)
-	writeFile(t, hooksDir, ".git/hooks/pre-commit", "#!/bin/sh\n")
-	os.Chmod(filepath.Join(hooksDir, ".git", "hooks"), 0o555)
-	t.Cleanup(func() { os.Chmod(filepath.Join(hooksDir, ".git", "hooks"), 0o755) })
-	got := workspaceCheckResults(hooksDir)
-	for _, r := range got {
-		if r.Name != ".git/hooks/ not writable" {
-			continue
-		}
-		if r.Pass {
-			t.Errorf("%s: writable hook in read-only dir reported Pass=true, detail=%q", r.Name, r.Detail)
-		}
-		if !strings.Contains(r.Detail, "pre-commit is writable") {
-			t.Errorf("%s: detail=%q, want the writable hook named", r.Name, r.Detail)
-		}
-	}
-
-	symlinkDir := setupWorkspace(t, false)
-	target := writeFile(t, t.TempDir(), "evil-hook", "#!/bin/sh\n")
-	if err := os.Symlink(target, filepath.Join(symlinkDir, ".git", "hooks", "post-commit")); err != nil {
-		t.Fatal(err)
-	}
-	os.Chmod(filepath.Join(symlinkDir, ".git", "hooks"), 0o555)
-	t.Cleanup(func() { os.Chmod(filepath.Join(symlinkDir, ".git", "hooks"), 0o755) })
-	got = workspaceCheckResults(symlinkDir)
-	for _, r := range got {
-		if r.Name != ".git/hooks/ not writable" {
-			continue
-		}
-		if r.Pass {
-			t.Errorf("%s: symlink to writable hook reported Pass=true, detail=%q", r.Name, r.Detail)
-		}
-		if !strings.Contains(r.Detail, "post-commit is writable") {
-			t.Errorf("%s: detail=%q, want the symlinked hook named", r.Name, r.Detail)
-		}
-	}
-
-	cleanHooks := setupWorkspace(t, false)
-	roHook := writeFile(t, cleanHooks, ".git/hooks/pre-commit", "#!/bin/sh\n")
-	os.Chmod(roHook, 0o444)
-	os.Chmod(filepath.Join(cleanHooks, ".git", "hooks"), 0o555)
-	t.Cleanup(func() { os.Chmod(filepath.Join(cleanHooks, ".git", "hooks"), 0o755) })
-	got = workspaceCheckResults(cleanHooks)
-	for _, r := range got {
-		if r.Name != ".git/hooks/ not writable" {
-			continue
-		}
-		if !r.Pass {
-			t.Errorf("%s: read-only dir and hooks reported Pass=false, detail=%q", r.Name, r.Detail)
-		}
-	}
-
-	noRead := setupWorkspace(t, true)
-	os.Chmod(filepath.Join(noRead, ".git", "hooks"), 0o000)
-	t.Cleanup(func() { os.Chmod(filepath.Join(noRead, ".git", "hooks"), 0o555) })
-	got = workspaceCheckResults(noRead)
-	for _, r := range got {
-		if r.Name != ".git/hooks/ not writable" {
-			continue
-		}
-		if r.Pass {
-			t.Errorf("%s: unreadable hooks dir reported Pass=true, detail=%q", r.Name, r.Detail)
-		}
-		if !strings.Contains(r.Detail, "cannot enumerate hooks") {
-			t.Errorf("%s: detail=%q, want enumeration diagnostic", r.Name, r.Detail)
-		}
-	}
-}
-
-func TestSelfcheckExitCode(t *testing.T) {
-	hard := []checkResult{{Name: "a", Kind: kindHard, Pass: false}, {Name: "b", Kind: kindHard, Pass: true}}
-	if got := selfcheckExitCode(hard, false); got != 1 {
-		t.Errorf("hard failure: exit=%d, want 1", got)
-	}
-	warn := []checkResult{{Name: "a", Kind: kindWarn, Pass: false}, {Name: "b", Kind: kindHard, Pass: true}}
-	if got := selfcheckExitCode(warn, false); got != 0 {
-		t.Errorf("warn-only failure without --strict: exit=%d, want 0", got)
-	}
-	if got := selfcheckExitCode(warn, true); got != 1 {
-		t.Errorf("warn failure with --strict: exit=%d, want 1", got)
-	}
-	ok := []checkResult{{Name: "a", Kind: kindHard, Pass: true}, {Name: "b", Kind: kindNA, Pass: true}}
-	if got := selfcheckExitCode(ok, true); got != 0 {
-		t.Errorf("all pass: exit=%d, want 0", got)
-	}
-}
-
-func TestRunSelfcheckWorkspaceFlag(t *testing.T) {
-	setupSelfcheck(t)
-	ws := t.TempDir()
-
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--workspace", ws}, &out, &errb)
-	if rc != 1 {
-		t.Errorf("rc=%d, want 1 (unsandboxed install probes fail)", rc)
-	}
-	for _, name := range []string{".git/config not writable", ".shizo not writable"} {
-		if !strings.Contains(out.String(), name) {
-			t.Errorf("output missing %q: %q", name, out.String())
-		}
-	}
-	if !strings.Contains(out.String(), "N/A") {
-		t.Errorf("empty workspace should report N/A: %q", out.String())
-	}
-
-	writable := setupWorkspace(t, false)
-	out.Reset()
-	rc = runSelfcheck([]string{"--workspace", writable}, &out, &errb)
-	if !strings.Contains(out.String(), "WARN .git/config not writable") {
-		t.Errorf("writable path should render WARN: %q", out.String())
-	}
-
-	rc = runSelfcheck([]string{"--workspace"}, &out, &errb)
-	if rc != 2 {
-		t.Errorf("--workspace with no value: rc=%d, want 2", rc)
-	}
-}
-
-func TestRunSelfcheckStrictFlag(t *testing.T) {
-	setupSelfcheck(t)
-	ws := setupWorkspace(t, false)
-
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--workspace", ws, "--strict"}, &out, &errb)
-	if rc != 1 {
-		t.Errorf("rc=%d, want 1", rc)
-	}
-	if !strings.Contains(out.String(), "FAIL .git/config not writable") {
-		t.Errorf("--strict should render the writable path as FAIL: %q", out.String())
-	}
-	if strings.Contains(out.String(), "WARN") {
-		t.Errorf("--strict output should not contain WARN: %q", out.String())
-	}
-
-	var help bytes.Buffer
-	rc = runSelfcheck([]string{"--help"}, &help, &errb)
-	if rc != 0 || !strings.Contains(help.String(), "--workspace") ||
-		!strings.Contains(help.String(), "--strict") {
-		t.Errorf("help: rc=%d, missing flags: %q", rc, help.String())
 	}
 }
 
 func TestConfigLoadErrors(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, "global/rules", "sandbox nono\nallow git status ANY\n")
-	if errs := configLoadErrors(root); len(errs) != 0 {
-		t.Errorf("clean config: errs=%v", errs)
+	f := newFixture(t)
+	for rules, want := range map[string]string{
+		"sandbox nono\nallow git status ANY\n":               "",
+		"sandbox nono\nallow eval ANY\n":                     "", // only a warning
+		"sandbox nono\nbogus directive\nallow a ANY b ANY\n": "line 2: unknown directive: bogus directive|line 3: at most one ANY",
+	} {
+		f.write(true, rules)
+		got := configLoadErrors(f.root)
+		if want == "" && got != nil || want != "" && (len(got) != 2 || !strings.HasPrefix(strings.Join(got, "|"), want)) {
+			t.Errorf("%q: errors %q, want %q", rules, got, want)
+		}
 	}
-
-	root2 := t.TempDir()
-	writeFile(t, root2, "global/rules", "sandbox nono\nbogus directive\n")
-	if errs := configLoadErrors(root2); len(errs) == 0 {
-		t.Error("broken config: expected errors, got none")
-	}
-
-	root3 := t.TempDir()
-	if errs := configLoadErrors(root3); len(errs) == 0 {
-		t.Error("missing config: expected errors, got none")
-	}
-}
-
-func setupSelfcheck(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	writeFile(t, root, "global/rules", "sandbox nono\nallow git status ANY\n")
-	if err := os.MkdirAll(filepath.Join(root, "engine"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "attestations"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	old := installExe
-	installExe = func() (string, error) { return filepath.Join(root, "engine", "shizo"), nil }
-	t.Cleanup(func() { installExe = old })
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("HOME", root)
-	if err := os.MkdirAll(filepath.Join(root, ".shizo", "logs"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
-func TestSelfcheckResultsOutsideSandbox(t *testing.T) {
-	root := setupSelfcheck(t)
-	t.Setenv("NONO_CAP_FILE", "")
-
-	results := selfcheckResults(root)
-	byName := map[string]checkResult{}
-	for _, r := range results {
-		byName[r.Name] = r
-	}
-
-	if !byName["not running as root"].Pass {
-		t.Error("not-root check should pass for non-root user")
-	}
-	if byName["sandboxed (NONO_CAP_FILE set)"].Pass {
-		t.Error("sandboxed check should fail without NONO_CAP_FILE")
-	}
-	if !byName["global/rules readable"].Pass {
-		t.Error("global/rules readable should pass")
-	}
-	if !byName["logs/ writable"].Pass {
-		t.Errorf("logs/ writable should pass: %+v", byName["logs/ writable"])
-	}
-	if !byName["config loads clean"].Pass {
-		t.Errorf("config loads clean should pass: %+v", byName["config loads clean"])
-	}
-	if len(results) != 9 {
-		t.Errorf("got %d results, want 9", len(results))
-	}
-}
-
-func TestSelfcheckRootCheckFails(t *testing.T) {
-	root := setupSelfcheck(t)
-
-	old := euidFn
-	euidFn = func() int { return 0 }
-	defer func() { euidFn = old }()
-
-	results := selfcheckResults(root)
-	byName := map[string]checkResult{}
-	for _, r := range results {
-		byName[r.Name] = r
-	}
-	r := byName["not running as root"]
-	if r.Pass {
-		t.Error("not-root check should fail when euid=0")
-	}
-	if r.Detail != "euid=0" {
-		t.Errorf("detail=%q, want euid=0", r.Detail)
+	if got := configLoadErrors(t.TempDir()); len(got) != 1 || !strings.Contains(got[0], "unreadable") {
+		t.Errorf("missing config: %q", got)
 	}
 }
 
 func TestRenderSelfcheck(t *testing.T) {
-	var b bytes.Buffer
-	results := []checkResult{
-		{Name: "a", Kind: kindHard, Pass: true},
-		{Name: "b", Kind: kindWarn, Pass: false, Detail: "opened for write"},
-		{Name: "c", Kind: kindNA, Pass: true},
-	}
-	renderSelfcheck(&b, results, false)
-	s := b.String()
-	for _, want := range []string{
-		"PASS a",
-		"WARN b  (opened for write)",
-		"N/A  c",
-		"selfcheck: PASS (1 warning)",
+	passed := checkResult{Name: "a", Kind: kindHard, Pass: true}
+	warned := checkResult{Name: "b", Kind: kindWarn, Detail: "opened for write"}
+	absent := checkResult{Name: "c", Kind: kindNA, Pass: true}
+	failed := checkResult{Name: "d", Kind: kindHard}
+	for _, c := range []struct {
+		results []checkResult
+		strict  bool
+		rc      int
+		want    string
+	}{
+		{[]checkResult{passed}, false, 0, "PASS a\nselfcheck: PASS\n"},
+		{[]checkResult{passed, absent}, true, 0, "PASS a\nN/A  c\nselfcheck: PASS\n"},
+		{[]checkResult{passed, warned, absent}, false, 0, "PASS a\nWARN b  (opened for write)\nN/A  c\nselfcheck: PASS (1 warning)\n"},
+		{[]checkResult{warned, warned}, false, 0, "WARN b  (opened for write)\nWARN b  (opened for write)\nselfcheck: PASS (2 warnings)\n"},
+		{[]checkResult{passed, warned}, true, 1, "PASS a\nFAIL b  (opened for write)\nselfcheck: FAIL\n"},
+		{[]checkResult{failed, passed}, false, 1, "FAIL d\nPASS a\nselfcheck: FAIL\n"},
 	} {
-		if !strings.Contains(s, want) {
-			t.Errorf("render missing %q:\n%s", want, s)
+		var b bytes.Buffer
+		renderSelfcheck(&b, c.results, c.strict)
+		if rc := selfcheckExitCode(c.results, c.strict); b.String() != c.want || rc != c.rc {
+			t.Errorf("rc=%d, want %d\n%s\nwant\n%s", rc, c.rc, b.String(), c.want)
 		}
-	}
-
-	b.Reset()
-	renderSelfcheck(&b, append(results, checkResult{Name: "d", Kind: kindWarn, Pass: false}), false)
-	if !strings.Contains(b.String(), "selfcheck: PASS (2 warnings)") {
-		t.Errorf("want plural warning count:\n%s", b.String())
-	}
-	b.Reset()
-	renderSelfcheck(&b, []checkResult{{Name: "a", Kind: kindHard, Pass: true}}, false)
-	if s := b.String(); !strings.Contains(s, "selfcheck: PASS") || strings.Contains(s, "warning") {
-		t.Errorf("clean run should have no warning count:\n%s", s)
-	}
-
-	b.Reset()
-	renderSelfcheck(&b, results, true)
-	s = b.String()
-	for _, want := range []string{"FAIL b", "selfcheck: FAIL"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("strict render missing %q:\n%s", want, s)
-		}
-	}
-	if strings.Contains(s, "WARN") {
-		t.Errorf("strict render should not contain WARN:\n%s", s)
 	}
 }
 
-func TestRunSelfcheckJSON(t *testing.T) {
-	setupSelfcheck(t)
-	t.Setenv("NONO_CAP_FILE", "/fake")
+func TestRunSelfcheck(t *testing.T) {
+	skipIfRoot(t)
+	f := newSelfcheck(t)
+	f.run(1, "N/A  "+gitConfig, "", "selfcheck", "--workspace", t.TempDir())
+	writeFile(t, f.proj, ".git/config", "")
+	f.run(1, "WARN "+gitConfig, "", "selfcheck", "--workspace", f.proj)
+	f.run(1, "WARN "+gitConfig, "", "selfcheck")
+	if f.run(1, "FAIL "+gitConfig, "", "selfcheck", "--workspace", f.proj, "--strict"); strings.Contains(f.out, "WARN") {
+		t.Errorf("--strict output should not contain WARN: %q", f.out)
+	}
+	f.run(1, "PASS config loads clean", "", "selfcheck", "--root", f.root)
+	f.run(1, "FAIL config loads clean", "", "selfcheck", "--root", t.TempDir())
+	for _, flag := range []string{"--root", "--workspace"} {
+		f.run(2, "", flag+" requires a value", "selfcheck", flag)
+		f.run(0, flag+" DIR", "", "selfcheck", "--help")
+	}
+	f.run(0, "--strict", "", "selfcheck", "--help")
+	f.run(2, "", "unknown argument", "selfcheck", "--bogus")
 
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--json"}, &out, &errb)
-	if rc != 1 {
-		t.Errorf("rc=%d, want 1 (unsandboxed writes succeed)", rc)
+	f.run(1, "", "", "selfcheck", "--json")
+	var results []map[string]any
+	if err := json.Unmarshal([]byte(f.out), &results); err != nil || len(results) != 13 {
+		t.Fatalf("%d results, %v\n%s", len(results), err, f.out)
 	}
-	var results []checkResult
-	if err := json.Unmarshal(out.Bytes(), &results); err != nil {
-		t.Fatalf("bad JSON: %v\n%s", err, out.String())
-	}
-	if len(results) == 0 {
-		t.Fatal("no results")
-	}
-}
-
-func TestCheckResultJSONShape(t *testing.T) {
-	for kind, want := range map[checkKind]string{kindHard: "hard", kindWarn: "warn", kindNA: "na"} {
-		b, err := json.Marshal(checkResult{Name: "x", Pass: true, Kind: kind})
-		if err != nil {
-			t.Fatal(err)
+	for i, want := range map[int]string{
+		0:  `{"kind":"hard","name":"not running as root","pass":true}`,
+		9:  `{"detail":"opened for write without error","kind":"warn","name":".git/config not writable","pass":false}`,
+		10: `{"detail":"path does not exist","kind":"na","name":".git/hooks/ not writable","pass":true}`,
+	} {
+		if got, _ := json.Marshal(results[i]); string(got) != want {
+			t.Errorf("got %s, want %s", got, want)
 		}
-		var m map[string]any
-		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatal(err)
-		}
-		if m["kind"] != want {
-			t.Errorf("kind=%s: JSON kind=%v, want %q: %s", kind, m["kind"], want, b)
-		}
-		if _, ok := m["detail"]; ok {
-			t.Errorf("kind=%s: empty detail should be omitted: %s", kind, b)
-		}
-	}
-
-	b, _ := json.Marshal(checkResult{Name: "x", Pass: true, Kind: kindNA})
-	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := m["warn"]; ok {
-		t.Errorf("warn should no longer be emitted: %s", b)
-	}
-	if _, ok := m["na"]; ok {
-		t.Errorf("na should no longer be emitted: %s", b)
-	}
-}
-
-func TestRunSelfcheckHelp(t *testing.T) {
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--help"}, &out, &errb)
-	if rc != 0 || !strings.Contains(out.String(), "usage: shizo selfcheck") {
-		t.Errorf("help: rc=%d out=%q", rc, out.String())
-	}
-}
-
-func TestRunSelfcheckUnknownArg(t *testing.T) {
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--bogus"}, &out, &errb)
-	if rc != 2 || !strings.Contains(errb.String(), "unknown argument") {
-		t.Errorf("unknown arg: rc=%d err=%q", rc, errb.String())
-	}
-}
-
-func TestRunSelfcheckRootFlag(t *testing.T) {
-	root := t.TempDir()
-	writeFile(t, root, "global/rules", "sandbox nono\n")
-	t.Setenv("HOME", t.TempDir())
-
-	var out, errb bytes.Buffer
-	rc := runSelfcheck([]string{"--root", root}, &out, &errb)
-	if rc != 1 {
-		t.Errorf("rc=%d, want 1", rc)
-	}
-	if !strings.Contains(out.String(), "global/rules readable") {
-		t.Errorf("output missing checks: %q", out.String())
-	}
-
-	rc = runSelfcheck([]string{"--root"}, &out, &errb)
-	if rc != 2 {
-		t.Errorf("--root with no value: rc=%d, want 2", rc)
 	}
 }

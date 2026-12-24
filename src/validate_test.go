@@ -1,143 +1,58 @@
 package main
 
 import (
-	"bytes"
+	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func countLevels(fs []finding) (errs, warns int) {
-	for _, f := range fs {
-		if f.level == levelError {
-			errs++
-		} else {
-			warns++
+func TestValidateFile(t *testing.T) {
+	f := newFixture(t)
+	mkExe(t, f.proj, "node_modules/.bin/tool")
+	for link, target := range map[string]string{"in": "node_modules", "out": f.bin} {
+		if err := os.Symlink(target, f.proj+"/"+link); err != nil {
+			t.Fatal(err)
 		}
 	}
-	return
-}
-
-func hasMsg(fs []finding, sub string) bool {
-	for _, f := range fs {
-		if strings.Contains(f.msg, sub) {
-			return true
+	global := tierScope{}
+	off, underCwd := tierScope{true, "off", f.proj}, tierScope{true, "under-cwd", f.proj}
+	const dead, shadowed = "warning: rule has no effect", "rule is fully shadowed by deny rule"
+	for _, c := range []struct {
+		name, body string
+		sc         tierScope
+		want       []string // "line level: part of the message", all findings in order
+	}{
+		{"clean", "returntype decision\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY\nask rm HAS -rf\n", global, nil},
+		{"no sandbox", "trust $BIN\nallow ls ANY\n", global, []string{"0 error: global tier must declare a sandbox directive"}},
+		{"no sandbox needed", "deny ls ANY\n", off, nil},
+		{"every error", "sandbox nono\nallow git status ANY\nwat is this\nallow ls ANY\nallow git ANY ANY\n", global,
+			[]string{"3 error: unknown directive: wat", "5 error: "}},
+		{"dead rules", "sandbox nono\nallow eval ANY\ndeny env ANY\nallow cd ANY\n", global,
+			[]string{"2 " + dead + `: "eval" is unconditionally denied`, "3 " + dead + `: "env" is uncond`, "4 " + dead + `: "cd" is a safe builtin`}},
+		{"shadowed", "sandbox nono\ndeny git push ANY\nallow git push --force\nallow git status ANY\nask git push -f\n", global,
+			[]string{"3 warning: allow " + shadowed, "5 warning: ask " + shadowed}},
+		{"duplicate", "sandbox nono\nallow a\nallow a\n", global, []string{"3 warning: duplicate rule (first seen on line 2): allow a"}},
+		{"dead STDIN rule", "stdin deny\nsandbox nono\nallow STDIN grep ANY\n", global, []string{"3 warning: STDIN allow rule has no effect"}},
+		{"missing trust dir", "sandbox nono\ntrust /not/here/xyz\nallow ls ANY\n", global,
+			[]string{"2 warning: trusted directory does not exist: /not/here/xyz"}},
+		{"ignored in a project", "trust node_modules\nreturntype automode\nstdin deny\ndeny rm ANY\n", off,
+			[]string{"1 warning: project trust is ignored: the global project-trust gate is off", "2 warning: directive ignored in project tier", "3 warning: directive ignored in project tier"}},
+		{"outside the fence", "trust /tmp/evil\n", underCwd, []string{"1 warning: project trust is ignored: the directory must be inside the project directory"}},
+		{"honored but missing", "trust nope\n", underCwd, []string{"1 warning: trusted directory does not exist"}},
+		{"honored", "trust node_modules/.bin\ntrust in\n", underCwd, nil},
+		{"through a symlink", "trust out\n", underCwd, []string{"1 warning: trusted directory leads out of the project"}},
+		{"malformed trust", "trust node_modules/.bin extra\ntrust ''\ntrust\n", underCwd,
+			[]string{"1 warning: project trust is ignored: malformed line", "2 warning: project trust is ignored: malformed line", "3 warning: project trust is ignored: malformed line"}},
+	} {
+		got := validateFile("rules", f.expand(c.body), c.sc)
+		ok := len(got) == len(c.want)
+		for i := 0; ok && i < len(got); i++ {
+			ok = strings.HasPrefix(fmt.Sprintf("%d %s: %s", got[i].line, got[i].level, got[i].msg), c.want[i])
 		}
-	}
-	return false
-}
-
-func findingAtLine(fs []finding, line int) (finding, bool) {
-	for _, f := range fs {
-		if f.line == line {
-			return f, true
+		if !ok {
+			t.Errorf("%s:\n got %v\nwant %q", c.name, got, c.want)
 		}
-	}
-	return finding{}, false
-}
-
-func TestValidateClean(t *testing.T) {
-	dir := t.TempDir()
-	body := "returntype decision\nsandbox nono\ntrust " + dir + "\nallow git status ANY\ndeny git push ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if errs, warns := countLevels(fs); errs != 0 || warns != 0 {
-		t.Errorf("clean config produced findings: %+v", fs)
-	}
-}
-
-func TestValidateRequiresSandbox(t *testing.T) {
-	body := "trust /opt/x\nallow ls ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "must declare a sandbox directive") {
-		t.Errorf("expected missing-sandbox error: %+v", fs)
-	}
-	if errs, _ := countLevels(fs); errs != 1 {
-		t.Errorf("missing sandbox should be an error: %+v", fs)
-	}
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", body)
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("missing sandbox should deny all")
-	}
-	fs = validateFile(".shizo", body, tierScope{true, "off", t.TempDir()})
-	if hasMsg(fs, "must declare a sandbox directive") {
-		t.Errorf("project tier must not require sandbox: %+v", fs)
-	}
-}
-
-func TestValidateReportsAllErrors(t *testing.T) {
-	body := "sandbox nono\nallow git status ANY\nwat is this\nallow ls ANY\nallow git ANY ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	errs, _ := countLevels(fs)
-	if errs != 2 {
-		t.Fatalf("want 2 errors, got %d: %+v", errs, fs)
-	}
-	if _, ok := findingAtLine(fs, 3); !ok {
-		t.Error("missing error on line 3")
-	}
-	if _, ok := findingAtLine(fs, 5); !ok {
-		t.Error("missing error on line 5")
-	}
-}
-
-func TestValidateDeadRules(t *testing.T) {
-	body := "sandbox nono\nallow eval ANY\ndeny env ANY\nallow cd ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "unconditionally denied") {
-		t.Error("expected uncond-deny dead-rule warning")
-	}
-	if !hasMsg(fs, "safe builtin") {
-		t.Error("expected safe-builtin dead-rule warning")
-	}
-	if errs, _ := countLevels(fs); errs != 0 {
-		t.Errorf("dead rules should warn, not error: %+v", fs)
-	}
-}
-
-func TestValidateShadow(t *testing.T) {
-	body := "sandbox nono\ndeny git push ANY\nallow git push --force\nallow git status ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "fully shadowed") {
-		t.Errorf("expected shadow warning: %+v", fs)
-	}
-	for _, f := range fs {
-		if strings.Contains(f.msg, "git status") {
-			t.Errorf("false-positive shadow warning: %+v", f)
-		}
-	}
-}
-
-func TestValidateShadowedAsk(t *testing.T) {
-	body := "sandbox nono\ndeny git push ANY\nask git push --force\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "ask rule is fully shadowed") {
-		t.Errorf("expected shadow warning for ask rule: %+v", fs)
-	}
-}
-
-func TestValidateIgnoredDirectiveProjectTier(t *testing.T) {
-	body := "trust /opt/x\nreturntype automode\ndeny rm ANY\n"
-	fs := validateFile(".shizo", body, tierScope{true, "off", t.TempDir()})
-	if !hasMsg(fs, "directive ignored in project tier") {
-		t.Errorf("expected ignored-directive warnings: %+v", fs)
-	}
-	if !hasMsg(fs, "project-trust gate is off") {
-		t.Errorf("expected project-trust gate warning: %+v", fs)
-	}
-	if errs, _ := countLevels(fs); errs != 0 {
-		t.Errorf("ignored directives should warn, not error: %+v", fs)
-	}
-}
-
-func TestValidateMissingTrustDir(t *testing.T) {
-	body := "sandbox nono\ntrust /definitely/not/here/xyz\nallow ls ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "does not exist") {
-		t.Errorf("expected missing trust-dir warning: %+v", fs)
-	}
-	if f, ok := findingAtLine(fs, 2); !ok || !strings.Contains(f.msg, "not/here") {
-		t.Errorf("trust warning should anchor to line 2: %+v", fs)
 	}
 }
 
@@ -170,203 +85,34 @@ func TestDenyShadowsAllow(t *testing.T) {
 	}
 }
 
-func TestRunValidateExplicitPath(t *testing.T) {
-	dir := t.TempDir()
-	good := writeFile(t, dir, "good", "sandbox nono\nallow ls ANY\n")
-	var out, errOut bytes.Buffer
-	if rc := runValidate([]string{good}, &out, &errOut); rc != 0 {
-		t.Errorf("clean file should exit 0, got %d: %s", rc, out.String())
-	}
+func TestRunValidate(t *testing.T) {
+	f := newFixture(t)
+	f.run(1, "unreadable", "", "validate")
+	f.run(2, "", "", "validate", "--bogus")
+	good := writeFile(t, f.root, "good", "sandbox nono\nallow ls ANY\n")
+	f.run(0, "", "", "validate", good) // only the named file, not the missing global tier
 
-	bad := writeFile(t, dir, "bad", "sandbox nono\nallow ls ANY\nwat is this\n")
-	out.Reset()
-	if rc := runValidate([]string{bad}, &out, &errOut); rc != 1 {
-		t.Errorf("bad file should exit 1, got %d: %s", rc, out.String())
-	}
-	if !strings.Contains(out.String(), "bad:3: error:") {
-		t.Errorf("expected file:line: error output, got %q", out.String())
+	f.write(true, "sandbox nono\nallow ls ANY\n")
+	f.run(0, "$PROJ/.shizo: not present, skipped\n0 error(s), 0 warning(s)\n", "", "validate")
+	bad := writeFile(t, f.root, "bad", "sandbox nono\nallow ls ANY\nwat is this\n")
+	f.run(1, "bad:3: error:", "", "validate", bad)
+
+	writeFile(t, f.proj, "node_modules/x", "")
+	rules := writeFile(t, f.proj, ".shizo", "sandbox nono\ntrust /opt/x\n")
+	f.run(0, "", "", "validate", rules)
+	f.run(0, "project-trust gate is off", "", "validate", "--project", rules)
+	f.write(true, "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n")
+	f.run(0, "inside the project directory", "", "validate", "--project", rules)
+
+	f.write(false, "trust node_modules\n")
+	if f.run(0, "", "", "validate", "--project", ".shizo"); strings.Contains(f.out, ": warning:") {
+		t.Errorf("an honored trust line given relatively must not warn: %s", f.out)
 	}
 }
 
-func TestRunValidateProjectFlagRoutes(t *testing.T) {
-	dir := t.TempDir()
-	f := writeFile(t, dir, "proj", "sandbox nono\ntrust /opt/x\ndeny rm ANY\n")
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	var out, errOut bytes.Buffer
-	if rc := runValidate([]string{f}, &out, &errOut); rc != 0 {
-		t.Errorf("global-tier trust should not error: rc=%d %s", rc, out.String())
-	}
-	out.Reset()
-	if rc := runValidate([]string{"--project", f}, &out, &errOut); rc != 0 {
-		t.Errorf("project-tier should exit 0: rc=%d %s", rc, out.String())
-	}
-	if !strings.Contains(out.String(), "project-trust gate is off") {
-		t.Errorf("expected gate-off warning, got %q", out.String())
-	}
-	writeFile(t, root, "global/rules", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n")
-	out.Reset()
-	if rc := runValidate([]string{"--project", f}, &out, &errOut); rc != 0 {
-		t.Errorf("project-tier should exit 0: rc=%d %s", rc, out.String())
-	}
-	if !strings.Contains(out.String(), "inside the project directory") {
-		t.Errorf("expected fence warning, got %q", out.String())
-	}
-}
-
-func TestRunValidateUnknownFlag(t *testing.T) {
-	var out, errOut bytes.Buffer
-	if rc := runValidate([]string{"--bogus"}, &out, &errOut); rc != 2 {
-		t.Errorf("unknown flag should exit 2, got %d", rc)
-	}
-}
-
-func TestRunValidateInstalledMissingGlobal(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	var out, errOut bytes.Buffer
-	rc := runValidate(nil, &out, &errOut)
-	if rc != 1 {
-		t.Errorf("missing global should exit 1, got %d: %s", rc, out.String())
-	}
-	if !strings.Contains(out.String(), "unreadable") {
-		t.Errorf("expected unreadable global error, got %q", out.String())
-	}
-}
-
-func TestValidateStdinDirectiveIgnoredInProject(t *testing.T) {
-	body := "stdin deny\ndeny rm ANY\n"
-	fs := validateFile(".shizo", body, tierScope{true, "off", t.TempDir()})
-	if !hasMsg(fs, "directive ignored in project tier") {
-		t.Errorf("expected ignored stdin directive warning: %+v", fs)
-	}
-}
-
-func TestValidateDeadStdinRules(t *testing.T) {
-	body := "stdin deny\nsandbox nono\nallow STDIN grep ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if !hasMsg(fs, "STDIN allow rule has no effect") {
-		t.Errorf("expected dead STDIN allow warning under stdin deny: %+v", fs)
-	}
-}
-
-func TestValidateAskVerb(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\ntrust " + dir + "\nask rm HAS -rf\nallow rm ANY\n"
-	fs := validateFile("rules", body, tierScope{})
-	if errs, _ := countLevels(fs); errs != 0 {
-		t.Errorf("ask verb should be valid: %+v", fs)
-	}
-}
-
-func TestCheckTrustDir(t *testing.T) {
-	dir := t.TempDir()
-	if _, ok := checkTrustDir(dir); !ok {
-		t.Error("existing dir should pass")
-	}
-	if _, ok := checkTrustDir(filepath.Join(dir, "nope")); ok {
-		t.Error("missing dir should fail")
-	}
-	file := writeFile(t, dir, "afile", "x")
-	if msg, ok := checkTrustDir(file); ok || !strings.Contains(msg, "not a directory") {
-		t.Errorf("file should fail as non-dir: %q", msg)
-	}
-}
-
-func TestValidateProjectTrustGateOff(t *testing.T) {
-	body := "trust node_modules/.bin\n"
-	fs := validateFile(".shizo", body, tierScope{true, "off", t.TempDir()})
-	if !hasMsg(fs, "project-trust gate is off") {
-		t.Errorf("expected gate-off warning: %+v", fs)
-	}
-	if errs, _ := countLevels(fs); errs != 0 {
-		t.Errorf("warnings only: %+v", fs)
-	}
-}
-
-func TestValidateProjectTrustFence(t *testing.T) {
-	body := "trust /tmp/evil\n"
-	fs := validateFile(".shizo", body, tierScope{true, "under-cwd", t.TempDir()})
-	if !hasMsg(fs, "inside the project directory") {
-		t.Errorf("expected fence warning: %+v", fs)
-	}
-	if errs, _ := countLevels(fs); errs != 0 {
-		t.Errorf("warnings only: %+v", fs)
-	}
-}
-
-func TestValidateProjectTrustHonoredMissingDir(t *testing.T) {
-	dir := t.TempDir()
-	body := "trust node_modules/.bin\n"
-	fs := validateFile(".shizo", body, tierScope{true, "under-cwd", dir})
-	if !hasMsg(fs, "does not exist") {
-		t.Errorf("expected missing-dir warning: %+v", fs)
-	}
-}
-
-func TestValidateProjectTrustHonoredClean(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "node_modules", ".bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "trust node_modules/.bin\n"
-	fs := validateFile(".shizo", body, tierScope{true, "under-cwd", dir})
-	if errs, warns := countLevels(fs); errs != 0 || warns != 0 {
-		t.Errorf("expected no findings: %+v", fs)
-	}
-}
-
-func TestValidateProjectTrustMalformed(t *testing.T) {
-	for _, body := range []string{"trust node_modules/.bin extra\n", "trust ''\n", "trust\n"} {
-		fs := validateFile(".shizo", body, tierScope{true, "under-cwd", t.TempDir()})
-		if !hasMsg(fs, "malformed") {
-			t.Errorf("%q: expected malformed-line warning: %+v", body, fs)
-		}
-		if errs, _ := countLevels(fs); errs != 0 {
-			t.Errorf("%q: warnings only: %+v", body, fs)
-		}
-	}
-}
-
-func TestValidateProjectTrustSymlink(t *testing.T) {
-	dir, outside := t.TempDir(), t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "real"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for link, target := range map[string]string{"in": filepath.Join(dir, "real"), "out": outside} {
-		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const msg = "leads out of the project"
-	if fs := validateFile(".shizo", "trust out\n", tierScope{true, "under-cwd", dir}); !hasMsg(fs, msg) {
-		t.Errorf("expected symlink warning: %+v", fs)
-	}
-	if fs := validateFile(".shizo", "trust in\ntrust real\n", tierScope{true, "under-cwd", dir}); len(fs) != 0 {
-		t.Errorf("expected no findings: %+v", fs)
-	}
-}
-
-func TestRunValidateRelativeProjectFile(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	writeFile(t, root, "global/rules", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n")
-	projDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(projDir, "node_modules", ".bin"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, projDir, ".shizo", "trust node_modules/.bin\n")
-
-	old, _ := os.Getwd()
-	defer os.Chdir(old)
-	if err := os.Chdir(projDir); err != nil {
-		t.Fatal(err)
-	}
-	var out, errOut bytes.Buffer
-	if rc := runValidate([]string{"--project", ".shizo"}, &out, &errOut); rc != 0 {
-		t.Fatalf("rc=%d %s", rc, out.String())
-	}
-	if strings.Contains(out.String(), ": warning:") {
-		t.Errorf("an honored trust line given relatively must not warn: %s", out.String())
+func TestLintTrustDir(t *testing.T) {
+	file := writeFile(t, t.TempDir(), "afile", "x")
+	if got := lintTrustDir(file, tierScope{}); len(got) != 1 || !strings.Contains(got[0], "not a directory") {
+		t.Errorf("got %q", got)
 	}
 }

@@ -1,220 +1,116 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func writeFile(t *testing.T, dir, name, content string) string {
-	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-const validGlobal = `# global
-returntype decision
-sandbox nono
-trust /opt/homebrew/bin
-allow git status ANY
-deny git push ANY
-`
-
-func TestMissingGlobalDenyAll(t *testing.T) {
-	dir := t.TempDir()
-	cfg := loadConfig(filepath.Join(dir, "nope"), "", operatorRoot())
-	if !cfg.denyAll {
-		t.Error("missing global should deny all")
-	}
-}
-
-func TestMissingProjectGlobalOnly(t *testing.T) {
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", validGlobal)
-	attestGlobal(t, dir, validGlobal)
-	cfg := loadConfig(g, filepath.Join(dir, "no-project"), operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("missing project must not deny all")
-	}
-	if len(cfg.allowRules) != 1 || len(cfg.denyRules) != 1 {
-		t.Errorf("rules = %+v", cfg)
-	}
-}
-
-func TestMalformedLineDenyAll(t *testing.T) {
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", "wat is this\n")
-	cfg := loadConfig(g, "", operatorRoot())
-	if !cfg.denyAll {
-		t.Error("malformed line should deny all")
-	}
-}
-
-func TestProjectLooseningIgnored(t *testing.T) {
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", validGlobal)
-	attestGlobal(t, dir, validGlobal)
-	projRules := "trust /evil/bin\nsandbox dangerously-none\nreturntype automode\ndeny rm ANY\n"
-	proj := writeFile(t, dir, ".shizo", projRules)
-	attestProject(t, dir, proj, projRules, "off")
-	cfg := loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("project loosening should be ignored, not deny-all")
-	}
-	if cfg.sandboxMode != "nono" {
-		t.Error("project `sandbox dangerously-none` must be ignored")
-	}
-	if cfg.returnMode != "decision" {
-		t.Error("project `returntype` must be ignored")
-	}
-	for _, tr := range cfg.trusted {
-		if tr == "/evil/bin" {
-			t.Error("project `trust` must be ignored")
+// summary spells the tiers' effect without the default directives.
+func summary(cfg *config) string {
+	var out []string
+	for _, l := range cfg.canonical() {
+		switch l {
+		case "returntype decision", "sandbox nono", "stdin ", "project-trust off":
+		default:
+			out = append(out, l)
 		}
 	}
-	if len(cfg.ignored) != 3 {
-		t.Errorf("expected 3 ignored directives, got %v", cfg.ignored)
+	for _, l := range cfg.ignoredTexts() {
+		out = append(out, "ignored: "+l)
 	}
-	if len(cfg.denyRules) != 2 {
-		t.Errorf("project deny rule should apply: %+v", cfg.denyRules)
-	}
+	return strings.Join(out, "\n")
 }
 
-func TestReturntype(t *testing.T) {
-	dir := t.TempDir()
-	body := "returntype automode\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "a/rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll || cfg.returnMode != "automode" {
-		t.Errorf("automode: %+v", cfg)
-	}
-	body = "sandbox nono\nallow ls ANY\n"
-	g = writeFile(t, dir, "b/rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.returnMode != "decision" {
-		t.Error("absent returntype should default to decision")
-	}
-	g = writeFile(t, dir, "c/rules", "returntype wat\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("unknown returntype should deny all")
-	}
-	g = writeFile(t, dir, "d/rules", "returntype decision\nreturntype automode\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("duplicate returntype should deny all")
-	}
-}
-
-func TestSandbox(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "a/rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll || cfg.sandboxMode != "nono" {
-		t.Errorf("nono: %+v", cfg)
-	}
-	body = "sandbox dangerously-none\nallow ls ANY\n"
-	g = writeFile(t, dir, "b/rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll || cfg.sandboxMode != "dangerously-none" {
-		t.Errorf("dangerously-none: %+v", cfg)
-	}
-	g = writeFile(t, dir, "c/rules", "allow ls ANY\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("absent sandbox should deny all")
-	}
-	g = writeFile(t, dir, "d/rules", "sandbox wat\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("unknown sandbox should deny all")
-	}
-	g = writeFile(t, dir, "e/rules", "sandbox nono\nsandbox dangerously-none\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("duplicate sandbox should deny all")
-	}
-}
-
-func TestDirectiveAfterRuleDenyAll(t *testing.T) {
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", "allow ls ANY\ntrust /opt/homebrew/bin\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("directive after a rule should deny all")
-	}
-}
-
-func TestTrustNeedsAbsolute(t *testing.T) {
-	dir := t.TempDir()
-	g := writeFile(t, dir, "rules", "trust relative/bin\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("relative trust dir should deny all")
-	}
-}
-
-func TestRelativePathRuleDenyAll(t *testing.T) {
-	dir := t.TempDir()
-	for _, body := range []string{
-		"allow ./deploy.sh ANY",
-		"deny ../bin/tool ANY",
-		"allow sub/run ANY",
+func TestLoadConfig(t *testing.T) {
+	const under = "project-trust under-cwd\n"
+	for _, c := range []struct{ name, global, project, want string }{
+		{"defaults", "# global\nsandbox nono\n", "", ``},
+		{"defaults spelled out", "returntype decision\nsandbox nono\nproject-trust off\n", "", ``},
+		{"no project tier", "sandbox nono\ntrust /opt/bin\nallow git status ANY\ndeny git push ANY\n", "",
+			`trust /opt/bin
+allow "git" "status" ANY
+deny "git" "push" ANY`},
+		{"every directive", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\nask rm HAS -rf\n", "",
+			`returntype automode
+stdin ask
+project-trust under-cwd
+ask "rm" HAS "-rf"`},
+		{"dangerously-none", "sandbox dangerously-none\nstdin deny\n", "", `sandbox dangerously-none
+stdin deny`},
+		{"STDIN", "sandbox nono\nallow tool 'STDIN'\ndeny STDIN python3 ANY\n", "", `allow "tool" "STDIN"
+deny STDIN "python3" ANY`},
+		{"the project loosens nothing", "sandbox nono\nallow ls ANY\n",
+			"trust /evil/bin\nsandbox dangerously-none\nreturntype automode\nstdin deny\nproject-trust under-cwd\ndeny rm ANY\nallow git log\n",
+			`allow "git" "log"
+allow "ls" ANY
+deny "rm" ANY
+ignored: trust /evil/bin
+ignored: sandbox dangerously-none
+ignored: returntype automode
+ignored: stdin deny
+ignored: project-trust under-cwd`},
+		{"project trust needs the gate", "sandbox nono\n", "trust node_modules/.bin\n", `ignored: trust node_modules/.bin`},
+		{"project trust, relative", under + "sandbox nono\n", "trust node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
+		{"project trust, absolute", under + "sandbox nono\n", "trust $PROJ/node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
+		{"project trust, project root", under + "sandbox nono\n", "trust .\n", under + `trust $PROJ`},
+		{"project trust, outside", under + "sandbox nono\n",
+			"trust /tmp/evil\ntrust ../sibling/bin\ntrust node_modules/.bin/../../../evil\ntrust ''\n",
+			under + `ignored: trust /tmp/evil
+ignored: trust ../sibling/bin
+ignored: trust node_modules/.bin/../../../evil
+ignored: trust ''`},
 	} {
-		g := writeFile(t, dir, "rules", "sandbox nono\n"+body+"\n")
-		if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-			t.Errorf("%q should deny all (relative command path)", body)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t).install(c.global, c.project)
+			if got := summary(f.loads()); got != f.expand(c.want) {
+				t.Errorf("got\n%s\nwant\n%s", got, f.expand(c.want))
+			}
+		})
 	}
 }
 
-func TestBadRuleShapeDenyAll(t *testing.T) {
-	dir := t.TempDir()
-	for _, body := range []string{
-		"allow git ANY HAS -c",
-		"allow git ANY ANY",
-		"allow HAS -c",
-		"allow git HAS -c status",
-		"allow STDIN",
-		"allow git STDIN ANY",
+func TestLoadConfigRelativeProjectPath(t *testing.T) {
+	f := newFixture(t).install("project-trust under-cwd\nsandbox nono\n", "trust bin\n")
+	cfg := loadConfig(globalRulesPath(), ".shizo", f.root)
+	if want := filepath.Join(f.proj, "bin"); cfg.denyAll || len(cfg.trusted) != 1 || cfg.trusted[0] != want {
+		t.Errorf("trusted = %q (%s), want %s", cfg.trusted, cfg.denyReason, want)
+	}
+}
+
+func TestLoadConfigDeniesBadRules(t *testing.T) {
+	f := newFixture(t)
+	f.denies("global rules unreadable")
+	for _, c := range []struct{ rules, want string }{
+		{"allow ls ANY\n", "must declare a sandbox directive"},
+		{"wat is this\n", "unknown directive"},
+		{"returntype wat\n", "must be decision or automode"},
+		{"returntype decision\nreturntype automode\n", "duplicate returntype"},
+		{"sandbox wat\n", "must be nono or dangerously-none"},
+		{"sandbox nono\nsandbox dangerously-none\n", "duplicate sandbox"},
+		{"stdin wat\nsandbox nono\n", "must be allow, ask, or deny"},
+		{"stdin ask\nstdin deny\nsandbox nono\n", "duplicate stdin"},
+		{"project-trust anywhere\nsandbox nono\n", "must be off or under-cwd"},
+		{"project-trust off\nproject-trust under-cwd\nsandbox nono\n", "duplicate project-trust"},
+		{"sandbox nono\nallow ls ANY\nproject-trust under-cwd\n", "directive after rules"},
+		{"allow ls ANY\ntrust /opt/homebrew/bin\n", "directive after rules"},
+		{"trust relative/bin\n", "trust needs one absolute directory"},
+		{"sandbox nono\nallow ./deploy.sh ANY\n", "command path must be absolute or a bare name"},
+		{"sandbox nono\ndeny ../bin/tool ANY\n", "command path must be absolute or a bare name"},
+		{"sandbox nono\nallow sub/run ANY\n", "command path must be absolute or a bare name"},
+		{"allow git ANY HAS -c\n", "ANY and HAS may not appear in the same rule"},
+		{"allow git ANY ANY\n", "at most one ANY per rule"},
+		{"allow HAS -c\n", "HAS needs a command before it"},
+		{"allow git HAS -c status\n", "HAS must be followed by exactly one token"},
+		{"allow STDIN\n", "STDIN needs a command after it"},
+		{"allow git STDIN ANY\n", "STDIN must be the first token"},
 	} {
-		g := writeFile(t, dir, "rules", body+"\n")
-		if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-			t.Errorf("%q should deny all", body)
-		}
+		f.write(true, c.rules)
+		f.denies(c.want)
 	}
-}
-
-func TestStdinOnlyParsing(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\ndeny STDIN python3 ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("STDIN rule should parse: " + cfg.denyReason)
-	}
-	if len(cfg.denyRules) != 1 || !cfg.denyRules[0].stdinOnly {
-		t.Errorf("STDIN rule not parsed correctly: %+v", cfg.denyRules)
-	}
-}
-
-func TestQuotedStdinLiteral(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow tool 'STDIN'\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("quoted 'STDIN' should be a literal: " + cfg.denyReason)
-	}
-	if len(cfg.allowRules) != 1 || cfg.allowRules[0].stdinOnly {
-		t.Error("quoted 'STDIN' must not set stdinOnly")
-	}
-	if cfg.allowRules[0].tokens[1].text != "STDIN" {
-		t.Error("quoted 'STDIN' should be a literal token with text STDIN")
-	}
+	f.write(true, "sandbox nono\n")
+	swap(t, &euidFn, func() int { return 0 })
+	f.denies("non-root")
 }
 
 func TestTrailingComment(t *testing.T) {
@@ -243,245 +139,20 @@ func TestTrailingComment(t *testing.T) {
 	}
 }
 
-func TestAskVerb(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nask rm HAS -rf\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("ask rule should parse: " + cfg.denyReason)
-	}
-	if len(cfg.askRules) != 1 || cfg.askRules[0].action != "ask" {
-		t.Errorf("ask rule not parsed: %+v", cfg.askRules)
-	}
-}
-
-func TestStdinDirective(t *testing.T) {
-	dir := t.TempDir()
-	body := "stdin ask\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "a/rules", body)
-	attestGlobal(t, dir, body)
-	cfg := loadConfig(g, "", operatorRoot())
-	if cfg.denyAll || cfg.stdinDefault != "ask" {
-		t.Errorf("stdin ask: %+v", cfg)
-	}
-	g = writeFile(t, dir, "b/rules", "stdin ask\nstdin deny\nsandbox nono\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("duplicate stdin should deny all")
-	}
-	g = writeFile(t, dir, "c/rules", "stdin wat\nsandbox nono\n")
-	if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-		t.Error("unknown stdin value should deny all")
-	}
-	body = "sandbox nono\nallow ls ANY\n"
-	g = writeFile(t, dir, "d/rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	projBody := "stdin deny\ndeny rm ANY\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "off")
-	cfg = loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal("project stdin should be ignored: " + cfg.denyReason)
-	}
-	if cfg.stdinDefault == "deny" {
-		t.Error("project stdin directive must not take effect")
-	}
-	if len(cfg.ignored) != 1 {
-		t.Errorf("expected 1 ignored directive, got %v", cfg.ignored)
-	}
-}
-
-func TestProjectTrustDirective(t *testing.T) {
-	dir := t.TempDir()
-
-	body := "sandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "a/rules", body)
-	attestGlobal(t, dir, body)
-	if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll || cfg.projectTrust != "off" {
-		t.Errorf("absent project-trust should default to off: %+v", cfg)
-	}
-
-	for _, mode := range []trustGate{gateOff, gateUnderCwd} {
-		body := "project-trust " + string(mode) + "\nsandbox nono\nallow ls ANY\n"
-		g := writeFile(t, dir, "b/rules", body)
-		attestGlobal(t, dir, body)
-		if cfg := loadConfig(g, "", operatorRoot()); cfg.denyAll || cfg.projectTrust != mode {
-			t.Errorf("project-trust %s: %+v", mode, cfg)
-		}
-	}
-
-	for name, body := range map[string]string{
-		"unknown value": "project-trust anywhere\nsandbox nono\n",
-		"duplicate":     "project-trust off\nproject-trust under-cwd\nsandbox nono\n",
-		"after rule":    "sandbox nono\nallow ls ANY\nproject-trust under-cwd\n",
-	} {
-		g := writeFile(t, dir, "c/rules", body)
-		if cfg := loadConfig(g, "", operatorRoot()); !cfg.denyAll {
-			t.Errorf("%s should deny all: %+v", name, cfg)
-		}
-	}
-}
-
-func TestProjectTrustDirectiveIgnoredInProjectTier(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-	projDir := t.TempDir()
-	projBody := "project-trust under-cwd\ndeny rm ANY\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg := loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	if len(cfg.ignored) != 1 || !strings.Contains(cfg.ignored[0].text, "project-trust") {
-		t.Errorf("a project project-trust line should be ignored and logged: %+v", cfg.ignored)
-	}
-}
-
-func TestProjectTrustHonoredWithinCwd(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-
-	projDir := t.TempDir()
-	abs := filepath.Join(projDir, "node_modules", ".bin")
-
-	for _, line := range []string{"trust node_modules/.bin", "trust " + abs} {
-		projBody := line + "\n"
-		proj := writeFile(t, projDir, ".shizo", projBody)
-		attestProject(t, dir, proj, projBody, "under-cwd")
-		cfg := loadConfig(g, proj, operatorRoot())
-		if cfg.denyAll {
-			t.Fatalf("%s: %s", line, cfg.denyReason)
-		}
-		if len(cfg.trusted) != 1 || cfg.trusted[0] != abs {
-			t.Errorf("%s: trusted = %+v, want [%s]", line, cfg.trusted, abs)
-		}
-		if len(cfg.ignored) != 0 {
-			t.Errorf("%s: ignored = %+v", line, cfg.ignored)
-		}
-	}
-}
-
-func TestProjectTrustGateOffIgnores(t *testing.T) {
-	dir := t.TempDir()
-	body := "sandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-
-	projDir := t.TempDir()
-	projBody := "trust node_modules/.bin\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "off")
-	cfg := loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	if len(cfg.trusted) != 0 {
-		t.Errorf("gate off: trusted = %+v", cfg.trusted)
-	}
-	if len(cfg.ignored) != 1 {
-		t.Errorf("gate off: ignored = %+v", cfg.ignored)
-	}
-}
-
-func TestProjectTrustEscapesIgnored(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-
-	projDir := t.TempDir()
-	cases := []string{
-		"trust /tmp/evil",
-		"trust ../sibling/bin",
-		"trust node_modules/.bin/../../../evil",
-		"trust ''",
-	}
-	for _, line := range cases {
-		projBody := line + "\n"
-		proj := writeFile(t, projDir, ".shizo", projBody)
-		attestProject(t, dir, proj, projBody, "under-cwd")
-		cfg := loadConfig(g, proj, operatorRoot())
-		if cfg.denyAll {
-			t.Fatalf("%s: %s", line, cfg.denyReason)
-		}
-		if len(cfg.trusted) != 0 {
-			t.Errorf("%s: escaped dir must not be trusted: %+v", line, cfg.trusted)
-		}
-		if len(cfg.ignored) != 1 {
-			t.Errorf("%s: ignored = %+v", line, cfg.ignored)
-		}
-	}
-}
-
-func TestProjectTrustDotHonorsRoot(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-
-	projDir := t.TempDir()
-	projBody := "trust .\n"
-	proj := writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, proj, projBody, "under-cwd")
-	cfg := loadConfig(g, proj, operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	if len(cfg.trusted) != 1 || cfg.trusted[0] != projDir {
-		t.Errorf("trusted = %+v, want [%s]", cfg.trusted, projDir)
-	}
-}
-
-func TestProjectTrustRelativeProjectPath(t *testing.T) {
-	dir := t.TempDir()
-	body := "project-trust under-cwd\nsandbox nono\nallow ls ANY\n"
-	g := writeFile(t, dir, "rules", body)
-	attestGlobal(t, dir, body)
-
-	projDir := t.TempDir()
-	projBody := "trust node_modules/.bin\n"
-	writeFile(t, projDir, ".shizo", projBody)
-	attestProject(t, dir, filepath.Join(projDir, ".shizo"), projBody, "under-cwd")
-
-	old, _ := os.Getwd()
-	defer os.Chdir(old)
-	if err := os.Chdir(projDir); err != nil {
-		t.Fatal(err)
-	}
-	cfg := loadConfig(g, ".shizo", operatorRoot())
-	if cfg.denyAll {
-		t.Fatal(cfg.denyReason)
-	}
-	want := filepath.Join(projDir, "node_modules", ".bin")
-	if len(cfg.trusted) != 1 || cfg.trusted[0] != want {
-		t.Errorf("relative project path: trusted = %+v, want [%s]", cfg.trusted, want)
-	}
-}
-
 func TestProjectTrustRootBaseDir(t *testing.T) {
 	for _, line := range []string{"trust bin", "trust /bin"} {
-		norm, reason, ok := normalizeTier(line+"\n", tierScope{true, "under-cwd", "/"})
-		if !ok {
-			t.Fatalf("%s: %s", line, reason)
-		}
-		if len(norm.trusted) != 1 || norm.trusted[0] != "/bin" {
-			t.Errorf("%s: trusted = %+v, want [/bin]", line, norm.trusted)
+		cfg, err := parseTier(line, tierScope{true, gateUnderCwd, "/"})
+		if err != nil || len(cfg.trusted) != 1 || cfg.trusted[0] != "/bin" {
+			t.Errorf("%s: %+v (%v), want /bin trusted", line, cfg, err)
 		}
 	}
 }
 
 func parseRules(t *testing.T, body string) *config {
 	t.Helper()
-	cfg := newConfig()
-	if reason, ok := parseTier(cfg, body, tierScope{project: true}); !ok {
-		t.Fatalf("%q: %s", body, reason)
+	cfg, err := parseTier(body, tierScope{project: true})
+	if err != nil {
+		t.Fatalf("%q: %s", body, err)
 	}
 	return cfg
 }
@@ -505,7 +176,7 @@ func TestRuleReason(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := parseRules(t, c.line)
-		r := append(cfg.denyRules, cfg.askRules...)[0]
+		r := append(cfg.rules[verbDeny], cfg.rules[verbAsk]...)[0]
 		if r.raw != c.line || r.text != c.text || r.reason != c.reason || len(r.tokens) != c.tokens {
 			t.Errorf("%q: text %q, reason %q, %d tokens; want %q, %q, %d", c.line, r.text, r.reason, len(r.tokens), c.text, c.reason, c.tokens)
 		}
@@ -513,6 +184,7 @@ func TestRuleReason(t *testing.T) {
 }
 
 func TestBadReasonDenyAll(t *testing.T) {
+	const good = "sandbox dangerously-none\nallow git status ANY\n"
 	for _, line := range []string{
 		`deny tool ANY reason`,
 		`deny tool ANY reason # "text"`,
@@ -552,31 +224,29 @@ func TestBadReasonDenyAll(t *testing.T) {
 		`allow tool reason x`,
 		`ask tool ANY reason text`,
 	} {
-		dir := t.TempDir()
-		good := "sandbox dangerously-none\nallow git status ANY\n"
-		if cfg := loadConfig(writeFile(t, dir, "ok", good), "", dir); cfg.denyAll {
-			t.Fatal(cfg.denyReason)
+		findings := validateFile("rules", good+line+"\n", tierScope{})
+		if len(findings) != 1 || findings[0].line != 3 || findings[0].level != levelError {
+			t.Fatalf("validate: %q: %+v, want an error on line 3", line, findings)
 		}
-		if cfg := loadConfig(writeFile(t, dir, "rules", good+line+"\n"), "", dir); !cfg.denyAll {
-			t.Errorf("global tier: %q should deny all", line)
-		}
-		if cfg := loadConfig(filepath.Join(dir, "ok"), writeFile(t, dir, ".shizo", line+"\n"), dir); !cfg.denyAll {
-			t.Errorf("project tier: %q should deny all", line)
-		}
-		f, ok := findingAtLine(validateFile("rules", good+line+"\n", tierScope{}), 3)
-		if !ok || f.level != levelError {
-			t.Errorf("validate: %q: %+v, want an error on line 3", line, f)
-		}
-		if strings.ContainsAny(f.msg, "\x1b\r\x9b\u202e\u2028") && !strings.Contains(f.msg, "malformed") {
-			t.Errorf("validate: %q: message %q is not printable", line, f.msg)
+		found := findings[0]
+		f := newFixture(t).install(good, "")
+		f.loads()
+		f.write(false, line+"\n")
+		f.denies(found.msg)
+		f.write(false, "")
+		f.loads()
+		f.write(true, good+line+"\n")
+		f.denies(found.msg)
+		if strings.ContainsAny(found.msg, "\x1b\r\x9b\u202e\u2028") && !strings.Contains(found.msg, "malformed") {
+			t.Errorf("validate: %q: message %q is not printable", line, found.msg)
 		}
 	}
 }
 
 func TestReasonWordInDirective(t *testing.T) {
-	cfg := newConfig()
-	if msg, ok := parseTier(cfg, "trust reason\n", tierScope{true, gateUnderCwd, "/repo"}); !ok {
-		t.Fatal(msg)
+	cfg, err := parseTier("trust reason\n", tierScope{true, gateUnderCwd, "/repo"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	if len(cfg.trusted) != 1 || cfg.trusted[0] != "/repo/reason" {
 		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.trusted, cfg.ignored)

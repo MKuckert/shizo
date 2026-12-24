@@ -1,38 +1,20 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-type addFixture struct {
-	bin, proj, tier string
-	out, errb       bytes.Buffer
-}
-
-func newAddFixture(t *testing.T, global, project string) *addFixture {
+func newAdd(t *testing.T, global, project string) *fixture {
 	t.Helper()
-	root := t.TempDir()
-	f := &addFixture{bin: t.TempDir(), proj: t.TempDir()}
-	f.tier = filepath.Join(f.proj, ".shizo")
-	t.Chdir(f.proj)
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("NONO_CAP_FILE", "")
-	t.Setenv("PATH", f.bin)
-	for _, name := range []string{"git", "pnpm", "tee"} {
-		mkExe(t, f.bin, name)
-	}
+	f := newFixture(t).install("sandbox nono\nproject-trust under-cwd\ntrust $BIN\n"+global, "")
+	f.exe("git", "pnpm", "tee")
 	mkExe(t, f.proj, "tool")
-	body := "sandbox nono\nproject-trust under-cwd\ntrust " + f.bin + "\n" + global
-	writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
 	if project != "" {
-		writeFile(t, f.proj, ".shizo", project)
+		f.write(false, project)
 	}
 	return f
 }
@@ -51,15 +33,11 @@ func (s *scriptedTerminal) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-func (f *addFixture) run(t *testing.T, end error, args []string, input ...string) int {
-	t.Helper()
-	old := confirmTerminal
-	defer func() { confirmTerminal = old }()
+func (f *fixture) add(rc int, err string, end error, args []string, input ...string) {
+	f.Helper()
 	in := &scriptedTerminal{input, end}
-	confirmTerminal = func(io.Writer) (io.Reader, bool) { return in, true }
-	f.out.Reset()
-	f.errb.Reset()
-	return runAdd(args, &f.out, &f.errb)
+	swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) { return in, true })
+	f.run(rc, "", err, append([]string{"add"}, args...)...)
 }
 
 const (
@@ -152,21 +130,16 @@ func TestRunAdd(t *testing.T) {
 		{"malformed project tier", "", "allow\n", []string{"git push"}, nil, 1, "allow\n", []string{"add: project tier: rule needs"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newAddFixture(t, c.global, c.project)
-			subst := strings.NewReplacer("$BIN", f.bin, "$PROJ", f.proj)
-			rc := f.run(t, io.EOF, c.args, c.input...)
-			if rc != c.rc {
-				t.Errorf("rc=%d, want %d", rc, c.rc)
-			}
-			wantFile(t, f.tier, subst.Replace(c.want))
-			all := f.out.String() + f.errb.String()
+			f := newAdd(t, c.global, c.project)
+			f.add(c.rc, "", io.EOF, c.args, c.input...)
+			f.holds(false, c.want)
 			for _, s := range c.shows {
-				if !strings.Contains(all, subst.Replace(s)) {
-					t.Errorf("does not show %q", subst.Replace(s))
+				if !strings.Contains(f.out+f.err, f.expand(s)) {
+					t.Errorf("does not show %q", f.expand(s))
 				}
 			}
 			if t.Failed() {
-				t.Logf("output:\n%s", all)
+				t.Logf("output:\n%s", f.out+f.err)
 			}
 		})
 	}
@@ -188,101 +161,78 @@ func TestRunAddUsage(t *testing.T) {
 		{[]string{"--allow", "--has", "git push -f"}, "--allow --has"},
 		{[]string{"--has", "git push -f", "--allow"}, "--allow --has"},
 	} {
-		f := newAddFixture(t, "", "")
-		if rc := f.run(t, io.EOF, c.args); rc != 2 || !strings.Contains(f.errb.String(), c.want) || !strings.Contains(f.errb.String(), "usage: shizo add") {
-			t.Errorf("%q: rc=%d err=%q", c.args, rc, f.errb.String())
+		f := newAdd(t, "", "")
+		f.add(2, c.want, io.EOF, c.args)
+		if !strings.Contains(f.err, "usage: shizo add") {
+			t.Errorf("%q: no usage: %s", c.args, f.err)
 		}
 	}
-	f := newAddFixture(t, "", "")
-	if rc := f.run(t, io.EOF, []string{"--help"}); rc != 0 || !strings.Contains(f.out.String(), "usage: shizo add") {
-		t.Errorf("--help: rc=%d out=%q", rc, f.out.String())
-	}
+	newAdd(t, "", "").run(0, "usage: shizo add", "", "add", "--help")
 }
 
 func TestRunAddRefuses(t *testing.T) {
-	yes := []string{enter, "y\n"}
-	args := []string{"--allow", "--any", "git push"}
 	for _, c := range []struct {
 		name  string
-		setup func(t *testing.T, f *addFixture)
+		setup func(f *fixture)
 		end   error
 		input []string
-		rc    int
 		want  string
 	}{
-		{"inside the sandbox", func(t *testing.T, _ *addFixture) { t.Setenv("NONO_CAP_FILE", "/x") }, io.EOF, yes, 1, "outside the sandbox"},
-		{"no global tier", func(t *testing.T, _ *addFixture) { t.Setenv("SHIZO_DIR", t.TempDir()) }, io.EOF, yes, 1, "add: global tier: open"},
-		{"malformed global tier", func(t *testing.T, _ *addFixture) {
-			writeFile(t, os.Getenv("SHIZO_DIR"), "global/rules", "sandbox nono\nbogus\n")
-		}, io.EOF, yes, 1, "add: global tier: unknown directive: bogus"},
-		{"project tier is a symlink", func(t *testing.T, f *addFixture) {
-			if err := os.Symlink("elsewhere", f.tier); err != nil {
-				t.Fatal(err)
+		{"inside the sandbox", func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/x") }, io.EOF, []string{enter, "y\n"}, "outside the sandbox"},
+		{"no global tier", func(f *fixture) { f.Setenv("SHIZO_DIR", f.TempDir()) }, io.EOF, []string{enter, "y\n"}, "add: global tier: open"},
+		{"malformed global tier", func(f *fixture) { f.write(true, "sandbox nono\nbogus\n") }, io.EOF, []string{enter, "y\n"},
+			"add: global tier: unknown directive: bogus"},
+		{"project tier is a symlink", func(f *fixture) {
+			if err := os.Symlink("elsewhere", f.proj+"/.shizo"); err != nil {
+				f.Fatal(err)
 			}
-		}, io.EOF, yes, 1, "not a regular file"},
-		{"read error", func(*testing.T, *addFixture) {}, errors.New("terminal gone"), nil, 1, "add: terminal gone"},
+		}, io.EOF, []string{enter, "y\n"}, "not a regular file"},
+		{"read error", func(*fixture) {}, errors.New("terminal gone"), nil, "add: terminal gone"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f := newAddFixture(t, "", "")
-			c.setup(t, f)
-			if rc := f.run(t, c.end, args, c.input...); rc != c.rc || !strings.Contains(f.errb.String(), c.want) {
-				t.Errorf("rc=%d err=%q", rc, f.errb.String())
-			}
-			wantFile(t, f.tier, "")
+			f := newAdd(t, "", "")
+			c.setup(f)
+			f.add(1, c.want, c.end, []string{"--allow", "--any", "git push"}, c.input...)
+			f.holds(false, "")
 		})
 	}
 }
 
 func TestRunAddWarnsRoot(t *testing.T) {
-	f := newAddFixture(t, "", "")
-	old := euidFn
-	defer func() { euidFn = old }()
-	euidFn = func() int { return 0 }
-	f.run(t, io.EOF, []string{"--allow", "--exact", "git push"}, "\n")
-	if !strings.Contains(f.errb.String(), "every command stays denied until this is fixed: sandbox nono requires a non-root user") {
-		t.Errorf("err=%q", f.errb.String())
-	}
+	f := newAdd(t, "", "")
+	swap(t, &euidFn, func() int { return 0 })
+	f.add(0, "every command stays denied until this is fixed: sandbox nono requires a non-root user", io.EOF,
+		[]string{"--allow", "--exact", "git push"}, "\n")
 }
 
 func TestRunAddNoTerminal(t *testing.T) {
-	f := newAddFixture(t, "", "")
-	stdin := os.Stdin
-	defer func() { os.Stdin = stdin }()
+	f := newAdd(t, "", "")
 	for _, name := range []string{writeFile(t, t.TempDir(), "in", "\r\ry\n"), os.DevNull} {
 		in, err := os.Open(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		os.Stdin = in
-		f.errb.Reset()
-		rc := runAdd([]string{"--allow", "--exact", "git push"}, &f.out, &f.errb)
-		in.Close()
-		if rc != 2 || !strings.Contains(f.errb.String(), "needs a terminal") {
-			t.Errorf("stdin %s: rc=%d err=%q", name, rc, f.errb.String())
-		}
+		defer in.Close()
+		swap(t, &os.Stdin, in)
+		f.run(2, "", "needs a terminal", "add", "--allow", "--exact", "git push")
 	}
-	wantFile(t, f.tier, "")
+	f.holds(false, "")
 }
 
 func TestRunAddUnattested(t *testing.T) {
-	for _, c := range []struct {
-		name, global string
-		warn         bool
-	}{
-		{"changed since attested", "sandbox nono\ntrust $BIN\nallow git log\n", true},
-		{"dangerously-none needs no record", "sandbox dangerously-none\ntrust $BIN\n", false},
+	for global, warn := range map[string]bool{
+		"sandbox nono\ntrust $BIN\nallow git log\n": true,
+		"sandbox dangerously-none\ntrust $BIN\n":    false, // needs no record
 	} {
-		f := newAddFixture(t, "", "deny git log\n")
-		writeFile(t, os.Getenv("SHIZO_DIR"), "global/rules", strings.ReplaceAll(c.global, "$BIN", f.bin))
-		if rc := f.run(t, io.EOF, []string{"--allow", "--exact", "git push"}, "y\n"); rc != 0 {
-			t.Errorf("%s: rc=%d err=%q", c.name, rc, f.errb.String())
+		f := newAdd(t, "", "deny git log\n")
+		f.write(true, global)
+		f.add(0, "", io.EOF, []string{"--allow", "--exact", "git push"}, "y\n")
+		if got := strings.Contains(f.err, "every command stays denied"); got != warn {
+			t.Errorf("%s: warning %v, want %v: %q", global, got, warn, f.err)
 		}
-		if got := strings.Contains(f.errb.String(), "every command stays denied"); got != c.warn {
-			t.Errorf("%s: warning %v, want %v: %q", c.name, got, c.warn, f.errb.String())
+		if !strings.Contains(f.out, "+ deny \"git\" \"log\"\n") {
+			t.Errorf("%s: the diff lacks the earlier edit:\n%s", global, f.out)
 		}
-		if !strings.Contains(f.out.String(), "+ deny \"git\" \"log\"\n") {
-			t.Errorf("%s: the diff lacks the earlier edit:\n%s", c.name, f.out.String())
-		}
-		wantFile(t, f.tier, "deny git log\nallow git push\n")
+		f.holds(false, "deny git log\nallow git push\n")
 	}
 }

@@ -1,9 +1,7 @@
 package main
 
 import (
-	"flag"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -22,63 +20,55 @@ Keys:
   log-dir, engine-dir, hook-command, version, pi-extension-hash,
   opencode-plugin-hash`
 
-func runInfo(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(stdout, infoUsage)
-		return 0
-	}
-	fs := flag.NewFlagSet("info", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintln(stderr, infoUsage) }
+func runInfo(c *cli, args []string) int {
+	fs := c.flagSet()
 	cwd := fs.String("cwd", "", "working directory for the project rules path")
-	keys := []string{
-		"install-root", "global-rules-path", "project-rules-path",
-		"attestation-dir", "log-dir", "engine-dir", "hook-command", "version",
-		"pi-extension-hash", "opencode-plugin-hash",
-	}
-	want := make(map[string]*bool, len(keys))
-	for _, k := range keys {
-		want[k] = fs.Bool(k, false, "print "+k+" only")
-	}
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if fs.NArg() > 0 {
-		fmt.Fprintf(stderr, "info: unexpected argument %q\n\n%s\n", fs.Arg(0), infoUsage)
-		return 2
-	}
-
-	if *cwd == "" {
-		if wd, err := os.Getwd(); err == nil {
-			*cwd = wd
-		}
-	}
 	root := operatorRoot()
 	engine, err := exeDir()
 	if err != nil {
 		engine = engineDirIn(root)
 	}
-	vals := map[string]string{
-		"install-root":         root,
-		"global-rules-path":    globalRulesPath(),
-		"project-rules-path":   projectRulesPathFor(*cwd),
-		"attestation-dir":      attestDirIn(root),
-		"log-dir":              logDir(),
-		"engine-dir":           engine,
-		"hook-command":         filepath.Join(engine, "shizo.sh"),
-		"version":              version,
-		"pi-extension-hash":    sourceHash(embeddedPiExtension),
-		"opencode-plugin-hash": sourceHash(embeddedOpencodePlugin),
+	entries := []struct {
+		key   string
+		value func() string
+	}{
+		{"install-root", func() string { return root }},
+		{"global-rules-path", globalRulesPath},
+		{"project-rules-path", func() string { return projectRulesPathFor(orWorkingDir(*cwd)) }},
+		{"attestation-dir", func() string { return attestDirIn(root) }},
+		{"log-dir", logDir},
+		{"engine-dir", func() string { return engine }},
+		{"hook-command", func() string { return filepath.Join(engine, "shizo.sh") }},
+		{"version", func() string { return version }},
+		{"pi-extension-hash", func() string { return sourceHash(embeddedPiExtension) }},
+		{"opencode-plugin-hash", func() string { return sourceHash(embeddedOpencodePlugin) }},
+	}
+	only := map[string]*bool{}
+	for _, e := range entries {
+		only[e.key] = fs.Bool(e.key, false, "print "+e.key+" only")
+	}
+	if fs.Parse(args) != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		return c.misuse("unexpected argument %q", fs.Arg(0))
 	}
 
-	for _, k := range keys {
-		if *want[k] {
-			fmt.Fprintln(stdout, vals[k])
+	for _, e := range entries {
+		if *only[e.key] {
+			fmt.Fprintln(c.stdout, e.value())
 			return 0
 		}
 	}
-	for _, k := range keys {
-		fmt.Fprintf(stdout, "%s\t%s\n", k, vals[k])
+	for _, e := range entries {
+		fmt.Fprintf(c.stdout, "%s\t%s\n", e.key, e.value())
 	}
 	return 0
+}
+
+func orWorkingDir(dir string) string {
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	return dir
 }

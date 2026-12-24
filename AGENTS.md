@@ -66,7 +66,8 @@ directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
   as described in `docs/agents/testing-as-root.md`; never accept the failures or
   skips that root causes.
 - Tests are table-driven `_test.go` files next to each source file. Add cases
-  there; every behavior change needs a test.
+  there; every behavior change needs a test. A test that needs an install builds
+  on `newFixture` (`src/fixture_test.go`).
 
 ## Layout
 
@@ -97,7 +98,7 @@ agent skill.
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
 | `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
-| `install.go`    | `shizo install` — usage and target routing                 |
+| `install.go`    | `shizo install` — usage and the table of targets with their paths |
 | `install_hook.go` | writes shizo.sh and registers it in Claude Code settings |
 | `install_extension.go` | renders and installs the embedded pi/OpenCode extensions; never-clobber file helpers |
 | `install_skill.go` | installs the embedded agent skill                       |

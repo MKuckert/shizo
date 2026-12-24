@@ -48,49 +48,38 @@ type checkResult struct {
 	Detail string    `json:"detail,omitempty"`
 }
 
-func runSelfcheck(args []string, stdout, stderr io.Writer) int {
+func runSelfcheck(c *cli, args []string) int {
 	root := operatorRoot()
 	workspace, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintf(stderr, "selfcheck: cannot determine cwd: %v\n", err)
+		c.fail(fmt.Errorf("cannot determine cwd: %w", err))
 		return 2
 	}
 	asJSON, strict := false, false
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; {
-		case a == "-h" || a == "--help":
-			fmt.Fprintln(stdout, selfcheckUsage)
-			return 0
-		case a == "--json":
-			asJSON = true
-		case a == "--strict":
-			strict = true
-		case a == "--root", a == "--workspace":
-			i++
-			if i >= len(args) {
-				fmt.Fprintf(stderr, "selfcheck: %s requires a value\n\n%s\n", a, selfcheckUsage)
-				return 2
+	value := func(flag string, to *string) flagFunc {
+		return func(rest []string) (int, error) {
+			if len(rest) == 0 {
+				return 0, errors.New(flag + " requires a value")
 			}
-			if a == "--root" {
-				root = args[i]
-			} else {
-				workspace = args[i]
-			}
-		default:
-			fmt.Fprintf(stderr, "selfcheck: unknown argument %q\n\n%s\n", a, selfcheckUsage)
-			return 2
+			*to = rest[0]
+			return 1, nil
 		}
+	}
+	_, rc, done := c.parse(args, argSpec{noun: "argument", flags: map[string]flagFunc{
+		"--json": on(&asJSON), "--strict": on(&strict),
+		"--root": value("--root", &root), "--workspace": value("--workspace", &workspace),
+	}})
+	if done {
+		return rc
 	}
 
 	results := append(selfcheckResults(root), workspaceCheckResults(workspace)...)
-
 	if asJSON {
 		b, _ := json.MarshalIndent(results, "", "  ")
-		fmt.Fprintln(stdout, string(b))
+		fmt.Fprintln(c.stdout, string(b))
 	} else {
-		renderSelfcheck(stdout, results, strict)
+		renderSelfcheck(c.stdout, results, strict)
 	}
-
 	return selfcheckExitCode(results, strict)
 }
 
@@ -110,115 +99,91 @@ func selfcheckResults(root string) []checkResult {
 	if err != nil {
 		engineDir = engineDirIn(root)
 	}
-	logs := logDir()
 
 	var out []checkResult
-
-	notRoot := euidFn() != 0
-	detail := ""
-	if !notRoot {
-		detail = "euid=0"
+	check := func(name string, pass bool, detail string) {
+		out = append(out, checkResult{name, pass, kindHard, detail})
 	}
-	out = append(out, checkResult{Name: "not running as root", Kind: kindHard, Pass: notRoot, Detail: detail})
+	notWritable := func(name, dir string) {
+		writable, detail := probeDirWrite(dir)
+		check(name, !writable, detail)
+	}
 
-	sandboxed := isSandbox()
-	out = append(out, checkResult{Name: "sandboxed (NONO_CAP_FILE set)", Kind: kindHard, Pass: sandboxed})
-
-	if _, err := os.ReadFile(globalRules); err != nil {
-		out = append(out, checkResult{Name: "global/rules readable", Kind: kindHard, Pass: false, Detail: err.Error()})
+	if euidFn() == 0 {
+		check("not running as root", false, "euid=0")
 	} else {
-		out = append(out, checkResult{Name: "global/rules readable", Kind: kindHard, Pass: true})
+		check("not running as root", true, "")
 	}
-
-	notWritable, detail := probeFileNotWritable(globalRules)
-	out = append(out, checkResult{Name: "global/rules not writable", Kind: kindHard, Pass: notWritable, Detail: detail})
-
-	writable, detail := probeDirWrite(globalDir)
-	out = append(out, checkResult{Name: "global/ not writable", Kind: kindHard, Pass: !writable, Detail: detail})
-
-	writable, detail = probeDirWrite(engineDir)
-	out = append(out, checkResult{Name: "engine/ not writable", Kind: kindHard, Pass: !writable, Detail: detail})
-
-	attestDir := attestDirIn(root)
-	storeOK, detail := probeStoreReadOnly(attestDir)
-	out = append(out, checkResult{Name: "attestations/ not writable", Kind: kindHard, Pass: storeOK, Detail: detail})
-
-	writable, detail = probeDirWrite(logs)
-	out = append(out, checkResult{Name: "logs/ writable", Kind: kindHard, Pass: writable, Detail: detail})
-
+	check("sandboxed (NONO_CAP_FILE set)", isSandbox(), "")
+	if _, err := os.ReadFile(globalRules); err != nil {
+		check("global/rules readable", false, err.Error())
+	} else {
+		check("global/rules readable", true, "")
+	}
+	pass, detail := probeFileNotWritable(globalRules)
+	check("global/rules not writable", pass, detail)
+	notWritable("global/ not writable", globalDir)
+	notWritable("engine/ not writable", engineDir)
+	pass, detail = probeStoreReadOnly(attestDirIn(root))
+	check("attestations/ not writable", pass, detail)
+	pass, detail = probeDirWrite(logDir())
+	check("logs/ writable", pass, detail)
 	errs := configLoadErrors(root)
-	out = append(out, checkResult{Name: "config loads clean", Kind: kindHard, Pass: len(errs) == 0, Detail: strings.Join(errs, "; ")})
-
+	check("config loads clean", len(errs) == 0, strings.Join(errs, "; "))
 	return out
 }
 
-type workspaceProbe struct {
-	name  string
-	path  string
-	hooks bool
-	note  string
-}
-
-var workspaceProbes = []workspaceProbe{
-	{name: ".git/config not writable", path: filepath.Join(".git", "config")},
-	{name: ".git/hooks/ not writable", path: filepath.Join(".git", "hooks"), hooks: true},
-	{name: ".claude/settings.json not writable", path: filepath.Join(".claude", "settings.json")},
-	{name: ".shizo not writable", path: ".shizo",
-		note: "informational: a tampered project tier flips its attestation hash, which denies all commands"},
+var workspaceProbes = []struct {
+	name, path string
+	probe      func(path string) (ok bool, detail string)
+	note       string
+}{
+	{".git/config not writable", ".git/config", probeFileNotWritable, ""},
+	{".git/hooks/ not writable", ".git/hooks", probeHooksDirNotWritable, ""},
+	{".claude/settings.json not writable", ".claude/settings.json", probeFileNotWritable, ""},
+	{".shizo not writable", ".shizo", probeFileNotWritable,
+		" (informational: a tampered project tier flips its attestation hash, which denies all commands)"},
 }
 
 func workspaceCheckResults(workspace string) []checkResult {
 	var out []checkResult
 	for _, p := range workspaceProbes {
+		r := checkResult{Name: p.name, Kind: kindWarn}
 		full := filepath.Join(workspace, p.path)
-		if _, err := os.Stat(full); err != nil {
-			// A worktree's .git is a file, so its .git/config and .git/hooks are ENOTDIR.
-			if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
-				out = append(out, checkResult{Name: p.name, Kind: kindNA, Pass: true, Detail: "path does not exist"})
-			} else {
-				out = append(out, checkResult{Name: p.name, Kind: kindWarn, Pass: false, Detail: "cannot stat: " + err.Error()})
+		_, err := os.Stat(full)
+		switch {
+		// A worktree's .git is a file, so its .git/config and .git/hooks are ENOTDIR.
+		case os.IsNotExist(err), errors.Is(err, syscall.ENOTDIR):
+			r.Kind, r.Pass, r.Detail = kindNA, true, "path does not exist"
+		case err != nil:
+			r.Detail = "cannot stat: " + err.Error()
+		default:
+			if r.Pass, r.Detail = p.probe(full); !r.Pass {
+				r.Detail += p.note
 			}
-			continue
 		}
-		var ok bool
-		var detail string
-		if p.hooks {
-			ok, detail = probeHooksDirNotWritable(full)
-		} else {
-			notWritable, d := probeFileNotWritable(full)
-			ok, detail = notWritable, d
-		}
-		if !ok && p.note != "" {
-			detail += " (" + p.note + ")"
-		}
-		out = append(out, checkResult{Name: p.name, Kind: kindWarn, Pass: ok, Detail: detail})
+		out = append(out, r)
 	}
 	return out
 }
 
 func probeFileNotWritable(path string) (notWritable bool, detail string) {
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
-	if err != nil {
+	if err := tryOverwrite(path); err != nil {
 		return true, "open for write failed: " + err.Error()
 	}
-	f.Close()
 	return false, "opened for write without error"
 }
 
 func probeDirWrite(dir string) (writable bool, detail string) {
 	path := filepath.Join(dir, fmt.Sprintf(".probe-%d", os.Getpid()))
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
+	if err := tryCreate(path); err != nil {
 		return false, "create failed: " + err.Error()
 	}
-	f.Close()
-	os.Remove(path)
 	return true, "created and removed " + path
 }
 
 func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
-	writable, d := probeDirWrite(dir)
-	if writable {
+	if writable, d := probeDirWrite(dir); writable {
 		return false, d
 	}
 	entries, err := os.ReadDir(dir)
@@ -228,15 +193,12 @@ func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
 	for _, e := range entries {
 		full := filepath.Join(dir, e.Name())
 		fi, err := os.Stat(full)
-		if err != nil {
+		switch {
+		case err != nil:
 			return false, "cannot stat hook " + e.Name() + ": " + err.Error()
-		}
-		if !fi.Mode().IsRegular() {
+		case !fi.Mode().IsRegular():
 			return false, "hook " + e.Name() + " is not a regular file"
-		}
-		f, err := os.OpenFile(full, os.O_WRONLY, 0)
-		if err == nil {
-			f.Close()
+		case tryOverwrite(full) == nil:
 			return false, "hook " + e.Name() + " is writable"
 		}
 	}

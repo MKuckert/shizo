@@ -1,107 +1,67 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestNormalizeTierDeterministic(t *testing.T) {
-	a := "sandbox nono\ntrust /bin\ntrust /usr/bin\nallow git status ANY\ndeny git push ANY\n"
-	b := "# reordered, commented, re-spaced — must hash the same\n" +
-		"sandbox   nono\n\n# trust dirs, reversed order\ntrust /usr/bin\ntrust /bin\n" +
-		"deny git push ANY\nallow git status ANY\n"
+func TestCanonicalForm(t *testing.T) {
+	project := tierScope{true, gateUnderCwd, "/repo"}
+	closed := tierScope{true, gateOff, "/repo"}
+	form := func(rules string, sc tierScope) string {
+		t.Helper()
+		cfg, err := parseTier(rules, sc)
+		if err != nil {
+			t.Fatalf("%q: %s", rules, err)
+		}
+		return strings.Join(cfg.canonical(), "\n")
+	}
+	for _, c := range []struct {
+		name, a, b string
+		sa, sb     tierScope
+		same       bool
+	}{
+		{"order, comments, and spacing",
+			"sandbox nono\ntrust /bin\ntrust /usr/bin\nallow git status ANY\ndeny git push ANY\n",
+			"# reordered\nsandbox   nono\n\n# trust dirs\ntrust /usr/bin\ntrust /bin\ndeny git push ANY\nallow git status ANY\n",
+			tierScope{}, tierScope{}, true},
+		{"rule", "sandbox nono\nallow git status ANY\n", "sandbox nono\nallow git status HAS -s\n", tierScope{}, tierScope{}, false},
+		{"project-trust", "sandbox nono\nallow ls ANY\n", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", tierScope{}, tierScope{}, false},
+		{"honored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, project, false},
+		{"ignored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, closed, true},
+		{"trust spelled twice", "trust node_modules/.bin\n", "trust node_modules/.bin\ntrust ./node_modules/.bin\n", project, project, true},
+		{"quoting and comments", `deny foo reason "it's"`, `deny  "foo"   reason  "it's" # note`, project, project, true},
+	} {
+		if a, b := form(c.a, c.sa), form(c.b, c.sb); (a == b) != c.same {
+			t.Errorf("%s: same = %v, want %v:\n%s\n--\n%s", c.name, a == b, c.same, a, b)
+		}
+	}
 
-	na, reason, ok := normalizeTier(a, tierScope{})
-	if !ok {
-		t.Fatalf("a: %s", reason)
-	}
-	nb, reason, ok := normalizeTier(b, tierScope{})
-	if !ok {
-		t.Fatalf("b: %s", reason)
-	}
-	if na.canonical != nb.canonical {
-		t.Errorf("canonical forms differ:\na=%q\nb=%q", na.canonical, nb.canonical)
-	}
-	if hashCanonical(na.canonical) != hashCanonical(nb.canonical) {
-		t.Error("hashes differ for cosmetically-different but semantically-identical tiers")
-	}
-}
-
-func TestNormalizeTierRejectsMalformed(t *testing.T) {
-	if _, _, ok := normalizeTier("wat is this\n", tierScope{}); ok {
-		t.Error("malformed line should fail to normalize")
-	}
-	if _, _, ok := normalizeTier("allow git status ANY\n", tierScope{}); ok {
-		t.Error("global tier missing sandbox should fail to normalize")
-	}
-}
-
-func TestNormalizeTierRuleChangeAltersHash(t *testing.T) {
-	na, _, _ := normalizeTier("sandbox nono\nallow git status ANY\n", tierScope{})
-	nb, _, _ := normalizeTier("sandbox nono\nallow git status HAS -s\n", tierScope{})
-	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
-		t.Error("a real rule change must change the hash")
-	}
-}
-
-func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
-	na, r1, ok1 := normalizeTier("sandbox nono\nallow foo 'a b'\n", tierScope{})
-	nb, r2, ok2 := normalizeTier("sandbox nono\nallow foo a b\n", tierScope{})
-	if !ok1 || !ok2 {
-		t.Fatalf("normalize failed: %s / %s", r1, r2)
-	}
-	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
-		t.Errorf("token-boundary change collided: %q == %q", na.canonical, nb.canonical)
-	}
-	nc, _, _ := normalizeTier("sandbox nono\nallow foo 'ANY'\n", tierScope{})
-	nd, _, _ := normalizeTier("sandbox nono\nallow foo ANY\n", tierScope{})
-	if hashCanonical(nc.canonical) == hashCanonical(nd.canonical) {
-		t.Error("literal 'ANY' collided with the ANY keyword")
-	}
-}
-
-func TestProjectTrustLineFlipsHash(t *testing.T) {
-	base := "/repo"
-	na, _, ok := normalizeTier("deny rm ANY\n", tierScope{true, "under-cwd", base})
-	if !ok {
-		t.Fatal("normalize a")
-	}
-	nb, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", tierScope{true, "under-cwd", base})
-	if !ok {
-		t.Fatal("normalize b")
-	}
-	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
-		t.Error("an honored project trust line must change the canonical hash")
-	}
-	nc, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", tierScope{true, "off", base})
-	if !ok {
-		t.Fatal("normalize c")
-	}
-	if hashCanonical(na.canonical) != hashCanonical(nc.canonical) {
-		t.Error("an ignored (gate-off) trust line must not change the canonical hash")
-	}
-}
-
-func TestGlobalProjectTrustFlipsHash(t *testing.T) {
-	a, _, ok := normalizeTier("sandbox nono\nallow ls ANY\n", tierScope{})
-	if !ok {
-		t.Fatal("normalize a")
-	}
-	b, _, ok := normalizeTier("sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", tierScope{})
-	if !ok {
-		t.Fatal("normalize b")
-	}
-	if hashCanonical(a.canonical) == hashCanonical(b.canonical) {
-		t.Error("the project-trust mode must be part of the global canonical hash")
-	}
-}
-
-func TestProjectTrustDuplicateTrustLinesStableHash(t *testing.T) {
-	base := t.TempDir()
-	one, _, ok1 := normalizeTier("trust node_modules/.bin\n", tierScope{true, "under-cwd", base})
-	both, _, ok2 := normalizeTier("trust node_modules/.bin\ntrust ./node_modules/.bin\n", tierScope{true, "under-cwd", base})
-	if !ok1 || !ok2 {
-		t.Fatalf("normalize failed")
-	}
-	if one.canonical != both.canonical {
-		t.Errorf("duplicate/equivalent-spelling trust lines must hash identically:\n%s\nvs\n%s", one.canonical, both.canonical)
+	seen := map[string]string{}
+	for _, line := range []string{
+		`allow foo 'a b'`,
+		`allow foo a b`,
+		`allow foo 'ANY'`,
+		`allow foo ANY`,
+		`deny foo`,
+		`deny foo reason "x"`,
+		`deny foo reason "y"`,
+		`ask foo reason "x"`,
+		`deny foo 'reason'`,
+		`deny foo 'reason' x`,
+		`deny foo 'reason' '"x"'`,
+		`deny foo 'reason "x"'`,
+		`deny foo 'reason' reason "x"`,
+		`deny foo reason 'x" reason "y'`,
+		`deny foo reason "reason x"`,
+		`deny foo ANY reason "x"`,
+		`deny foo 'ANY' reason "x"`,
+	} {
+		got := form(line, project)
+		if other, dup := seen[got]; dup {
+			t.Errorf("%q and %q share the canonical form %q", line, other, got)
+		}
+		seen[got] = line
 	}
 }
 
@@ -118,45 +78,12 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 			tierScope{true, gateUnderCwd, "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
 	}
 	for _, c := range cases {
-		n, reason, ok := normalizeTier(c.body, c.sc)
-		if !ok {
-			t.Fatalf("%s: %s", c.name, reason)
+		cfg, err := parseTier(c.body, c.sc)
+		if err != nil {
+			t.Fatalf("%s: %s", c.name, err)
 		}
-		if got := hashCanonical(n.canonical); got != c.want {
-			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, n.canonical)
+		if got := hashCanonical(cfg.canonical()); got != c.want {
+			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, cfg.canonical())
 		}
-	}
-}
-
-func TestNormalizeTierReasonInjective(t *testing.T) {
-	seen := map[string]string{}
-	for _, line := range []string{
-		`deny foo`,
-		`deny foo reason "x"`,
-		`deny foo reason "y"`,
-		`ask foo reason "x"`,
-		`deny foo 'reason'`,
-		`deny foo 'reason' x`,
-		`deny foo 'reason' '"x"'`,
-		`deny foo 'reason "x"'`,
-		`deny foo 'reason' reason "x"`,
-		`deny foo reason 'x" reason "y'`,
-		`deny foo reason "reason x"`,
-		`deny foo ANY reason "x"`,
-		`deny foo 'ANY' reason "x"`,
-	} {
-		n, reason, ok := normalizeTier(line, tierScope{project: true})
-		if !ok {
-			t.Fatalf("%q: %s", line, reason)
-		}
-		if other, dup := seen[n.canonical]; dup {
-			t.Errorf("%q and %q share the canonical form %q", line, other, n.canonical)
-		}
-		seen[n.canonical] = line
-	}
-	a, _, _ := normalizeTier(`deny foo reason "it's"`, tierScope{project: true})
-	b, _, _ := normalizeTier(`deny  "foo"   reason  "it's" # note`, tierScope{project: true})
-	if a.canonical != b.canonical {
-		t.Errorf("spacing, quoting, and comments must not change the form: %q vs %q", a.canonical, b.canonical)
 	}
 }

@@ -1,11 +1,11 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 )
@@ -26,115 +26,91 @@ Flags:
   --stdin-json        read a full hook JSON from stdin (Claude/Codex or Copilot
                       format; command, cwd, and project_dir from it)`
 
-func runTest(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(stdout, testUsage)
-		return 0
-	}
-	fs := flag.NewFlagSet("test", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprintln(stderr, testUsage) }
+func runTest(c *cli, args []string) int {
+	fs := c.flagSet()
 	cwd := fs.String("cwd", "", "working directory for resolution")
 	projectDir := fs.String("project-dir", "", "session's project directory")
 	assumeSandboxed := fs.Bool("assume-sandboxed", false, "treat the process as sandboxed")
 	asJSON := fs.Bool("json", false, "emit the machine-readable log-line shape")
 	stdinJSON := fs.Bool("stdin-json", false, "read a full hook JSON from stdin")
-	if err := fs.Parse(args); err != nil {
+	if fs.Parse(args) != nil {
 		return 2
 	}
 
-	command := strings.Join(fs.Args(), " ")
-	var sent optString
-
+	var in hookInput
+	in.ToolInput.Command = strings.Join(fs.Args(), " ")
 	if *stdinJSON {
-		raw, _ := io.ReadAll(stdin)
-		in, reason := copilotHarness{}.Parse(raw)
-		if reason != "" {
-			fmt.Fprintf(stderr, "test: %s\n", reason)
+		raw, _ := io.ReadAll(c.stdin)
+		var err error
+		if in, err = (copilotHarness{}).Parse(raw); err != nil {
+			c.fail(err)
 			return 2
 		}
-		command = in.ToolInput.Command
-		if *cwd == "" {
-			*cwd = in.Cwd
+	} else if in.ToolInput.Command == "" {
+		raw, _ := io.ReadAll(c.stdin)
+		in.ToolInput.Command = strings.TrimSpace(string(raw))
+	}
+	if in.requireCommand() != nil {
+		return c.misuse("no command given")
+	}
+
+	in.Cwd = absolute(orWorkingDir(cmp.Or(*cwd, in.Cwd)))
+	if !in.ProjectDir.set {
+		in.ProjectDir.value = in.Cwd
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "project-dir" {
+			in.ProjectDir.value = absolute(*projectDir)
 		}
-		sent = in.ProjectDir
-	} else if command == "" {
-		raw, _ := io.ReadAll(stdin)
-		command = strings.TrimSpace(string(raw))
-	}
+	})
+	return c.dryRun(in, *assumeSandboxed, *asJSON)
+}
 
-	if strings.TrimSpace(command) == "" {
-		fmt.Fprintf(stderr, "test: no command given\n\n%s\n", testUsage)
-		return 2
-	}
-
-	if *cwd == "" {
-		if wd, err := os.Getwd(); err == nil {
-			*cwd = wd
-		}
-	}
-	if abs, err := filepath.Abs(*cwd); err == nil {
-		*cwd = abs
-	}
-	flagSet := false
-	fs.Visit(func(f *flag.Flag) { flagSet = flagSet || f.Name == "project-dir" })
-	switch {
-	case flagSet:
-		if abs, err := filepath.Abs(*projectDir); err == nil && *projectDir != "" {
-			*projectDir = abs
-		}
-	case sent.set:
-		*projectDir = sent.value
-	default:
-		*projectDir = *cwd
-	}
-
-	cfg := loadPolicy(operatorRoot(), *projectDir)
-
+func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
+	cfg := loadPolicy(operatorRoot(), in.ProjectDir.value)
 	env := currentEnviron()
-	if *assumeSandboxed {
-		env.sandboxed = true
-	}
+	env.sandboxed = env.sandboxed || assumeSandboxed
+	outcome, logs := decide(in.ToolInput.Command, in.Cwd, cfg, env)
 
-	outcome, logs := decide(command, *cwd, cfg, env)
-
-	if *asJSON {
-		evaluated := hookInput{Cwd: *cwd}
-		evaluated.ToolInput.Command = command
-		b, _ := json.MarshalIndent(newLogLine(evaluated, *projectDir, outcome, logs, cfg.ignoredTexts()), "", "  ")
-		fmt.Fprintln(stdout, string(b))
+	if asJSON {
+		in.SessionID = "" // the run is not part of the session
+		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, cfg.ignoredTexts()), "", "  ")
+		fmt.Fprintln(c.stdout, string(b))
 	} else {
-		renderTest(stdout, outcome, logs)
+		renderTest(c.stdout, outcome, logs)
 	}
-
-	if outcome.Kind == kindDeny && !env.sandboxed && strings.HasPrefix(outcome.Reason, "sandbox gate:") {
-		fmt.Fprintln(stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to acknowledge this reason")
-		if !*asJSON {
-			fmt.Fprintln(stderr, "      rule matches are evaluated now even if no sandbox is open")
+	if outcome.Kind != kindDeny {
+		return 0
+	}
+	if strings.HasPrefix(outcome.Reason, "sandbox gate:") {
+		fmt.Fprintln(c.stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to acknowledge this reason")
+		if !asJSON {
+			fmt.Fprintln(c.stderr, "      rule matches are evaluated now even if no sandbox is open")
 			env.sandboxed = true
-			ruled, ruledLogs := decide(command, *cwd, cfg, env)
-			fmt.Fprintln(stdout)
-			renderTest(stdout, ruled, ruledLogs)
+			outcome, logs = decide(in.ToolInput.Command, in.Cwd, cfg, env)
+			fmt.Fprintln(c.stdout)
+			renderTest(c.stdout, outcome, logs)
 		}
 	}
+	return 2
+}
 
-	if outcome.Kind == kindDeny {
-		return 2
+// absolute keeps an empty path, which loadPolicy denies.
+func absolute(path string) string {
+	if abs, err := filepath.Abs(path); err == nil && path != "" {
+		return abs
 	}
-	return 0
+	return path
 }
 
 func renderTest(w io.Writer, outcome Outcome, logs []cmdLog) {
 	col := newColorer(w)
-	fmt.Fprintf(w, "decision: %s\n", colorDecision(col, outcome.Kind.String()))
-	fmt.Fprintf(w, "reason:   %s\n", outcome.Reason)
-	if len(logs) == 0 {
-		return
+	fmt.Fprintf(w, "decision: %s\nreason:   %s\n", colorDecision(col, outcome.Kind.String()), outcome.Reason)
+	if len(logs) > 0 {
+		fmt.Fprintln(w, "commands:")
 	}
-	fmt.Fprintln(w, "commands:")
 	for _, cl := range logs {
-		padded := fmt.Sprintf("%-5s", cl.Decision)
-		line := "  " + colorDecision(col, padded) + " " + strings.Join(cl.Argv, " ")
+		line := "  " + colorDecision(col, fmt.Sprintf("%-5s", cl.Decision)) + " " + strings.Join(cl.Argv, " ")
 		if cl.Resolved != "" {
 			line += "  (" + cl.Resolved + ")"
 		}

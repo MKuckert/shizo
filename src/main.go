@@ -16,12 +16,12 @@ func dispatch(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "hook" {
 		return runHook(args[1:], stdin, stdout, stderr)
 	}
-	return runCommand(args, stdin, stdout, stderr)
+	return runCommand(args, cli{stdin: stdin, stdout: stdout, stderr: stderr})
 }
 
 func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
-		if h, ok := harnessByName(args[0]); ok {
+		if h, ok := harnesses[args[0]]; ok {
 			return runHarness(h, stdin, stdout)
 		}
 	}
@@ -45,24 +45,16 @@ type hookEnv struct {
 }
 
 func currentHookEnv() hookEnv {
-	wd, err := os.Getwd()
-	if err != nil {
-		wd = ""
-	}
+	wd, _ := os.Getwd()
 	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
 }
 
 func isSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
 
 func currentEnviron() environ {
-	tmp := []string{}
-	if t := os.Getenv("TMPDIR"); t != "" {
-		tmp = append(tmp, t)
-	}
-	tmp = append(tmp, "/tmp")
 	env := environ{
 		path:      os.Getenv("PATH"),
-		tmpdirs:   tmp,
+		tmpdirs:   []string{"/tmp", os.Getenv("TMPDIR")}, // an unset one contains nothing
 		sandboxed: isSandbox(),
 	}
 	if env.sandboxed {

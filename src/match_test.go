@@ -11,9 +11,9 @@ func mkRule(t *testing.T, body string) rule {
 	if err != nil {
 		t.Fatalf("parseRuleWords(%q): %v", body, err)
 	}
-	r, reason, ok := buildRule("allow", toks, "allow "+body)
-	if !ok {
-		t.Fatalf("buildRule(%q): %s", body, reason)
+	r, err := buildRule("allow", toks, "allow "+body)
+	if err != nil {
+		t.Fatalf("buildRule(%q): %s", body, err)
 	}
 	return r
 }
@@ -91,7 +91,7 @@ func TestQuotedKeywordLiteral(t *testing.T) {
 	if matchRule([]string{"grep", "foo"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'ANY' must not behave like the ANY keyword")
 	}
-	r = parseRules(t, `deny grep 'reason' "x"`).denyRules[0]
+	r = parseRules(t, `deny grep 'reason' "x"`).rules[verbDeny][0]
 	if !matchRule([]string{"grep", "reason", "x"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'reason' should be a literal token")
 	}
@@ -124,7 +124,7 @@ func TestMatchCmdTokenBasename(t *testing.T) {
 
 func TestMatchStdinOnly(t *testing.T) {
 	toks, _ := parseRuleWords("STDIN python3 ANY")
-	r, _, _ := buildRule("deny", toks, "deny STDIN python3 ANY")
+	r, _ := buildRule("deny", toks, "deny STDIN python3 ANY")
 
 	if !matchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", true, r) {
 		t.Error("STDIN rule should match stdin-fed command")
@@ -145,9 +145,9 @@ func FuzzMatch(f *testing.F) {
 		if err != nil {
 			return
 		}
-		parseLine(newConfig(), "deny "+ruleBody, tierScope{}, &tierState{})
-		r, _, ok := buildRule("allow", toks, ruleBody)
-		if !ok {
+		parseLine(newConfig(), "deny "+ruleBody, tierScope{})
+		r, err := buildRule("allow", toks, ruleBody)
+		if err != nil {
 			return
 		}
 		argv := strings.Fields(cmd)

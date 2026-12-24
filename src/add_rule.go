@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 const (
 	modeANY   = "ANY"
@@ -37,22 +40,28 @@ func ruleOptions(action, cmd string, argv []string) []option {
 		out = append(out, o)
 	}
 	if action != verbAllow {
-		seen := map[string]bool{}
-		for i, w := range words[1:] {
-			for _, flag := range flagSpellings(w) {
-				if _, ok := quoteLiteral(flag); !ok || seen[flag] {
-					continue
-				}
-				seen[flag] = true
-				for n := min(i+1, fits); n > 0; n-- {
-					out = append(out, option{mode: modeHAS, flag: flag,
-						rule: newRule(action, words[:n], ruleToken{kind: tokHAS}, ruleToken{text: flag})})
-				}
-			}
-		}
+		out = append(out, flagOptions(action, words, fits)...)
 	}
 	if fits == len(words) {
 		out = append(out, option{mode: modeExact, rule: newRule(action, words)})
+	}
+	return out
+}
+
+func flagOptions(action string, words []string, fits int) []option {
+	var out []option
+	seen := map[string]bool{}
+	for i, w := range words[1:] {
+		for _, flag := range flagSpellings(w) {
+			if _, ok := quoteLiteral(flag); !ok || seen[flag] {
+				continue
+			}
+			seen[flag] = true
+			for n := min(i+1, fits); n > 0; n-- {
+				out = append(out, option{mode: modeHAS, flag: flag,
+					rule: newRule(action, words[:n], ruleToken{kind: tokHAS}, ruleToken{text: flag})})
+			}
+		}
 	}
 	return out
 }
@@ -112,23 +121,8 @@ func isKeyword(s string) bool {
 func renderRule(r rule) string { return r.action + " " + renderTokens(r) }
 
 func renderTokens(r rule) string {
-	var parts []string
-	if r.stdinOnly {
-		parts = append(parts, "STDIN")
-	}
-	for _, t := range r.tokens {
-		switch t.kind {
-		case tokANY:
-			parts = append(parts, "ANY")
-		case tokHAS:
-			parts = append(parts, "HAS")
-		default:
-			word, _ := quoteLiteral(t.text)
-			if word == "" {
-				word = "'" + t.text + "'"
-			}
-			parts = append(parts, word)
-		}
-	}
-	return strings.Join(parts, " ")
+	return r.format(func(text string) string {
+		word, _ := quoteLiteral(text)
+		return cmp.Or(word, "'"+text+"'")
+	})
 }
