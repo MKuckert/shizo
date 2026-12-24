@@ -171,4 +171,4 @@ The five default triage labels, each named after its role (`needs-triage`, `need
 
 ### Agent loop
 
-`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended, on the maintainer's machine. See `docs/agents/agent-loop.md`. Claude Code cloud sessions do the same as described in `docs/agents/cloud-loop.md`.
+`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended, on the maintainer's machine. See `docs/agents/agent-loop.md`. If your prompt asks for a run of the cloud agent loop, follow `docs/agents/cloud-loop.md`; no other session needs it.

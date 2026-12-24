@@ -87,8 +87,7 @@ type event struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// approval returns the latest ready-for-agent label event, nil if there is none.
-func approval(events []event) *event {
+func latestReadyLabel(events []event) *event {
 	var at *event
 	for k := range events {
 		e := &events[k]
@@ -101,7 +100,7 @@ func approval(events []event) *event {
 }
 
 func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
-	at := approval(events)
+	at := latestReadyLabel(events)
 	if at == nil {
 		return "no " + labelReady + " label event"
 	}
@@ -129,9 +128,13 @@ const approvalLag = 5 * time.Second
 
 // cloudRejectReason adds the checks that stand in for lastEditedAt, which REST
 // lacks (docs/agents/cloud-loop.md "Approval"). A snapshot older than the
-// approval, or without a date, may hold a text nobody approved.
+// approval may hold a text nobody approved. Missing fields must not pass.
 func cloudRejectReason(approved time.Time, snap *issueSnapshot, labelers []string) string {
 	switch {
+	case snap.Title == "" || approved.IsZero():
+		return "incomplete answer from GitHub"
+	case snap.State != "open" || !slices.Contains(snap.Labels, label{labelReady}):
+		return "closed, or " + labelReady + " removed"
 	case snap.User == nil || !slices.Contains(labelers, snap.User.Login):
 		return "author is not on the labeler allowlist"
 	case snap.UpdatedAt.Before(approved):

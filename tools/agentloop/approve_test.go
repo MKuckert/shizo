@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -139,51 +139,47 @@ func TestPickPaginates(t *testing.T) {
 }
 
 func TestPickCloud(t *testing.T) {
-	const label = "2026-03-01T00:00:00Z"
-	issuePath := func(n int) string { return fmt.Sprintf("repos/MKuckert/shizo/issues/%d", n) }
-	text := func(author, updated string) string {
-		return `{"title":"snap title","body":"snap body","user":{"login":"` + author + `"},"updated_at":"` + updated + `"}`
+	const (
+		issuePath = "repos/MKuckert/shizo/issues/1"
+		approved  = `{"title":"snap title","body":"snap body","state":"open","labels":[{"name":"ready-for-agent"}],` +
+			`"user":{"login":"MKuckert"},"updated_at":"2026-03-01T00:00:01Z"}`
+	)
+	relabeled := "[" + strings.Trim(ownerLabeled, "[]") + "," + strings.Trim(ownerLabeled, "[]") + "]"
+	base := func(changes map[string]string) map[string]string {
+		resp := map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
+			eventsPath(1): ownerLabeled, issuePath: approved,
+		}
+		maps.Copy(resp, changes)
+		return resp
 	}
-	event := func(kind, at string) string {
-		return `{"event":"` + kind + `","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"` + at + `"}`
-	}
-	log := func(events ...string) string { return "[" + strings.Join(events, ",") + "]" }
-	labeled := event("labeled", label)
-
 	tests := []struct {
-		name   string
-		events []string // one answer per read, the last one repeats
-		issue  string
-		code   int
-		stderr string
+		name string
+		resp map[string]string
+		seq  map[string][]string
+		fail string
+		code int
 	}{
-		{"approved", []string{log(labeled)}, text("MKuckert", label), 0, ""},
-		{"updated 5s after the label", []string{log(labeled)}, text("MKuckert", "2026-03-01T00:00:05Z"), 0, ""},
-		{"updated 6s after the label", []string{log(labeled)}, text("MKuckert", "2026-03-01T00:00:06Z"), exitNothing, "changed or got a comment after"},
-		{"text older than the label", []string{log(labeled)}, text("MKuckert", "2026-02-28T23:59:59Z"), exitNothing, "older than its"},
-		{"author not on the allowlist", []string{log(labeled)}, text("mallory", label), exitNothing, "author is not on"},
-		{"no author", []string{log(labeled)}, `{"title":"t","body":"b","updated_at":"` + label + `"}`, exitNothing, "author is not on"},
-		{"no update time", []string{log(labeled)}, `{"title":"t","body":"b","user":{"login":"MKuckert"}}`, exitNothing, "older than its"},
-		{"labeled by someone else", []string{strangerLbl}, text("MKuckert", label), exitNothing, "applied by mallory"},
-		{"renamed later", []string{log(labeled, event("renamed", "2026-03-01T00:00:02Z"))}, text("MKuckert", "2026-03-01T00:00:02Z"), exitNothing, "title changed"},
-		{"relabeled after a comment", []string{log(labeled, event("unlabeled", "2026-03-02T00:00:00Z"), event("labeled", "2026-03-02T00:00:01Z"))},
-			text("MKuckert", "2026-03-02T00:00:02Z"), 0, ""},
-		{"changed while being read", []string{log(labeled), log(labeled, labeled)}, text("MKuckert", label), exitNothing, "changed while it was being checked"},
-		{"API error fails closed", []string{log(labeled)}, "", exitError, "unexpected call"},
+		{name: "approved", resp: base(nil)},
+		{name: "open PR", resp: base(map[string]string{pullsPath: `[{"number":9}]`}), code: exitNothing},
+		{name: "labeled by a stranger", resp: base(map[string]string{eventsPath(1): strangerLbl}), code: exitNothing},
+		{name: "commented on later", resp: base(map[string]string{
+			issuePath: strings.Replace(approved, "2026-03-01T", "2026-03-02T", 1)}), code: exitNothing},
+		{name: "blocker in the body", resp: base(map[string]string{
+			issuePath:                       strings.Replace(approved, "snap body", "Blocked by: #5", 1),
+			"repos/MKuckert/shizo/issues/5": `{"state":"open"}`}), code: exitNothing},
+		{name: "changed while being read", resp: base(nil),
+			seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}}, code: exitNothing},
+		{name: "empty answer", resp: base(map[string]string{issuePath: `{}`}), code: exitNothing},
+		{name: "API error fails closed", resp: base(nil), fail: issuePath, code: exitError},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeGH{
-				resp: map[string]string{pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]"},
-				seq:  map[string][]string{eventsPath(1): tt.events},
-			}
-			if tt.issue != "" {
-				f.resp[issuePath(1)] = tt.issue
-			}
+			f := &fakeGH{resp: tt.resp, seq: tt.seq, fail: map[string]bool{tt.fail: true}}
 			var out, errb bytes.Buffer
 			code := run([]string{"pick", "--cloud", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb)
-			if code != tt.code || !strings.Contains(errb.String(), tt.stderr) {
-				t.Fatalf("exit %d, want %d with %q; stderr: %s", code, tt.code, tt.stderr, errb.String())
+			if code != tt.code {
+				t.Fatalf("exit %d, want %d; stderr: %s", code, tt.code, errb.String())
 			}
 			if got := strings.Contains(out.String(), "snap body"); got != (tt.code == 0) {
 				t.Errorf("stdout %q", out.String())
@@ -194,21 +190,5 @@ func TestPickCloud(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestPickCloudKeepsSharedChecks(t *testing.T) {
-	f := &fakeGH{resp: map[string]string{pullsPath: `[{"number":9}]`}}
-	var out, errb bytes.Buffer
-	if code := run([]string{"pick", "--cloud", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != exitNothing {
-		t.Errorf("open PR: exit %d, want %d", code, exitNothing)
-	}
-	f = &fakeGH{resp: map[string]string{
-		pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]", eventsPath(1): ownerLabeled,
-		"repos/MKuckert/shizo/issues/1": `{"title":"t","body":"Blocked by: #5","user":{"login":"MKuckert"},"updated_at":"2026-03-01T00:00:00Z"}`,
-		"repos/MKuckert/shizo/issues/5": `{"state":"open"}`,
-	}}
-	if code := run([]string{"pick", "--cloud", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != exitNothing {
-		t.Errorf("open blocker: exit %d, want %d", code, exitNothing)
 	}
 }

@@ -2,7 +2,7 @@
 
 The agent loop works through the backlog without a human starting each step. A scheduler starts one run every 12 hours; a manual test run calls the same script, so it behaves exactly like a scheduled one. Each run either does nothing or turns one approved issue into one reviewed pull request. Merging always stays with a human.
 
-This loop runs on the maintainer's machine, inside nono. The [cloud agent loop](cloud-loop.md) does the same in Claude Code cloud sessions, with the same gate but weaker protection. Schedule only one of them.
+This loop runs on the maintainer's machine, inside nono. The [cloud agent loop](cloud-loop.md) does the same in Claude Code cloud sessions, with the same gate program, a different approval check, and weaker protection. Schedule only one of them.
 
 ## A run
 

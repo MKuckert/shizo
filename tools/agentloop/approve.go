@@ -36,7 +36,8 @@ func (c client) pick(labelers []string) (*issue, error) {
 
 // GitHub's issue events only append, so an unchanged log means no relabel or
 // rename slipped in while the snapshot was taken; a body edit shows in the
-// snapshot's lastEditedAt (docs/agents/agent-loop.md "Prompt injection").
+// snapshot's lastEditedAt (docs/agents/agent-loop.md "Prompt injection") or, in
+// a cloud session, in its updated_at (docs/agents/cloud-loop.md "Approval").
 func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	path := c.path("/issues/%d/events?", cand.Number)
 	before, err := getPages[event](c, path)
@@ -56,7 +57,7 @@ func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	}
 	reason := rejectReason(after, snap.LastEditedAt, labelers)
 	if reason == "" && c.cloud {
-		reason = cloudRejectReason(approval(after).CreatedAt, snap, labelers)
+		reason = cloudRejectReason(latestReadyLabel(after).CreatedAt, snap, labelers)
 	}
 	if reason != "" {
 		return nil, reason, nil
@@ -83,8 +84,12 @@ type issueSnapshot struct {
 	Title        string     `json:"title"`
 	Body         string     `json:"body"`
 	LastEditedAt *time.Time `json:"lastEditedAt"` // GraphQL only
-	User         *user      `json:"user"`         // REST only
-	UpdatedAt    time.Time  `json:"updated_at"`   // REST only
+
+	// REST only
+	User      *user     `json:"user"`
+	State     string    `json:"state"`
+	Labels    []label   `json:"labels"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // REST does not expose Issue.lastEditedAt, and cloud sessions refuse GraphQL.
