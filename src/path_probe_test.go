@@ -10,9 +10,7 @@ import (
 	"testing"
 )
 
-// probeBelow treats everything outside root as read-only, since the directories
-// above a test's temporary directory are writable.
-func probeBelow(root string) pathProbe {
+func probeWithReadOnlyOutside(root string) pathProbe {
 	return newPathProbe(func(dir string) error {
 		if !within(dir, root) {
 			return syscall.EACCES
@@ -107,7 +105,7 @@ func TestPathProbe(t *testing.T) {
 		{"ro/" + long, `"` + at("ro/"+long) + `" cannot be checked: lstat ` + at("ro/"+long) + ": file name too long"},
 	} {
 		// Not filepath.Join, which would drop the trailing slash.
-		if got := probeBelow(root)(root + "/" + tc.entry); got != tc.want {
+		if got := probeWithReadOnlyOutside(root)(root + "/" + tc.entry); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.entry, got, tc.want)
 		}
 	}
@@ -136,6 +134,7 @@ func TestPathProbeErrors(t *testing.T) {
 		{syscall.EROFS, ""},
 		{syscall.ENOENT, ""},
 		{syscall.ENOTDIR, ""},
+		{syscall.EEXIST, `"` + dir + `" cannot be checked: ` + syscall.EEXIST.Error()},
 		{syscall.ENOSPC, `"` + dir + `" cannot be checked: ` + syscall.ENOSPC.Error()},
 		{syscall.EMFILE, `"` + dir + `" cannot be checked: ` + syscall.EMFILE.Error()},
 		{errors.New("odd"), `"` + dir + `" cannot be checked: odd`},

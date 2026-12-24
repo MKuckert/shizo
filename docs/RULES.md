@@ -258,7 +258,7 @@ Resolution happens before matching:
    symlink on the way leads through a writable directory or nowhere. Otherwise `cp
    payload bin/git && git status` could run a program that didn't exist when shizo
    checked the command. With such an entry at the front of `PATH`, every command
-   behind it denies. The reason names the entry and the writable directory; move
+   behind it denies. The reason names the entry and what makes it changeable; move
    the entry behind the trusted directories in the `PATH` the harness starts with,
    which needs no new attestation, or make it read-only in the sandbox profile.
    `shizo test` and `shizo add` outside the sandbox can't see this denial, even

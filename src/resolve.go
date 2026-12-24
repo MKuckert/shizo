@@ -82,7 +82,6 @@ type resolveResult struct {
 	err     string
 }
 
-// A nil probe skips the check for changeable PATH entries.
 func resolveCommand(name string, trusted []string, cwd, pathEnv string, probe pathProbe) resolveResult {
 	if safeBuiltins[name] {
 		return resolveResult{builtin: true}
@@ -156,8 +155,7 @@ func pathEntryDenyReason(pos int, dir, name string) string {
 		"use only absolute directories%s in the PATH the harness starts with", pos, dir, problem, name, fix)
 }
 
-// shizo resolves every command before Bash runs the first one, so a call could plant
-// a program in an earlier entry after the check (docs/EVALUATION.md step 10).
+// Bash looks the name up again after the check (docs/EVALUATION.md step 10).
 func changeableEntryDenyReason(earlier, trusted []string, name string, probe pathProbe) string {
 	if probe == nil {
 		return ""

@@ -175,8 +175,12 @@ that can edit both policy and records makes verification meaningless.
   [`EVALUATION.md`](EVALUATION.md)) tries to create a file in each directory that
   leads to an untrusted entry, so it sees only what the agent can create there
   right now. A directory the agent owns with mode `0555` looks read-only until an
-  allowed `chmod` opens it, which matters only where the sandbox grants write
-  access to that directory but not to its parent. In a read-only entry, a file
+  allowed `chmod` opens it. This matters where the sandbox grants write access to
+  a directory but not to its parent, as it usually does for the workspace: an
+  agent that may run `chmod` can close the workspace and an entry in it in one
+  call, and reopen both in the next. A missing entry counts as safe when no file
+  can be created next to it, so a sandbox that grants a path which doesn't exist
+  yet, as path-based ones can, lets the agent create the entry unnoticed. In a read-only entry, a file
   with the command's name that isn't executable yet, or a dangling symlink of that
   name, isn't noticed either, although the agent may be able to change the file or
   create the symlink's target. Trusted directories aren't checked: keeping them
@@ -254,15 +258,16 @@ that can edit both policy and records makes verification meaningless.
 ## Environment-specific policy
 
 The binary contains no trusted directories. Starter rules must reflect the live
-machine: user-writable directories early in `PATH` can shadow system tools, so
-under `sandbox nono` an untrusted one that the agent can change denies every
-command behind it. Put such directories, for example a workspace's
-`node_modules/.bin`, behind the trusted ones, or make them read-only in the
-sandbox profile. Moving an untrusted entry needs no new attestation. In addition,
+machine: user-writable directories early in `PATH` can shadow system tools,
 world-writable locations must not be trusted, and package-manager shims may
 resolve outside their apparent bin directory. Global attestation records the
 `PATH` entries trusted by the global tier, in order, so such resolution changes
 fail closed.
+
+Under `sandbox nono`, an untrusted directory that the agent can change denies
+every command behind it in `PATH`. Put such directories, for example a
+workspace's `node_modules/.bin`, behind the trusted ones, or make them read-only
+in the sandbox profile. Moving an untrusted entry needs no new attestation.
 
 ## Validation
 
