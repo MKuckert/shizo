@@ -109,7 +109,7 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 	}
 
 	for i, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
-		if reason := unresolvableEntry(i+1, dir, name); reason != "" {
+		if reason := pathEntryDenyReason(i+1, dir, name); reason != "" {
 			return resolveResult{err: reason}
 		}
 		cand := filepath.Join(dir, name)
@@ -137,7 +137,7 @@ func unresolvablePath(name string) string {
 
 // Bash looks up an empty or relative PATH entry from its current directory, which
 // `cd` moves, and expands a leading `~` (docs/EVALUATION.md step 10).
-func unresolvableEntry(pos int, dir, name string) string {
+func pathEntryDenyReason(pos int, dir, name string) string {
 	problem, fix := "", ""
 	switch {
 	case !filepath.IsAbs(dir):
