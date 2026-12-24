@@ -319,6 +319,8 @@ whose `cwd` had moved. It exits 2 for deny
 and 0 for allow/ask. Outside the sandbox the sandbox-presence check denies, and
 `test` prints that deny followed by the verdict the rules alone would give;
 `--assume-sandboxed` bypasses only that check and prints just the rules verdict.
+Neither shows whether the agent can change an early `PATH` entry, which denies
+inside the sandbox ([command resolution](docs/RULES.md#command-resolution)).
 `--json` prints the log-record shape of the real decision.
 
 ### Verify deployment

@@ -61,6 +61,8 @@ The loop runs on the host that already runs interactive sandboxed sessions of th
 
 The agent runs under the same shizo attestation as an interactive session, which shapes two parts of a run. The global record pins the trusted directories of `PATH` in order, duplicates included, and `PATH` reaches the agent unchanged, so the wrapper must run with the `PATH` that `shizo attest --global` saw: it leaves an inherited `PATH` as it is, and under cron, which starts with a bare one, `AGENT_LOOP_PATH` has to carry that value. A mismatch denies every agent command and the run fails. Project records are keyed by the rules file's absolute path, so the clone's `.shizo` has none of its own; the wrapper attests it after the pick, before the agent starts. That file is `main`'s, merged by a human and read-only to the agent, so the attestation records an approval the merge already gave.
 
+The order of `PATH` matters beyond the attestation: if it lists an untrusted directory that the agent can change, such as one in the clone, before the trusted ones, shizo denies every command behind it ([command resolution](../RULES.md#command-resolution)).
+
 Optional configuration lives in `~/.config/shizo-agent-loop/config` (or `$AGENT_LOOP_CONFIG`), a Bash file the wrapper sources:
 
 | Variable | Default | |
@@ -69,7 +71,7 @@ Optional configuration lives in `~/.config/shizo-agent-loop/config` (or `$AGENT_
 | `AGENT_LOOP_REMOTE` | `https://github.com/$AGENT_LOOP_REPO.git` | clone URL |
 | `AGENT_LOOP_LABELERS` | `MKuckert` | comma-separated logins allowed to approve issues |
 | `AGENT_LOOP_STATE` | `~/.local/state/shizo-agent-loop` | clone, gate binary, lock, logs |
-| `AGENT_LOOP_PATH` | inherited `PATH` | `PATH` for the run; must match the one the global tier was attested with (`echo "$PATH"` in that shell) |
+| `AGENT_LOOP_PATH` | inherited `PATH` | `PATH` for the run; must match the one the global tier was attested with (`echo "$PATH"` in that shell), with directories the agent can change behind the trusted ones |
 | `AGENT_LOOP_SHIZO` | `~/.shizo/engine/shizo` | shizo binary that attests the clone's project tier |
 
 ### Git and PR permissions inside the sandbox

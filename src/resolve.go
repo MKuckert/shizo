@@ -82,7 +82,7 @@ type resolveResult struct {
 	err     string
 }
 
-func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveResult {
+func resolveCommand(name string, trusted []string, cwd, pathEnv string, probe pathProbe) resolveResult {
 	if safeBuiltins[name] {
 		return resolveResult{builtin: true}
 	}
@@ -108,7 +108,8 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 		return resolveResult{path: path}
 	}
 
-	for i, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
+	entries := strings.Split(pathEnv, string(os.PathListSeparator))
+	for i, dir := range entries {
 		if reason := pathEntryDenyReason(i+1, dir, name); reason != "" {
 			return resolveResult{err: reason}
 		}
@@ -116,6 +117,9 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 		if isExecutable(cand) {
 			if !dirTrusted(filepath.Dir(cand), trusted) {
 				return resolveResult{err: "command resolves outside trusted directories: " + cand}
+			}
+			if reason := changeableEntryDenyReason(entries[:i], trusted, name, probe); reason != "" {
+				return resolveResult{err: reason}
 			}
 			return resolveResult{path: cand}
 		}
@@ -149,6 +153,23 @@ func pathEntryDenyReason(pos int, dir, name string) string {
 	}
 	return fmt.Sprintf("PATH entry %d (%q) %s, so bash may run a different file than the one checked: %s; "+
 		"use only absolute directories%s in the PATH the harness starts with", pos, dir, problem, name, fix)
+}
+
+// Bash looks the name up again after the check (docs/EVALUATION.md step 10).
+func changeableEntryDenyReason(earlier, trusted []string, name string, probe pathProbe) string {
+	if probe == nil {
+		return ""
+	}
+	for i, dir := range earlier {
+		if dirTrusted(dir, trusted) {
+			continue
+		}
+		if change := probe(dir); change != "" {
+			return fmt.Sprintf("PATH entry %d (%q) can be changed inside the sandbox (%s), so a planted program could run instead of the one checked: %s; "+
+				"move the entry behind the trusted directories in the PATH the harness starts with, or make it read-only in the sandbox profile", i+1, dir, change, name)
+		}
+	}
+	return ""
 }
 
 func hasDotDot(path string) bool {

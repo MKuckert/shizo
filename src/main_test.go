@@ -312,3 +312,46 @@ func TestRunAutomodeExplicitAskNotDeferred(t *testing.T) {
 		t.Errorf("explicit ask should emit ask decision, got %q", out)
 	}
 }
+
+func TestRunDeniesChangeablePathEntry(t *testing.T) {
+	needs(t, os.Geteuid() != 0, "sandbox nono denies everything as root")
+	bin := setupRun(t, "allow git status ANY\nallow cp ANY\nallow mkdir ANY\n")
+	mkExe(t, bin, "cp")
+	mkExe(t, bin, "mkdir")
+	ws := t.TempDir()
+	if err := os.Mkdir(filepath.Join(ws, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct{ path, want string }{
+		{ws + "/bin:" + bin, "deny"},
+		{ws + "/missing:" + bin, "deny"},
+		{bin + ":" + ws + "/bin", "allow"},
+	} {
+		t.Setenv("PATH", tc.path)
+		for _, cmd := range []string{
+			"git status",
+			"cp payload bin/git && git status",
+			"mkdir bin && cp payload bin/git && git status",
+			"cp payload bin/git | git status",
+		} {
+			input, err := json.Marshal(map[string]any{"tool_name": "Bash", "cwd": ws, "tool_input": map[string]string{"command": cmd}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, out := runWith(t, string(input))
+			if got := decisionOf(t, out); got != tc.want || got == "deny" && !strings.Contains(out, "can be changed inside the sandbox") {
+				t.Errorf("%q with PATH=%q: got %s, want %s", cmd, tc.path, out, tc.want)
+			}
+		}
+	}
+}
+
+func TestCurrentEnvironProbesOnlyInSandbox(t *testing.T) {
+	for capFile, want := range map[string]bool{"": false, "/tmp/fake-cap": true} {
+		t.Setenv("NONO_CAP_FILE", capFile)
+		if got := currentEnviron().probe != nil; got != want {
+			t.Errorf("NONO_CAP_FILE=%q: probe set = %v, want %v", capFile, got, want)
+		}
+	}
+}

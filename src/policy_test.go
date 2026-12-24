@@ -1037,3 +1037,15 @@ func TestStarterRules(t *testing.T) {
 		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
 	}
 }
+
+func TestPolicyProbesPathOnlyUnderNono(t *testing.T) {
+	cfg, env, bin := policyFixture(t, "")
+	env.path = t.TempDir() + ":" + bin
+	env.probe = func(string) string { return "changed" }
+	for mode, want := range map[string]OutcomeKind{"nono": kindDeny, "dangerously-none": kindAllow} {
+		cfg.sandboxMode = mode
+		if got, _ := decide("git status", t.TempDir(), cfg, env); got.Kind != want {
+			t.Errorf("sandbox %s: got %s (%s), want %s", mode, got.Kind, got.Reason, want)
+		}
+	}
+}

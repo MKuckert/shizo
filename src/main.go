@@ -60,9 +60,13 @@ func currentEnviron() environ {
 		tmp = append(tmp, t)
 	}
 	tmp = append(tmp, "/tmp")
-	return environ{
+	env := environ{
 		path:      os.Getenv("PATH"),
 		tmpdirs:   tmp,
 		sandboxed: isSandbox(),
 	}
+	if env.sandboxed {
+		env.probe = newPathProbe(createProbeFile)
+	}
+	return env
 }

@@ -45,6 +45,7 @@ type environ struct {
 	path      string
 	tmpdirs   []string
 	sandboxed bool
+	probe     pathProbe
 }
 
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
@@ -190,7 +191,11 @@ func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
 		return
 	}
 
-	res := resolveCommand(name, cfg.trusted, cwd, env.path)
+	probe := env.probe
+	if cfg.sandboxMode == "dangerously-none" {
+		probe = nil
+	}
+	res := resolveCommand(name, cfg.trusted, cwd, env.path, probe)
 	if res.builtin {
 		if builtinAssigns(cmd.argv, cmd.globbed) {
 			cl.deny(out, "builtin may assign a variable later commands inherit: "+strings.Join(cl.Argv, " "))

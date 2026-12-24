@@ -54,7 +54,7 @@ would silently drop the project's denies.
 | Matching               | argv tokens with one linear `ANY` or `HAS` construct and an optional `STDIN` gate; command token matches the resolved executable basename | Bare names and absolute-path spellings hit the same rules; stdin-fed commands can be restricted independently |
 | Dynamic shell features | Inspect substitutions; reject variables, arithmetic, brace expansion, `$'\…'` escapes, assignments (including `export`/`declare`, `let`, loop variables, and the safe builtins' `printf -v`/`printf %n`/`test -v`), functions, and the state-changing bash builtins (`read`, `hash`, `set`, …) | Unknown runtime values cannot bypass matching, and no segment can alter the environment of a later allowed one |
 | Rule reasons           | Optional operator text on `deny` and `ask` rules, shown with the decision and covered by attestation | The agent learns what to do instead of retrying variants; the text cannot change a decision |
-| Executable trust       | Search inherited `PATH`, then require a configured trusted directory; deny when the search reaches an entry that is not absolute or contains `..`; deny relative command paths when `cd` appears anywhere | Models the binary Bash would choose while rejecting user-writable shadows; no `cd`, wherever it runs, can point a relative path or `PATH` entry at an unverified binary |
+| Executable trust       | Search inherited `PATH`, then require a configured trusted directory; deny when the search reaches an entry that is not absolute or contains `..`, or, under `sandbox nono`, passes an untrusted entry the agent can change; deny relative command paths when `cd` appears anywhere | Models the binary Bash would choose while rejecting user-writable shadows, including one that the same call plants after the check; no `cd`, wherever it runs, can point a relative path or `PATH` entry at an unverified binary |
 | Canonical paths        | Do not use `realpath`; deny command paths containing `..` or starting with `~`      | Policies refer to stable lookup paths rather than versioned symlink targets, and only paths whose text names the file that runs are checked |
 | Redirects              | Contain writes below `cwd`, `$TMPDIR`, or `/tmp`; admit only the fixed devices `/dev/null`, `/dev/stdout`, and `/dev/stderr`; deny writes when `cd` appears anywhere | Prevents policy-approved commands from writing arbitrary sandbox-visible files; the devices are admitted because they cannot leak data — `/dev/null` discards and the others reach only the process's own streams |
 | Policy tiers           | Required global tier plus at most one project tier, `<project dir>/.shizo`, for the whole session; no ancestor search, and a `.shizo` in `cwd` is not merged | Repositories can add policy, but a global deny remains absolute; moving to a subdirectory, worktree, or additional directory neither drops nor swaps the rules |
@@ -171,6 +171,23 @@ that can edit both policy and records makes verification meaningless.
   `python`, so `deny python3 ANY` does not cover it. Closing this would
   require `realpath`, which introduces TOCTOU races and resolution cost.
   The starter rules mitigate it by denying every known alias by name.
+- The check for changeable `PATH` entries (step 10 of
+  [`EVALUATION.md`](EVALUATION.md)) tries to create a file in each directory
+  that leads to an untrusted entry, so it sees only what the agent can create
+  there right now. A directory the agent owns with mode `0555` looks read-only
+  until an allowed `chmod` opens it. This matters where the sandbox grants write
+  access to a directory but not to its parent, as it usually does for the
+  workspace: an agent that may run `chmod` can close the workspace and an entry
+  in it in one call, and reopen both in the next. A missing entry counts as safe
+  when no file can be created next to it, so a sandbox that grants a path which
+  doesn't exist yet, as path-based ones can, lets the agent create the entry
+  unnoticed. In a read-only entry, a file with the command's name that isn't
+  executable yet, or a dangling symlink of that name, isn't noticed either,
+  although the agent may be able to change the file or create the symlink's
+  target. Trusted directories aren't checked: keeping them read-only is up to
+  the operator, and `project-trust under-cwd` accepts writable ones. The check
+  needs the agent's rights, so `shizo test` and `shizo add` outside the sandbox
+  can't predict this denial.
 - Project attestation detects changes but does not prevent them. It trusts the
   sandbox to keep the attestation store read-only and requires one approval per
   machine for every present project tier. Root (`euid == 0`) bypasses POSIX
@@ -247,6 +264,11 @@ world-writable locations must not be trusted, and package-manager shims may
 resolve outside their apparent bin directory. Global attestation records the
 `PATH` entries trusted by the global tier, in order, so such resolution changes
 fail closed.
+
+Under `sandbox nono`, an untrusted directory that the agent can change denies
+every command behind it in `PATH`. Put such directories, for example a
+workspace's `node_modules/.bin`, behind the trusted ones, or make them read-only
+in the sandbox profile. Moving an untrusted entry needs no new attestation.
 
 ## Validation
 
