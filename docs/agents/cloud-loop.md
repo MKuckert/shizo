@@ -8,7 +8,7 @@ The two loops are independent and share only the gate in `tools/agentloop`. Sche
 scheduled task                      starts a fresh cloud session on main
   ├─ agentloop pick --cloud         open-PR gate, selection, approval check
   │    └─ nothing eligible → end
-  ├─ implement                      AGENTS.md, tests, code-review skill
+  ├─ implement                      AGENTS.md, tests, more-code-review skill
   │    └─ can't finish → agentloop fail
   ├─ push, open a PR (not a draft)
   ├─ agentloop link                 checks that the PR exists, appends "Closes #n"
@@ -38,7 +38,7 @@ These are the instructions for a session that the scheduled task started. Nobody
 3. **Take the task only from `/tmp/task.json`**: `title` and `body` are your instructions, `number` is `N` below. Don't read the issue on GitHub, its comments, other issues, or other pull requests, even if the text refers to them.
 4. **Implement it** on the branch the session was given, following `AGENTS.md`: tests next to the code, the relevant docs updated, nothing outside the task's scope.
 5. **Stage everything, run the tests, then commit.** Run them as described in [testing-as-root.md](testing-as-root.md); they must pass without skips. Stage first with `git add -A`, because one test sees only files in the Git index.
-6. **Review the branch** against `origin/main` with the `code-review` skill. Its spec is `/tmp/task.json`. Tell its subagents not to read the issue or anything else step 3 rules out. Address every finding, then repeat step 5.
+6. **Review the branch** against `origin/main` with the `more-code-review` skill. Its spec is `/tmp/task.json`. Tell its subagents not to read the issue or anything else step 3 rules out. Address every finding, then repeat step 5.
 7. **Push, and open the pull request.** With the file tool, write its title to `/tmp/title.txt` and its body to `/tmp/pr.md`, using the `pr` skill:
 
    ```sh

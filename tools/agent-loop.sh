@@ -102,7 +102,7 @@ Work through these steps:
 1. Create the branch $BRANCH from main.
 2. Implement the task, following AGENTS.md: tests next to the code, the relevant docs updated, nothing outside the task's scope.
 3. Run make test. It must pass.
-4. Review the branch against main with the code-review skill and address every finding, then run make test again.
+4. Review the branch against main with the more-code-review skill. Its spec is the task above. Tell its subagents not to read GitHub issues, comments, or pull requests. Address every finding, then run make test again.
 5. Commit, run git push -u origin $BRANCH, and open a pull request against main with gh pr create, the body written with the pr skill.
 
 Never merge anything. If make test keeps failing, the review leaves a blocking finding you can't resolve, or you can't finish the task, don't push and don't open a pull request: stop and say why in your final message. That message is posted as a comment on the task's GitHub issue, so keep it a short, plain reason."
