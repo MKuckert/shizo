@@ -199,7 +199,7 @@ func TestPolicyUnresolvablePathEntry(t *testing.T) {
 		want      OutcomeKind
 		reason    string
 	}{
-		{`git status`, "sub:" + bin, kindDeny, notAbs}, // only below cwd, not below the hook's directory
+		{`git status`, "sub:" + bin, kindDeny, notAbs},
 		{`cd sub && git status`, ":" + bin, kindDeny, notAbs},
 		{`cd sub && git status`, bin + ":", kindAllow, ""},
 		{`cd sub && echo hi`, ":" + bin, kindAllow, ""},

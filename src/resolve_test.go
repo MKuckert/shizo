@@ -138,8 +138,6 @@ func TestResolveUnresolvablePath(t *testing.T) {
 	}
 }
 
-// Bash looks up these PATH entries in another directory than the hook would, so
-// reaching one denies whether or not a file is there (docs/EVALUATION.md step 10).
 func TestResolveUnresolvablePathEntry(t *testing.T) {
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
