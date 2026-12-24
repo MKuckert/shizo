@@ -54,7 +54,11 @@ func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	if len(before) != len(after) {
 		return nil, "issue changed while it was being checked", nil
 	}
-	if reason := rejectReason(after, snap.LastEditedAt, labelers); reason != "" {
+	reason := rejectReason(after, snap.LastEditedAt, labelers)
+	if reason == "" && c.cloud {
+		reason = cloudRejectReason(approval(after).CreatedAt, snap, labelers)
+	}
+	if reason != "" {
 		return nil, reason, nil
 	}
 	for _, b := range bodyBlockers(snap.Body) {
@@ -78,11 +82,20 @@ func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 type issueSnapshot struct {
 	Title        string     `json:"title"`
 	Body         string     `json:"body"`
-	LastEditedAt *time.Time `json:"lastEditedAt"`
+	LastEditedAt *time.Time `json:"lastEditedAt"` // GraphQL only
+	User         *user      `json:"user"`         // REST only
+	UpdatedAt    time.Time  `json:"updated_at"`   // REST only
 }
 
-// REST does not expose Issue.lastEditedAt.
+// REST does not expose Issue.lastEditedAt, and cloud sessions refuse GraphQL.
 func (c client) snapshot(n int) (*issueSnapshot, error) {
+	if c.cloud {
+		var snap issueSnapshot
+		if err := c.getJSON(c.path("/issues/%d", n), &snap); err != nil {
+			return nil, err
+		}
+		return &snap, nil
+	}
 	out, err := c.gh("graphql",
 		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){title body lastEditedAt}}}",
 		"-f", "o="+c.repo.Owner, "-f", "r="+c.repo.Name, "-F", "n="+strconv.Itoa(n))

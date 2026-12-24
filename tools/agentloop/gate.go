@@ -87,7 +87,8 @@ type event struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
+// approval returns the latest ready-for-agent label event, nil if there is none.
+func approval(events []event) *event {
 	var at *event
 	for k := range events {
 		e := &events[k]
@@ -96,6 +97,11 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 			at = e
 		}
 	}
+	return at
+}
+
+func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
+	at := approval(events)
 	if at == nil {
 		return "no " + labelReady + " label event"
 	}
@@ -113,6 +119,25 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 		if e.Event == "renamed" && !e.CreatedAt.Before(at.CreatedAt) {
 			return "title changed after " + labelReady + " was applied"
 		}
+	}
+	return ""
+}
+
+// GitHub can set an issue's updated_at slightly after the label event that
+// caused it. Only allowlisted authors get this far, so nobody else can use the gap.
+const approvalLag = 5 * time.Second
+
+// cloudRejectReason adds the checks that stand in for lastEditedAt, which REST
+// lacks (docs/agents/cloud-loop.md "Approval"). A snapshot older than the
+// approval, or without a date, may hold a text nobody approved.
+func cloudRejectReason(approved time.Time, snap *issueSnapshot, labelers []string) string {
+	switch {
+	case snap.User == nil || !slices.Contains(labelers, snap.User.Login):
+		return "author is not on the labeler allowlist"
+	case snap.UpdatedAt.Before(approved):
+		return "issue text is older than its " + labelReady + " label"
+	case snap.UpdatedAt.After(approved.Add(approvalLag)):
+		return "issue changed or got a comment after " + labelReady + " was applied"
 	}
 	return ""
 }

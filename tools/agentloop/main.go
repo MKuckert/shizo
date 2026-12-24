@@ -46,6 +46,7 @@ func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	repoFlag := fs.String("repo", "", "GitHub repository OWNER/NAME")
 	labelers := fs.String("labelers", "", "comma-separated logins allowed to apply "+labelReady+" (pick)")
+	cloud := fs.Bool("cloud", false, "check approval without GraphQL, for cloud sessions (pick)")
 	head := fs.String("head", "", "branch the agent pushed (link)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitUsage
@@ -55,7 +56,7 @@ func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "agentloop: --repo must be OWNER/NAME, got %q\n", *repoFlag)
 		return exitUsage
 	}
-	c := client{gh: gh, repo: r, log: stderr}
+	c := client{gh: gh, repo: r, log: stderr, cloud: *cloud}
 	rest := fs.Args()
 
 	var err error
@@ -111,9 +112,10 @@ func issueNumber(rest []string, want int) (int, bool) {
 }
 
 type client struct {
-	gh   ghFunc
-	repo repo
-	log  io.Writer
+	gh    ghFunc
+	repo  repo
+	log   io.Writer
+	cloud bool
 }
 
 func (c client) path(format string, a ...any) string {

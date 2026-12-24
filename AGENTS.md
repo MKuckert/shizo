@@ -115,7 +115,7 @@ agent skill.
 | `shizo.sh`       | wrapper installed as the hook `command`; fails closed; embedded in the binary for `shizo install claude-hook` and the pi/OpenCode plugins |
 | `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
-| `tools/agentloop/` | host-side gate of the agent loop: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
+| `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
 | `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
@@ -171,4 +171,4 @@ The five default triage labels, each named after its role (`needs-triage`, `need
 
 ### Agent loop
 
-`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended. See `docs/agents/agent-loop.md`.
+`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended, on the maintainer's machine. See `docs/agents/agent-loop.md`. Claude Code cloud sessions do the same as described in `docs/agents/cloud-loop.md`.
