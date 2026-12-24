@@ -252,6 +252,18 @@ Resolution happens before matching:
    denies because of the empty entry. The reason names the entry; replace it
    with an absolute directory without `..` in the `PATH` the harness starts with.
 
+   Under `sandbox nono`, a bare name also denies inside the sandbox when an
+   untrusted `PATH` entry before the directory that provides the command can be
+   changed by the agent: the entry or a directory above it is writable, or a
+   symlink on the way leads through a writable directory or nowhere. Otherwise `cp
+   payload bin/git && git status` could run a program that didn't exist when shizo
+   checked the command. With such an entry at the front of `PATH`, every command
+   behind it denies. The reason names the entry and the writable directory; move
+   the entry behind the trusted directories in the `PATH` the harness starts with,
+   which needs no new attestation, or make it read-only in the sandbox profile.
+   `shizo test` and `shizo add` outside the sandbox can't see this denial, even
+   with `--assume-sandboxed`, because only the sandbox shows what is writable.
+
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as
 `export` and `declare`, `let`, and `(( … ))` are shell syntax rather than

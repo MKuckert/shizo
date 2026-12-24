@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,7 +63,7 @@ func mkExe(t *testing.T, dir, name string) {
 
 func TestResolveSafeBuiltin(t *testing.T) {
 	for _, b := range []string{"cd", "echo", "printf", "test", "["} {
-		if res := resolveCommand(b, nil, "/", ""); !res.builtin {
+		if res := resolveCommand(b, nil, "/", "", nil); !res.builtin {
 			t.Errorf("%q should be a safe builtin", b)
 		}
 	}
@@ -71,7 +72,7 @@ func TestResolveSafeBuiltin(t *testing.T) {
 func TestResolveTrusted(t *testing.T) {
 	trusted := t.TempDir()
 	mkExe(t, trusted, "git")
-	res := resolveCommand("git", []string{trusted}, "/", trusted)
+	res := resolveCommand("git", []string{trusted}, "/", trusted, nil)
 	if res.err != "" || res.path != filepath.Join(trusted, "git") {
 		t.Errorf("expected resolve in trusted dir, got %+v", res)
 	}
@@ -80,7 +81,7 @@ func TestResolveTrusted(t *testing.T) {
 func TestResolveUntrusted(t *testing.T) {
 	dir := t.TempDir()
 	mkExe(t, dir, "git")
-	res := resolveCommand("git", []string{"/some/other/dir"}, "/", dir)
+	res := resolveCommand("git", []string{"/some/other/dir"}, "/", dir, nil)
 	if res.err == "" {
 		t.Error("binary in untrusted dir should be denied")
 	}
@@ -92,14 +93,14 @@ func TestResolveShadow(t *testing.T) {
 	mkExe(t, shadow, "git")
 	mkExe(t, real, "git")
 	path := shadow + string(os.PathListSeparator) + real
-	res := resolveCommand("git", []string{real}, "/", path)
+	res := resolveCommand("git", []string{real}, "/", path, nil)
 	if res.err == "" {
 		t.Errorf("shadowed git should deny, got %+v", res)
 	}
 }
 
 func TestResolveNotFound(t *testing.T) {
-	res := resolveCommand("definitely-not-a-real-binary-xyz", nil, "/", t.TempDir())
+	res := resolveCommand("definitely-not-a-real-binary-xyz", nil, "/", t.TempDir(), nil)
 	if res.err == "" {
 		t.Error("missing binary should deny")
 	}
@@ -131,7 +132,7 @@ func TestResolveUnresolvablePath(t *testing.T) {
 		{bin + "/tool", ""},
 		{"./~/bin/tool", ""},
 	} {
-		res := resolveCommand(tc.name, trusted, cwd, "")
+		res := resolveCommand(tc.name, trusted, cwd, "", nil)
 		if tc.want == "" && res.err != "" || tc.want != "" && !strings.Contains(res.err, tc.want) {
 			t.Errorf("%q: got %+v, want reason containing %q", tc.name, res, tc.want)
 		}
@@ -194,12 +195,12 @@ func TestResolveUnresolvablePathEntry(t *testing.T) {
 	for _, dir := range []string{hookDir, t.TempDir()} {
 		t.Chdir(dir)
 		for _, tc := range cases {
-			res := resolveCommand(tc.name, trusted, root, tc.path)
+			res := resolveCommand(tc.name, trusted, root, tc.path, nil)
 			if res.err != tc.wantErr || tc.wantErr == "" && res.path != filepath.Join(bin, "git") {
 				t.Errorf("%s with PATH=%q in %s: got %+v, want reason %q", tc.name, tc.path, dir, res, tc.wantErr)
 			}
 		}
-		if res := resolveCommand("cd", nil, root, ":"+link); !res.builtin {
+		if res := resolveCommand("cd", nil, root, ":"+link, nil); !res.builtin {
 			t.Errorf("cd in %s: got %+v, want a safe builtin", dir, res)
 		}
 	}
@@ -208,12 +209,60 @@ func TestResolveUnresolvablePathEntry(t *testing.T) {
 func TestResolveSlashRelative(t *testing.T) {
 	cwd := t.TempDir()
 	mkExe(t, cwd, "script.sh")
-	res := resolveCommand("./script.sh", nil, cwd, "")
+	res := resolveCommand("./script.sh", nil, cwd, "", nil)
 	if res.err == "" {
 		t.Error("./script.sh in untrusted cwd should deny")
 	}
-	res = resolveCommand("./script.sh", []string{cwd}, cwd, "")
+	res = resolveCommand("./script.sh", []string{cwd}, cwd, "", nil)
 	if res.err != "" {
 		t.Errorf("./script.sh in trusted cwd should resolve, got %+v", res)
+	}
+}
+
+func TestResolveChangeablePathEntry(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	other := filepath.Join(root, "other")
+	mkExe(t, bin, "git")
+	mkExe(t, other, "curl")
+	ws, ro := filepath.Join(root, "ws"), filepath.Join(root, "ro")
+	trusted := []string{bin, filepath.Join(root, "trusted")}
+
+	changed := func(pos, name string) string {
+		return "PATH entry " + pos + " (\"" + ws + "\") can be changed inside the sandbox (\"" + root + "\" is writable), " +
+			"so a planted program could run instead of the one checked: " + name + "; move the entry behind the trusted directories " +
+			"in the PATH the harness starts with, or make it read-only in the sandbox profile"
+	}
+	for _, tc := range []struct {
+		name, path string
+		probed     []string
+		wantErr    string
+	}{
+		{"git", ws + ":" + bin, []string{ws}, changed("1", "git")},
+		{"git", ro + ":" + ws + ":" + bin, []string{ro, ws}, changed("2", "git")},
+		{"git", ro + ":" + bin, []string{ro}, ""},
+		{"git", bin + ":" + ws, nil, ""},
+		{"git", trusted[1] + "/:" + bin, nil, ""},
+		{"curl", ws + ":" + other, nil, "command resolves outside trusted directories: " + other + "/curl"},
+		{"gti", ws + ":" + bin, nil, "command not found in PATH: gti"},
+		{"cd", ws + ":" + bin, nil, ""},
+		{bin + "/git", ws + ":" + bin, nil, ""},
+		{"bin/git", ws + ":" + bin, nil, ""},
+	} {
+		var probed []string
+		probe := func(entry string) string {
+			probed = append(probed, entry)
+			if entry == ws {
+				return `"` + root + `" is writable`
+			}
+			return ""
+		}
+		res := resolveCommand(tc.name, trusted, root, tc.path, probe)
+		if res.err != tc.wantErr {
+			t.Errorf("%s with PATH=%q: got %+v, want reason %q", tc.name, tc.path, res, tc.wantErr)
+		}
+		if !slices.Equal(probed, tc.probed) {
+			t.Errorf("%s with PATH=%q: probed %q, want %q", tc.name, tc.path, probed, tc.probed)
+		}
 	}
 }

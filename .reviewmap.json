@@ -5,6 +5,7 @@
     "src/boundary.go": "critical",
     "src/match.go": "critical",
     "src/resolve.go": "critical",
+    "src/path_probe.go": "critical",
     "src/harness.go": "critical",
     "src/harness_claude.go": "critical",
     "src/harness_codex.go": "critical",
@@ -74,6 +75,7 @@
   "team": {
     "checklists": [
       { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/resolve.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins"] },
+      { "paths": ["src/path_probe.go"], "items": ["PATH probe: every directory that leads to an entry is tried, only known errors count as not changeable, and no probe file stays behind"] },
       { "paths": ["src/harness.go", "src/harness_claude.go", "src/harness_codex.go", "src/harness_copilot.go", "src/shizo.sh", "src/pi-shizo.ts", "src/opencode-shizo.js", "src/main.go"], "items": ["Harness output: a deny, a crash and garbage output all still block"] },
       { "paths": ["src/rules.go", "src/main.go", "src/paths.go"], "items": ["Rule loading: every load error denies everything, and a project tier cannot loosen the global one"] },
       { "paths": ["src/attest_verify.go", "src/attest_record.go", "src/attest_diff.go", "src/edit.go", "src/edit_merge.go", "src/merge.go", "src/paths.go"], "items": ["Attestation: no edit or forged record passes as approved"] },

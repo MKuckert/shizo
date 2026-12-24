@@ -93,6 +93,7 @@ agent skill.
 | `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
 | `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |
 | `resolve.go`    | command resolution: safe builtins, uncond-deny, PATH lookup |
+| `path_probe.go` | finds `PATH` entries the agent can change, by creating a file in every directory that leads to them |
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
 | `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
@@ -148,7 +149,7 @@ agent skill.
 - Match the existing terse comment style; comments cite the relevant `docs/` section.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
   testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
-  `resolve.go`, `log.go`.
+  `resolve.go`, `path_probe.go`, `log.go`.
 - Never log or echo secrets. `SHIZO_DEBUG` mirrors raw hook JSON (attacker-
   controlled command text, argv secrets) to `logs/stdin.log` — keep it unset by
   default and never commit that file.

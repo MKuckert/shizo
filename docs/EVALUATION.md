@@ -86,7 +86,28 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     path or has a `..` component, unless an earlier entry provides the command.
     Bash looks up empty and relative entries from its current directory, which
     a `cd` in the same command moves, so the denial doesn't depend on whether a
-    file is there. The resolved absolute path is carried into step 11.
+    file is there.
+
+    All commands are resolved before Bash runs the first one, so `cp payload
+    bin/git && git status` could plant a program after the check, and so could a
+    background process or a parallel tool call. Under `sandbox nono` and inside
+    the sandbox, a bare name found in a trusted directory therefore denies if the
+    agent can change an untrusted `PATH` entry before that directory. The hook has
+    the agent's rights and tries it out: it creates a randomly named file in the
+    entry and in every directory above it, at most once per directory and hook
+    call, and removes it again. Where a symlink is on the way, the directories it
+    leads through count too.
+
+    | Result | Meaning |
+    | --- | --- |
+    | `EACCES`, `EPERM`, `EROFS` | not writable |
+    | `ENOENT`, `ENOTDIR` | nothing there, so only the directories above count; a dangling symlink denies |
+    | file created, or any other error | deny |
+
+    Trusted entries, entries behind the one that provides the command, safe
+    builtins, and names containing `/` don't trigger this check. The
+    [residual risks](ARCHITECTURE.md#residual-risks) list its limits. The resolved
+    absolute path is carried into step 11.
 11. **Match rules.** The rule's command token is compared against the resolved
     path from step 10: a bare-name token matches by basename, an absolute token
     matches exactly. Global and project denies run first, then ask rules, then
@@ -105,7 +126,7 @@ is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
     record.
 
 The implementation is split across `src/policy.go`, `src/extract.go`,
-`src/resolve.go`, and `src/match.go`.
+`src/resolve.go`, `src/path_probe.go`, and `src/match.go`.
 
 ## Aggregation
 

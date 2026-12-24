@@ -291,7 +291,8 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `command '…' is unconditionally denied` | by design; rewrite the command |
    | `command resolves outside trusted directories` | add `trust <dir>` if that dir is safe |
    | `command not found` | not in `PATH` |
-   | `PATH entry …` | the lookup reached an entry that is empty, relative, starts with `~`, or contains `..`; use only absolute directories without `..` in the `PATH` the harness starts with, or check the command name for a typo |
+   | `PATH entry … can be changed inside the sandbox` | the agent could plant a program in that untrusted entry before the trusted directory; move the entry behind the trusted directories in the `PATH` the harness starts with (no new attestation needed), or make it read-only in the sandbox profile. `shizo test` shows this only inside the sandbox |
+   | `PATH entry …`, any other | the lookup reached an entry that is empty, relative, starts with `~`, or contains `..`; use only absolute directories without `..` in the `PATH` the harness starts with, or check the command name for a typo |
    | `denied by rule:` | a global or project deny matched — the rule is printed, then the operator's reason after ` — `; follow that reason instead of retrying variants |
    | `ask rule:` | an `ask` rule matched — printed the same way |
    | `no rule matches:` | unmatched → ask; add a narrow `allow`, for one command most easily with `shizo add "<command>"`, run by the operator |
