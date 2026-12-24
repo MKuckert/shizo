@@ -5,15 +5,8 @@ import (
 	"io"
 )
 
-// Operator side of the CLI: overview, help and subcommand routing. The hook
-// entrypoint is in main.go; nothing here takes part in a decision.
-
-// version is the build version, stamped at build time via
-// -ldflags "-X main.version=...". Defaults to "dev" for plain `go build`.
 var version = "dev"
 
-// rootUsage is the top-level overview printed by `help`/`--help`/`-h`/`-?`.
-// It indexes the operator subcommands; each owns its own detailed usage const.
 const rootUsage = `shizo — a fail-closed gate for agentic harnesses' shell tools
 that allowlists Bash commands at subcommand granularity. "hook <event>" is the
 hook entrypoint: it reads the harness's hook JSON on stdin and emits a
@@ -43,9 +36,6 @@ Rules live in $SHIZO_DIR (default ~/.shizo): the global
 tier under global/rules, an optional per-project tier at <project dir>/.shizo.
 See docs/RULES.md. Run "shizo help <command>" for per-command usage.`
 
-// runCommand routes operator subcommands. Arg-less prints usage and exits — it
-// never reads stdin. An unrecognised first arg is a mistyped subcommand, not
-// hook input, so it errors rather than blocking on stdin.
 func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -80,9 +70,6 @@ func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return runHelp(nil, stdout)
 }
 
-// runHelp prints the top-level overview, or a named command's own usage const.
-// Unknown or empty command falls back to rootUsage. Always exit 0; never reads
-// stdin or emits a hook decision.
 func runHelp(args []string, stdout io.Writer) int {
 	usage := rootUsage
 	if len(args) > 0 {
@@ -113,9 +100,6 @@ func runHelp(args []string, stdout io.Writer) int {
 	return 0
 }
 
-// hookUsage documents the hook entrypoints invoked by shizo.sh (and, for the
-// other events, directly by the harness). This is the only subcommand that
-// reads stdin and logs decisions.
 const hookUsage = `shizo hook <event> — the hook entrypoint.
 
 usage: shizo hook <event>

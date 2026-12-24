@@ -9,9 +9,8 @@ import (
 	"unsafe"
 )
 
-// flushInput drops what was typed on the terminal f but not read yet, including
-// a line without its Enter: tcflush(f, TCIFLUSH). syscall lacks the request on
-// some Linux architectures, amd64 included, so the numbers are spelled out.
+// tcflush(f, TCIFLUSH). syscall lacks the request on some Linux architectures,
+// amd64 included, so the numbers are spelled out.
 func flushInput(f *os.File) error {
 	var errno syscall.Errno
 	if runtime.GOOS == "darwin" {
@@ -28,7 +27,6 @@ func flushInput(f *os.File) error {
 	return nil
 }
 
-// linuxTCFLSH is the TCFLSH ioctl number, which differs by architecture.
 func linuxTCFLSH(goarch string) uintptr {
 	switch goarch {
 	case "mips", "mipsle", "mips64", "mips64le":

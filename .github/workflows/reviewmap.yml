@@ -1,14 +1,11 @@
 name: reviewmap
 
-# Comments on each pull request which files need a careful look
-# (docs/tooling/CI.md). Informs only; it never blocks.
-
 on:
   pull_request:
 
 permissions:
   contents: read
-  pull-requests: write # the comment; forks get a read-only token regardless
+  pull-requests: write
 
 concurrency:
   group: reviewmap-${{ github.event.pull_request.number }}
@@ -19,12 +16,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # No checkout: the action reads the diff and the base branch's
-      # .reviewmap.json from the API. Pinned to a reviewed commit (1.16.0),
-      # because it runs with write access to pull requests. The v1 tag and
-      # 1.17.0 to 1.18.0 fail to load: their action.yml is not valid YAML.
+      # .reviewmap.json from the API. The v1 tag fails to load: its
+      # action.yml is not valid YAML.
       - uses: yuvraj-ships/reviewmap@9b43f889c6aa5e22762a21b7e3c6cf164e16800a
         with:
-          launch-check: false # aimed at web and mobile apps
+          launch-check: false
           scope: false
           split: false
           describe: false

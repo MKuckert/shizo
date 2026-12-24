@@ -10,7 +10,7 @@ import (
 func TestBuiltinAssigns(t *testing.T) {
 	cases := []struct {
 		argv []string
-		glob []int // indexes of arguments with unquoted glob characters
+		glob []int
 		want bool
 	}{
 		{[]string{"printf", "-v", "X", "y"}, nil, true},
@@ -86,14 +86,13 @@ func TestResolveUntrusted(t *testing.T) {
 	}
 }
 
-// A shadow binary earlier in PATH is found first and (being untrusted) denies.
 func TestResolveShadow(t *testing.T) {
 	shadow := t.TempDir()
 	real := t.TempDir()
 	mkExe(t, shadow, "git")
 	mkExe(t, real, "git")
 	path := shadow + string(os.PathListSeparator) + real
-	res := resolveCommand("git", []string{real}, "/", path) // only `real` trusted
+	res := resolveCommand("git", []string{real}, "/", path)
 	if res.err == "" {
 		t.Errorf("shadowed git should deny, got %+v", res)
 	}
@@ -107,7 +106,7 @@ func TestResolveNotFound(t *testing.T) {
 }
 
 // Bash follows a symlink before `..` and expands `~`, so both would run a
-// different file than the cleaned path (§2 step 10).
+// different file than the cleaned path (docs/EVALUATION.md step 10).
 func TestResolveUnresolvablePath(t *testing.T) {
 	cwd := t.TempDir()
 	bin := filepath.Join(cwd, "bin")
@@ -116,7 +115,7 @@ func TestResolveUnresolvablePath(t *testing.T) {
 	trusted := []string{bin, filepath.Join(cwd, "~", "bin")}
 	for _, tc := range []struct {
 		name string
-		want string // substring of the deny reason; "" resolves
+		want string
 	}{
 		{"./link/../bin/tool", "'..'"},
 		{"bin/../bin/tool", "'..'"},
@@ -130,7 +129,7 @@ func TestResolveUnresolvablePath(t *testing.T) {
 		{"./bin/tool", ""},
 		{"bin//./tool", ""},
 		{bin + "/tool", ""},
-		{"./~/bin/tool", ""}, // not leading: Bash keeps it literal
+		{"./~/bin/tool", ""},
 	} {
 		res := resolveCommand(tc.name, trusted, cwd, "")
 		if tc.want == "" && res.err != "" || tc.want != "" && !strings.Contains(res.err, tc.want) {
@@ -142,12 +141,10 @@ func TestResolveUnresolvablePath(t *testing.T) {
 func TestResolveSlashRelative(t *testing.T) {
 	cwd := t.TempDir()
 	mkExe(t, cwd, "script.sh")
-	// cwd not trusted -> deny
 	res := resolveCommand("./script.sh", nil, cwd, "")
 	if res.err == "" {
 		t.Error("./script.sh in untrusted cwd should deny")
 	}
-	// cwd trusted -> allow
 	res = resolveCommand("./script.sh", []string{cwd}, cwd, "")
 	if res.err != "" {
 		t.Errorf("./script.sh in trusted cwd should resolve, got %+v", res)

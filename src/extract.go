@@ -6,14 +6,12 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// Placeholders for words whose runtime value is not statically knowable.
-// NUL-prefixed so they can never collide with a real literal token.
+// mvdan.cc/sh drops NUL bytes, so no literal token can hold one.
 const (
-	substToken = "\x00subst" // CmdSubst / ProcSubst present in the word
-	varToken   = "\x00var"   // ParamExp / ArithmExp present in the word
+	substToken = "\x00subst"
+	varToken   = "\x00var"
 )
 
-// displayToken maps the internal placeholders to human-readable forms for logs.
 func displayToken(t string) string {
 	switch t {
 	case substToken:
@@ -33,45 +31,35 @@ func displayArgv(argv []string) []string {
 	return out
 }
 
-// extractedCmd is one simple command (CallExpr) found anywhere in the tree.
 type extractedCmd struct {
-	argv          []string // resolved tokens; opaque->substToken, unresolvable->varToken
-	globbed       []bool   // per argv word: unquoted glob character (may match a `-v` file)
-	unresolvable  bool     // §2 step 7: ParamExp/ArithmExp, brace expansion, or $'\…' in argv
-	hasAssign     bool     // §2 step 8: assignment prefix or bare assignment
-	stdinFed      bool     // stdin redirect (<, <<, <<<, <>) or pipe RHS
-	stdinCompound bool     // pipe/redirect feeds a compound (non-CallExpr) sink
+	argv          []string
+	globbed       []bool
+	unresolvable  bool
+	hasAssign     bool
+	stdinFed      bool
+	stdinCompound bool
 }
 
-// writeRedirect is a write-target redirection collected for containment (§2 step 12).
 type writeRedirect struct {
-	target       string // resolved literal target ("" if unverifiable)
-	unverifiable bool   // expansion, substitution, leading `~`, or glob in the target -> deny
+	target       string
+	unverifiable bool
 }
 
 type extraction struct {
-	commands    []extractedCmd
-	writes      []writeRedirect
-	hasFuncDecl bool // §2 step 5: a FuncDecl anywhere -> deny
-	hasHeredoc  bool // §2 step 5: a `<<` or `<<-` anywhere -> deny
-	// §2 step 5: every `${ cmd;}`/`${|cmd;}`; inner commands are in commands too
-	funsubs []*syntax.CmdSubst
-	// §2 step 8: first syntax that assigns a variable later segments inherit
-	// (export, let, ((…)), for, coproc, {fd}>, …), by display name -> deny
-	envMutation string
-	// §2 step 7: a ParamExp/ArithmExp in any word — argv, [[ ]] operand, case
-	// subject/pattern, loop word list, redirect target -> deny
+	commands     []extractedCmd
+	writes       []writeRedirect
+	hasFuncDecl  bool
+	hasHeredoc   bool
+	funsubs      []*syntax.CmdSubst
+	envMutation  string
 	hasExpansion bool
 }
 
-// extract walks the whole AST (into FuncDecl bodies, subshells, loops, if/case,
-// CmdSubst, ProcSubst) collecting every CallExpr and every write Redirect.
 func extract(f *syntax.File) extraction {
 	var ex extraction
-	stdinSet := map[*syntax.CallExpr]bool{}     // CallExprs that receive stdin
-	compoundSink := map[*syntax.CallExpr]bool{} // CallExprs inside a compound stdin sink
+	stdinSet := map[*syntax.CallExpr]bool{}
+	compoundSink := map[*syntax.CallExpr]bool{}
 
-	// Pre-walk: mark stdin-fed commands from pipes and redirects.
 	syntax.Walk(f, func(n syntax.Node) bool {
 		switch x := n.(type) {
 		case *syntax.BinaryCmd:
@@ -106,7 +94,6 @@ func extract(f *syntax.File) extraction {
 		case *syntax.CoprocClause:
 			mutation("coproc")
 		case *syntax.ForClause:
-			// `for`/`select` assign the loop variable; a C-style header is arithmetic.
 			if x.Select {
 				mutation("select")
 			} else {
@@ -134,7 +121,7 @@ func extract(f *syntax.File) extraction {
 			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
 		case *syntax.Redirect:
 			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
-				// `{NAME}>file` stores the allocated fd number in NAME
+				// `{NAME}>file` stores the allocated fd number in NAME.
 				mutation("{varname} redirect")
 			}
 			if x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc {
@@ -149,10 +136,8 @@ func extract(f *syntax.File) extraction {
 	return ex
 }
 
-// splitVarRedirect reports whether s may hold a `{arr[$(…)]}>file` redirect.
-// The parser recognizes only a literal index and leaves any other as an
-// argument. Any such argument next to any redirect counts: comparing positions
-// would have to see through line continuations.
+// mvdan.cc/sh recognizes `{arr[0]}>file` only with a literal index and leaves
+// `{arr[$(…)]}` as an argument, which Bash still treats as part of the redirect.
 func splitVarRedirect(s *syntax.Stmt) bool {
 	c, ok := s.Cmd.(*syntax.CallExpr)
 	if !ok || len(s.Redirs) == 0 {
@@ -167,11 +152,8 @@ func splitVarRedirect(s *syntax.Stmt) bool {
 	return false
 }
 
-// plainFunsub reports whether every shell ends the `${ cmd; }` at the same `}`
-// (§2 step 5). Before Bash 5.3 the form is a bad substitution that ends at the
-// first unquoted `}`, so `${ cmd # } | evil` would run evil. Quotes, escapes,
-// comments, heredocs, and newlines all shift where a shell looks for it.
-// command is the source f was parsed from.
+// Before Bash 5.3, `${ cmd; }` is a bad substitution that ends at the first
+// unquoted `}`, so `${ cmd # } | evil` runs evil.
 func plainFunsub(command string, x *syntax.CmdSubst) bool {
 	start, end := x.Left.Offset(), x.Right.Offset()
 	if !x.Right.IsValid() || start > end || end > uint(len(command)) {
@@ -181,13 +163,10 @@ func plainFunsub(command string, x *syntax.CmdSubst) bool {
 	return !strings.ContainsAny(src, "}#'\"`\\\r\n") && !strings.Contains(src, "<<")
 }
 
-// isVarTestFlag reports whether a test operator names a variable (`-v NAME`,
-// `-R NAME`); bash evaluates an array subscript in NAME as arithmetic, which
-// may assign. Shared by `[[ ]]` and the `test`/`[` builtins (§2 step 8).
+// Bash evaluates an array subscript in `-v NAME` as arithmetic, which may assign.
 func isVarTestFlag(op string) bool { return op == "-v" || op == "-R" }
 
-// isArithmTestOp reports whether a [[ ]] binary operator evaluates both
-// operands as arithmetic expressions (which may assign: `[[ X=1 -eq 1 ]]`).
+// Bash evaluates both operands as arithmetic, which may assign: `[[ X=1 -eq 1 ]]`.
 func isArithmTestOp(op syntax.BinTestOperator) bool {
 	switch op {
 	case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
@@ -203,8 +182,6 @@ func buildCmd(c *syntax.CallExpr, stdinSet, compoundSink map[*syntax.CallExpr]bo
 		stdinCompound: compoundSink[c],
 	}
 	for i, w := range c.Args {
-		// argv[0] keeps its backslashes so `\g\i\t` still fails to resolve
-		// and denies; arguments are de-escaped so deny rules see real tokens.
 		text, kind := resolveWord(w, i > 0)
 		cmd.globbed = append(cmd.globbed, strings.ContainsAny(unquotedShape(w), "*?["))
 		switch kind {
@@ -220,19 +197,14 @@ func buildCmd(c *syntax.CallExpr, stdinSet, compoundSink map[*syntax.CallExpr]bo
 	return cmd
 }
 
-// isStdinRedirect reports whether r redirects fd 0 into the command.
 func isStdinRedirect(r *syntax.Redirect) bool {
 	switch r.Op {
 	case syntax.RdrIn, syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc, syntax.RdrInOut:
-		// fd 0 when N is nil (implicit) or explicitly "0"
 		return r.N == nil || r.N.Value == "0"
 	}
 	return false
 }
 
-// markStdinSink marks the right-hand side of a pipe as stdin-fed. If the sink
-// is a compound command (not a CallExpr), all CallExprs inside it are marked
-// as stdinCompound.
 func markStdinSink(stmt *syntax.Stmt, stdinSet, compoundSink map[*syntax.CallExpr]bool) {
 	if stmt == nil || stmt.Cmd == nil {
 		return
@@ -245,8 +217,6 @@ func markStdinSinkCmd(cmd syntax.Command, stdinSet, compoundSink map[*syntax.Cal
 		stdinSet[ce] = true
 		return
 	}
-	// Compound sink: subshell, block, while, if, etc. — mark all inner
-	// CallExprs so decide() can deny them.
 	syntax.Walk(cmd, func(n syntax.Node) bool {
 		if ce, ok := n.(*syntax.CallExpr); ok {
 			compoundSink[ce] = true
@@ -262,7 +232,6 @@ func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
 		return writeRedirect{}, false
 	}
 	if kind != kindLiteral {
-		// ParamExp/CmdSubst target: cannot verify containment -> deny.
 		return writeRedirect{unverifiable: true}, true
 	}
 	// Bash writes `~/x` to $HOME, and `.?/x` may match `../x`.
@@ -272,15 +241,12 @@ func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
 	return writeRedirect{target: text}, true
 }
 
-// isFdTarget reports whether a `>&` target duplicates, moves, or closes a file
-// descriptor (`1`, `1-`, `-`). Bash writes to any other target as a file.
+// Bash takes `1`, `1-`, and `-` after `>&` as a descriptor and any other target
+// as a file.
 func isFdTarget(target string) bool {
 	return target != "" && strings.Trim(strings.TrimSuffix(target, "-"), "0123456789") == ""
 }
 
-// isWriteOp reports whether the operator creates/truncates/appends a file target.
-// `<&`, heredocs, and reads carry no containable file target; `>&` may, see
-// isFdTarget.
 func isWriteOp(op syntax.RedirOperator) bool {
 	switch op {
 	case syntax.RdrOut, syntax.AppOut, syntax.RdrClob, syntax.AppClob,
@@ -294,9 +260,9 @@ func isWriteOp(op syntax.RedirOperator) bool {
 type wordKind int
 
 const (
-	kindLiteral      wordKind = iota // fully static text
-	kindOpaque                       // CmdSubst/ProcSubst present (inner cmds checked separately)
-	kindUnresolvable                 // ParamExp/ArithmExp, brace expansion, $'\…' -> not knowable at parse time
+	kindLiteral wordKind = iota
+	kindOpaque
+	kindUnresolvable
 )
 
 func maxKind(a, b wordKind) wordKind {
@@ -306,10 +272,6 @@ func maxKind(a, b wordKind) wordKind {
 	return a
 }
 
-// resolveWord flattens a Word to literal text (§2 step 6), reporting how
-// resolvable it is. Unresolvable dominates opaque dominates literal. Brace
-// expansion is unresolvable: `{--hard,}` would reach a HAS rule as one
-// token but run as `--hard`.
 func resolveWord(w *syntax.Word, unescape bool) (string, wordKind) {
 	var text string
 	kind := kindLiteral
@@ -324,9 +286,6 @@ func resolveWord(w *syntax.Word, unescape bool) (string, wordKind) {
 	return text, kind
 }
 
-// unquotedShape returns w's unquoted, unescaped characters — the ones bash
-// may brace- or glob-expand. Quoted parts, substitutions, and backslash-escaped
-// characters each collapse to a neutral '_'.
 func unquotedShape(w *syntax.Word) string {
 	var b strings.Builder
 	for _, p := range w.Parts {
@@ -338,7 +297,7 @@ func unquotedShape(w *syntax.Word) string {
 		for i := 0; i < len(lit.Value); i++ {
 			if lit.Value[i] == '\\' {
 				b.WriteByte('_')
-				i++ // the escaped byte is literal
+				i++
 				continue
 			}
 			b.WriteByte(lit.Value[i])
@@ -347,14 +306,10 @@ func unquotedShape(w *syntax.Word) string {
 	return b.String()
 }
 
-// hasBraceExpansion reports whether shape holds a `{…}` pair enclosing a
-// comma or `..` — a list or sequence bash would expand. `{}` and `@{1}` do
-// not qualify. Over-approximates bash's grammar, which is the fail-closed side.
-// Linear: a pair encloses a separator iff the last one seen starts after its
-// `{` — hook input is unbounded, so no per-pair rescan.
+// Bash runs `{--hard,}` as `--hard` but leaves `{}` and `@{1}` literal.
 func hasBraceExpansion(shape string) bool {
 	var open []int
-	lastSep := -1 // start of the most recent `,` or `..`
+	lastSep := -1
 	for i := 0; i < len(shape); i++ {
 		switch shape[i] {
 		case '{':
@@ -379,12 +334,8 @@ func hasBraceExpansion(shape string) bool {
 	return false
 }
 
-// unescapeLit applies shell backslash removal to a Lit value so that argv
-// tokens match what the shell will actually pass (§2 step 6). Without this a
-// deny rule is evadable by spelling the flag `--ha\rd`. Unquoted, a backslash
-// preserves the next character literally; inside double quotes it is special
-// only before $ ` " \ and newline. A trailing backslash-newline is a line
-// continuation and disappears in both contexts.
+// Unquoted, a backslash preserves the next character; inside double quotes it is
+// special only before $ ` " \ and newline. Backslash-newline disappears in both.
 func unescapeLit(s string, inDquote bool) string {
 	if !strings.ContainsRune(s, '\\') {
 		return s
@@ -397,12 +348,12 @@ func unescapeLit(s string, inDquote bool) string {
 			continue
 		}
 		next := s[i+1]
-		if next == '\n' { // line continuation: both bytes vanish
+		if next == '\n' {
 			i++
 			continue
 		}
 		if inDquote && !strings.ContainsRune("$`\"\\", rune(next)) {
-			b.WriteByte(s[i]) // backslash is literal here
+			b.WriteByte(s[i])
 			continue
 		}
 		b.WriteByte(next)
@@ -420,15 +371,15 @@ func resolvePart(p syntax.WordPart, unescape, inDquote bool) (string, wordKind) 
 		return unescapeLit(x.Value, inDquote), kindLiteral
 	case *syntax.SglQuoted:
 		if x.Dollar && strings.ContainsRune(x.Value, '\\') {
-			// $'\x2dv' runs as -v; escapes stay undecoded, so deny (§2 step 6)
+			// Bash runs $'\x2dv' as -v.
 			return "", kindUnresolvable
 		}
 		return x.Value, kindLiteral
 	case *syntax.DblQuoted:
 		if x.Dollar {
-			return "", kindUnresolvable // $"…" is locale-translated at runtime
+			// $"…" is locale-translated at runtime.
+			return "", kindUnresolvable
 		}
-		// Only literals inside keep the text matchable (e.g. -m "fix && cleanup").
 		var text string
 		kind := kindLiteral
 		for _, ip := range x.Parts {
@@ -442,8 +393,6 @@ func resolvePart(p syntax.WordPart, unescape, inDquote bool) (string, wordKind) 
 	case *syntax.CmdSubst, *syntax.ProcSubst:
 		return "", kindOpaque
 	default:
-		// BraceExp, ExtGlob, and anything else: not statically a single literal.
-		// Treat as opaque (safe: won't match specific rules, argv[0] fails to resolve).
 		return "", kindOpaque
 	}
 }

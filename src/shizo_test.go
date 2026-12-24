@@ -9,14 +9,10 @@ import (
 	"testing"
 )
 
-// runGate copies shizo.sh into an engine dir, optionally installs a stub
-// shizo producing the given stdout/exit, then runs the wrapper.
 func runGate(t *testing.T, installStub bool, stubOut string, stubRC int) (int, string) {
 	return runGateEnv(t, t.TempDir(), installStub, stubOut, stubRC)
 }
 
-// runGateEnv is like runGate but with an explicit HOME (to exercise the
-// unwritable-log-dir path).
 func runGateEnv(t *testing.T, home string, installStub bool, stubOut string, stubRC int) (int, string) {
 	t.Helper()
 	engine := t.TempDir()
@@ -118,15 +114,11 @@ func TestGateDenyJSONExit2(t *testing.T) {
 	}
 }
 
-// A non-writable log dir must fail closed with a specific deny (no command runs
-// unlogged), not fall through to the binary's decision. Here HOME's
-// .shizo is a regular file, so mkdir of logs/ fails.
 func TestGateUnwritableLogDirDenies(t *testing.T) {
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, ".shizo"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Even if the (unreached) binary would allow, the gate must deny.
 	allow := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"ok"}}`
 	rc, out := runGateEnv(t, home, true, allow, 0)
 	if rc != 2 || !isDenyJSON(out) || !strings.Contains(out, "not writable") {
@@ -135,7 +127,6 @@ func TestGateUnwritableLogDirDenies(t *testing.T) {
 }
 
 func TestGateNonTwoCrashForcedDeny(t *testing.T) {
-	// exit 3 with a JSON body is still a crash → forced deny exit 2.
 	j := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"x"}}`
 	rc, out := runGate(t, true, j, 3)
 	if rc != 2 || !isDenyJSON(out) {

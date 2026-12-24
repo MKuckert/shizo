@@ -15,7 +15,7 @@ func TestPick(t *testing.T) {
 		resp map[string]string
 		fail map[string]bool
 		code int
-		want int // picked issue number
+		want int
 	}{
 		{"open PR is a no-op", map[string]string{pullsPath: `[{"number":9}]`}, nil, exitNothing, 0},
 		{"draft PR does not gate", map[string]string{
@@ -98,9 +98,6 @@ func TestPick(t *testing.T) {
 	}
 }
 
-// The listing holds unapproved text; a maintainer fixes the issue and
-// relabels while the gate checks it. The changed event log rejects the
-// issue, so neither the listed nor an unpinned text reaches the agent.
 func TestPickRelabelDuringCheck(t *testing.T) {
 	relabeled := `[{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-01T00:00:00Z"},` +
 		`{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-02T00:00:00Z"}]`

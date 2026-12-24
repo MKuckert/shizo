@@ -1,12 +1,3 @@
-// Command issue-graph renders open GitHub issues as a dependency graph in the
-// style of git log --graph; an issue is drawn above the issues blocking it.
-// Edges come from GitHub's native issue dependencies (blockedBy/blocking) and
-// from "Blocked by"/"Blocks" sections or lines in issue bodies.
-//
-// Port of the issue-graph reference implementation (helper spec version 1).
-//
-// Usage: go -C .agents/issue-graph/src run . [--focus N] [--color] [--stdin]
-// [gh issue list filter flags...]
 package main
 
 import (
@@ -40,8 +31,6 @@ var (
 	refRe     = regexp.MustCompile(`#(\d+)`)
 )
 
-// relations parses "## Blocked by" / "## Blocks" sections (first reference of
-// each list item) and "Blocked by: #1, #2" / "Blocks: #3" lines.
 func relations(desc string) (blockedBy, blocks []int) {
 	var section *[]int
 	target := func(kind string) *[]int {
@@ -75,8 +64,6 @@ func relations(desc string) (blockedBy, blocks []int) {
 	return blockedBy, blocks
 }
 
-// edges maps each issue to its blockers, combining native relations and the
-// description convention, from both the blocked and the blocking side.
 func edges(issues []issue) map[int][]int {
 	blockedBy := map[int][]int{}
 	for _, is := range issues {
@@ -92,13 +79,10 @@ func edges(issues []issue) map[int][]int {
 
 type node struct {
 	issue
-	parents []int // open blockers in view
-	hidden  []int // open blockers outside the view
+	parents []int
+	hidden  []int
 }
 
-// render draws the issues in shown. open holds all open issue numbers, so
-// closed blockers are dropped. focus > 0 restricts the view to that issue and
-// its transitive open blockers. color adds hyperlinks and dimming.
 func render(shown []issue, blockedBy map[int][]int, open map[int]bool, focus int, color bool) (string, error) {
 	byID := map[int]issue{}
 	for _, is := range shown {
@@ -147,7 +131,7 @@ func render(shown []issue, blockedBy map[int][]int, open map[int]bool, focus int
 	}
 
 	var graphs, texts []string
-	var lanes []int // issue each lane is waiting for, 0 = free
+	var lanes []int
 	for i, id := range order {
 		n := nodes[id]
 
@@ -242,7 +226,6 @@ func render(shown []issue, blockedBy map[int][]int, open map[int]bool, focus int
 			ref = "\x1b]8;;" + n.URL + "\x1b\\" + ref + "\x1b]8;;\x1b\\"
 		}
 		text := ref + " " + n.Title
-		// GitHub notation: plain names; milestone first, then labels, in brackets.
 		var meta []string
 		if n.Milestone != "" {
 			meta = append(meta, "milestone: "+n.Milestone)
@@ -276,9 +259,6 @@ func render(shown []issue, blockedBy map[int][]int, open map[int]bool, focus int
 	return out.String(), nil
 }
 
-// topoOrder emits every issue before its blockers, depth-first so chains stay
-// together and unrelated issues last; issues left over by a cycle follow in
-// number order.
 func topoOrder(nodes map[int]*node) []int {
 	dependents := map[int]int{}
 	for _, n := range nodes {
@@ -289,7 +269,7 @@ func topoOrder(nodes map[int]*node) []int {
 	var stack []int
 	push := func(ids []int) {
 		slices.Sort(ids)
-		slices.Reverse(ids) // smallest number pops first
+		slices.Reverse(ids)
 		stack = append(stack, ids...)
 	}
 	var roots, isolated []int
@@ -301,7 +281,7 @@ func topoOrder(nodes map[int]*node) []int {
 			roots = append(roots, id)
 		}
 	}
-	push(isolated) // popped last, below the graph
+	push(isolated)
 	push(roots)
 
 	var order []int
@@ -358,7 +338,6 @@ type ghIssue struct {
 	Blocking  ghRefs `json:"blocking"`
 }
 
-// list fetches all open issues matching filters; gh paginates up to --limit.
 func list(filters []string) ([]issue, error) {
 	args := append([]string{"issue", "list", "--state", "open", "--limit", "100000",
 		"--json", "number,title,url,body,milestone,labels,blockedBy,blocking"}, filters...)
@@ -387,7 +366,6 @@ func list(filters []string) ([]issue, error) {
 	return all, nil
 }
 
-// stdinIssue is the spec's --stdin format (string IDs).
 type stdinIssue struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`

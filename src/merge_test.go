@@ -8,7 +8,6 @@ import (
 
 func TestMergeRules(t *testing.T) {
 	for _, c := range []struct{ name, tier, draft, want string }{
-		// not in the tier
 		{"append", "allow ls ANY\n", "ask git push\ndeny rm ANY\n", "allow ls ANY\nask git push\ndeny rm ANY\n"},
 		{"append to nothing", "", "allow ls", "allow ls\n"},
 		{"append without final newline", "allow ls ANY", "ask git push", "allow ls ANY\nask git push\n"},
@@ -22,7 +21,6 @@ func TestMergeRules(t *testing.T) {
 		{"quoted keyword is another rule", "ask git ANY\n", "allow git 'ANY'\n", "ask git ANY\nallow git 'ANY'\n"},
 		{"other tokens are another rule", "ask git ANY\n", "allow git status ANY\n", "ask git ANY\nallow git status ANY\n"},
 
-		// same rule, same verb
 		{"skip", "allow  git 'status' # x\n", "allow git status\n", "allow  git 'status' # x\n"},
 		{"skip without final newline", "allow git status", "allow git status\n", "allow git status"},
 		{"skip keeps duplicates", "allow ls\nallow ls\n", "allow ls\n", "allow ls\nallow ls\n"},
@@ -32,7 +30,6 @@ func TestMergeRules(t *testing.T) {
 		{"new reason", "deny ls ANY  # c\r\n", "deny ls ANY reason \"b\"\n", "deny ls ANY reason \"b\"  # c\r\n"},
 		{"new reason without final newline", "deny ls", "deny ls reason \"b\"\n", "deny ls reason \"b\""},
 
-		// same rule, other verb
 		{"verb", "# head\n\n  deny\tgit   'status'  # why\nallow ls\n", "ask git status\n", "# head\n\n  ask\tgit   'status'  # why\nallow ls\n"},
 		{"verb with CRLF", "deny ls\r\nallow x\r\n", "ask ls\n", "ask ls\r\nallow x\r\n"},
 		{"verb without final newline", "deny ls", "ask ls\n", "ask ls"},
@@ -45,7 +42,6 @@ func TestMergeRules(t *testing.T) {
 		{"allow gets a reason", "allow ls # c\n", "deny ls reason \"a\"\n", "deny ls reason \"a\" # c\n"},
 		{"multibyte before the edit", "\u00a0deny é 'ü ö' reason \"ä\" # ß\n", "ask é 'ü ö' reason \"x\"\n", "\u00a0ask é 'ü ö' reason \"x\" # ß\n"},
 
-		// the rule on several lines
 		{"only the draft's verb remains", "deny ls\n# k\nask ls\nallow x\n", "ask ls\n", "# k\nask ls\nallow x\n"},
 		{"a third verb", "deny ls\nask ls\nallow x\n", "allow ls\n", "allow ls\nallow x\n"},
 		{"deleted line keeps its comment", "  deny ls  # c\r\nask ls\r\n", "ask ls\n", "  # c\r\nask ls\r\n"},
@@ -56,7 +52,6 @@ func TestMergeRules(t *testing.T) {
 		{"draft's reason replaces both", "deny ls reason \"a\"\ndeny ls reason \"b\"\n", "deny ls reason \"c\"\n", "deny ls reason \"c\"\n"},
 		{"allow drops both reasons", "deny ls reason \"a\"\nask ls reason \"b\"\n", "allow ls\n", "allow ls\n"},
 
-		// not the merge's business
 		{"unrelated lines", "sandbox nono\ntrust /bin\nbogus line\nallow 'x\n\tallow  y # z\n", "ask q\n", "sandbox nono\ntrust /bin\nbogus line\nallow 'x\n\tallow  y # z\nask q\n"},
 	} {
 		got, err := mergeRules(c.tier, c.draft)

@@ -8,8 +8,6 @@ import (
 	"testing"
 )
 
-// writeEditor writes an executable stub editor script to dir whose body runs
-// with the edited path as $1, and returns its path.
 func writeEditor(t *testing.T, dir, body string) string {
 	t.Helper()
 	script := filepath.Join(dir, "editor.sh")
@@ -19,9 +17,6 @@ func writeEditor(t *testing.T, dir, body string) string {
 	return script
 }
 
-// checkAttestRecord verifies the record at path matches a freshly computed
-// attestation of content for the given tier, so tests assert on the hash
-// rather than on loadConfig (whose root gate differs per environment).
 func checkAttestRecord(t *testing.T, path, content string, project bool) map[string]string {
 	t.Helper()
 	norm, reason, ok := normalizeTier(content, tierScope{project: project, gate: gateOff})
@@ -52,8 +47,6 @@ func TestRunEditProjectHappyPath(t *testing.T) {
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("NONO_CAP_FILE", "")
 	t.Setenv("VISUAL", "")
-	// The stub editor appends a rule — the attestation must reflect the
-	// post-edit content.
 	t.Setenv("EDITOR", writeEditor(t, root, `echo 'allow ls ANY' >> "$1"`))
 
 	writeFile(t, projDir, ".shizo", "deny git push ANY\n")
@@ -81,7 +74,6 @@ func TestRunEditGlobalHappyPathUnchanged(t *testing.T) {
 	t.Setenv("NONO_CAP_FILE", "")
 	t.Setenv("PATH", bin)
 	t.Setenv("VISUAL", "")
-	// No-op editor: an unchanged file is attested anyway (idempotent).
 	t.Setenv("EDITOR", writeEditor(t, root, `exit 0`))
 
 	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
@@ -128,7 +120,6 @@ func TestRunEditCancelSkipsAttestation(t *testing.T) {
 
 func TestRunEditNoEditorFails(t *testing.T) {
 	t.Setenv("NONO_CAP_FILE", "")
-	// A whitespace-only $EDITOR is treated as unset, not a binary name.
 	for _, editor := range []string{"", "   "} {
 		t.Setenv("EDITOR", editor)
 		t.Setenv("VISUAL", "")
@@ -165,8 +156,6 @@ func TestRunEditInsideSandboxRefuses(t *testing.T) {
 	marker := filepath.Join(root, "editor-ran")
 	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
 	t.Setenv("VISUAL", "")
-	// The stub would leave a marker if it ran — the sandbox bail must come
-	// before the editor is spawned.
 	t.Setenv("EDITOR", writeEditor(t, root, `touch "`+marker+`"`))
 
 	var out, errb bytes.Buffer
@@ -211,8 +200,6 @@ func TestRunEditEditorWithFlags(t *testing.T) {
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("NONO_CAP_FILE", "")
 	t.Setenv("VISUAL", "")
-	// The stub dumps its argv, so the test pins how a $EDITOR that carries
-	// its own flags is split: flag and path arrive as separate arguments.
 	argsFile := filepath.Join(root, "editor-args")
 	script := writeEditor(t, root, `printf '%s\n' "$@" > "`+argsFile+`"`)
 	t.Setenv("EDITOR", script+" --flag")
@@ -240,7 +227,6 @@ func TestRunEditPostEditUnreadable(t *testing.T) {
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("NONO_CAP_FILE", "")
 	t.Setenv("VISUAL", "")
-	// The editor deletes the tier: a clean exit, but nothing left to attest.
 	t.Setenv("EDITOR", writeEditor(t, root, `rm -f "$1"`))
 
 	writeFile(t, projDir, ".shizo", "deny git push ANY\n")
@@ -263,8 +249,8 @@ func TestRunEditArgErrors(t *testing.T) {
 	cases := []struct {
 		args    []string
 		wantRC  int
-		wantErr string // substring of stderr
-		wantOut string // substring of stdout
+		wantErr string
+		wantOut string
 	}{
 		{[]string{"--bogus"}, 2, "unknown flag", ""},
 		{[]string{"FILE"}, 2, "too many arguments", ""},

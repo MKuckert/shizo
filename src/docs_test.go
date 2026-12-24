@@ -23,11 +23,9 @@ func TestDocsEntries(t *testing.T) {
 		}
 		bySlug[e.slug] = e
 	}
-	// Slug derivation must lowercase multi-word filenames, not hardcode a map.
 	if _, ok := bySlug["claude_code_hooks"]; !ok {
 		t.Errorf("missing derived slug claude_code_hooks: %v", bySlug)
 	}
-	// Sorted by slug.
 	for i := 1; i < len(entries); i++ {
 		if entries[i-1].slug >= entries[i].slug {
 			t.Errorf("entries not sorted at %d: %v", i, entries)

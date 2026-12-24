@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// Both skill targets × both scopes write the rendered skill as a regular 0644
-// file; re-running is a no-op. No wrapper is materialized for a skill.
 func TestInstallSkill(t *testing.T) {
 	engine := fakeEngine(t)
 	want := renderSkill(shizo.Skill)
@@ -54,9 +52,6 @@ func TestInstallSkill(t *testing.T) {
 	}
 }
 
-// An untouched render from an older shizo (valid marker, other content) is
-// updated; a hand edit, a file without marker, a symlink, or a directory is
-// refused and left as is. --local is a usage error.
 func TestInstallSkillUpdateAndRefusals(t *testing.T) {
 	fakeEngine(t)
 	t.Setenv("HOME", t.TempDir())
@@ -75,8 +70,8 @@ func TestInstallSkillUpdateAndRefusals(t *testing.T) {
 		name    string
 		setup   func(target string)
 		code    int
-		out     string // stdout (code 0) or stderr (code 1) substring
-		updated bool   // target holds the fresh render afterwards
+		out     string
+		updated bool
 	}{
 		{"stale render", func(p string) { os.WriteFile(p, stale, 0o644) }, 0, "updated skill -> ", true},
 		{"hand edited", func(p string) { os.WriteFile(p, handEdited, 0o644) }, 1, "already exists with different content — remove or move it first", false},

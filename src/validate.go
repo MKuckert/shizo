@@ -9,12 +9,6 @@ import (
 	"strings"
 )
 
-// The `validate` subcommand is an operator-facing linter for the rule tiers. It
-// is entirely separate from the hook evaluation pipeline (§2): no sandbox gate,
-// no logging, no deny decision. Unlike loadConfig (which fails closed on the
-// first bad line), it reports *every* syntax error plus semantic warnings, so
-// rules can be checked before install.
-
 const validateUsage = `usage: shizo validate [--project] [FILE...]
 
 With no FILE, validates the resolved global tier and the project tier in the
@@ -37,7 +31,6 @@ func (l level) String() string {
 	return "warning"
 }
 
-// finding is one diagnostic. line 0 means the whole file (no specific line).
 type finding struct {
 	file  string
 	line  int
@@ -45,8 +38,6 @@ type finding struct {
 	msg   string
 }
 
-// runValidate implements `shizo validate`. It never reads stdin or emits
-// hook JSON; it prints human-readable diagnostics and returns a process code.
 func runValidate(args []string, stdout, stderr io.Writer) int {
 	project := false
 	var paths []string
@@ -68,7 +59,7 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	type target struct {
 		file     string
 		project  bool
-		optional bool // absent file is not an error (the project tier is optional, §2 step 2)
+		optional bool
 	}
 	var targets []target
 	if len(paths) == 0 {
@@ -82,8 +73,6 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// A project tier's honored `trust` lines depend on the resolved global gate;
-	// the trust warnings below need it (docs/RULES.md: project-trust).
 	gate := gateOff
 	for _, t := range targets {
 		if t.project {
@@ -113,16 +102,14 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 	return report(stdout, findings)
 }
 
-// validateFile parses one tier collecting all syntax errors (rather than
-// stopping at the first, as parseTier does), then runs the semantic lint pass.
 func validateFile(file, content string, sc tierScope) []finding {
 	cfg := newConfig()
 	var st tierState
 	var out []finding
 
-	lineByRaw := map[string]int{} // trimmed rule/directive line -> line number
-	trustLine := map[string]int{} // trusted dir -> line number
-	seenRule := map[string]int{}  // duplicate allow/deny detection: raw -> first line
+	lineByRaw := map[string]int{}
+	trustLine := map[string]int{}
+	seenRule := map[string]int{}
 
 	for i, line := range strings.Split(content, "\n") {
 		lineNo := i + 1
@@ -151,7 +138,6 @@ func validateFile(file, content string, sc tierScope) []finding {
 		}
 	}
 
-	// sandbox is required in the global tier — mirror loadConfig's fail-closed rule (§3).
 	if !sc.project && !st.sawSandbox {
 		out = append(out, finding{file, 0, levelError,
 			"global tier must declare a sandbox directive (nono or dangerously-none)"})
@@ -169,9 +155,6 @@ func validateFile(file, content string, sc tierScope) []finding {
 	return out
 }
 
-// lintDeadRules flags rules whose command can never reach rule matching:
-// unconditionally-denied names (§2 step 9 fires first) and safe builtins
-// (§3 short-circuits before rules).
 func lintDeadRules(cfg *config, file string, lineOf map[string]int) []finding {
 	var out []finding
 	check := func(r rule) {
@@ -201,15 +184,12 @@ func lintDeadRules(cfg *config, file string, lineOf map[string]int) []finding {
 	return out
 }
 
-// lintShadowedRules flags allow/ask rules fully overridden by a deny (deny wins,
-// §4.1 precedence). Conservative and sound: only reports when every command the
-// rule could match is provably denied.
 func lintShadowedRules(cfg *config, file string, lineOf map[string]int) []finding {
 	var out []finding
 	check := func(action string, rules []rule) {
 		for _, a := range rules {
 			for _, d := range cfg.denyRules {
-				if denyShadowsAllow(a, d) {
+				if denyShadows(a, d) {
 					out = append(out, finding{file, lineOf[a.raw], levelWarn,
 						fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", action, d.raw, a.raw)})
 					break
@@ -222,9 +202,6 @@ func lintShadowedRules(cfg *config, file string, lineOf map[string]int) []findin
 	return out
 }
 
-// lintIgnoredDirectives flags project-tier directives the loader drops, each
-// with the loader's own reason: global-only ones (§4.2), and trust lines that
-// are malformed, gated off, or outside the fence (docs/RULES.md: project-trust).
 func lintIgnoredDirectives(cfg *config, file string, lineOf map[string]int) []finding {
 	var out []finding
 	for _, ig := range cfg.ignored {
@@ -233,9 +210,8 @@ func lintIgnoredDirectives(cfg *config, file string, lineOf map[string]int) []fi
 	return out
 }
 
-// lintTrustSymlinks warns when an honored project trust dir leads out of the
-// project through a symlink. The fence is lexical, so the hook accepts it
-// (docs/ARCHITECTURE.md "Residual risks"). Missing dirs are lintTrustDirs' job.
+// The fence is lexical, so the hook accepts such a symlink
+// (docs/ARCHITECTURE.md "Residual risks").
 func lintTrustSymlinks(cfg *config, file, baseDir string, lineOf map[string]int) []finding {
 	base, err := filepath.EvalSymlinks(baseDir)
 	if err != nil {
@@ -251,7 +227,6 @@ func lintTrustSymlinks(cfg *config, file, baseDir string, lineOf map[string]int)
 	return out
 }
 
-// lintTrustDirs flags trust directories that do not exist or are not directories.
 func lintTrustDirs(cfg *config, file string, lineOf map[string]int) []finding {
 	var out []finding
 	for _, dir := range cfg.trusted {
@@ -262,8 +237,6 @@ func lintTrustDirs(cfg *config, file string, lineOf map[string]int) []finding {
 	return out
 }
 
-// checkTrustDir stats one trusted directory. ok=false with a message when it is
-// missing or not a directory.
 func checkTrustDir(dir string) (string, bool) {
 	fi, err := os.Stat(dir)
 	if err != nil {
@@ -278,8 +251,6 @@ func checkTrustDir(dir string) (string, bool) {
 	return "", true
 }
 
-// lintDeadStdinRules warns on STDIN-only allow rules that can never fire because
-// the stdin directive is "deny" (the downgrade denies before the rule is reached).
 func lintDeadStdinRules(cfg *config, file string, lineOf map[string]int) []finding {
 	if cfg.stdinDefault != verbDeny {
 		return nil
@@ -297,7 +268,6 @@ func lintDeadStdinRules(cfg *config, file string, lineOf map[string]int) []findi
 	return out
 }
 
-// ruleCommand returns the rule's command word (first token) when it is a literal.
 func ruleCommand(r rule) (string, bool) {
 	if len(r.tokens) == 0 || r.tokens[0].kind != tokLiteral {
 		return "", false
@@ -305,12 +275,7 @@ func ruleCommand(r rule) (string, bool) {
 	return r.tokens[0].text, true
 }
 
-// denyShadowsAllow reports whether deny rule d overrides every command allow
-// rule a could match. Sound (no false positives): d must be a literal prefix,
-// optionally ending in a trailing ANY, with no HAS; a's leading tokens must be
-// literals equal to that prefix. A non-STDIN deny shadows a STDIN allow (it
-// fires on a superset), but a STDIN deny cannot shadow a non-STDIN allow.
-func denyShadowsAllow(a, d rule) bool {
+func denyShadows(a, d rule) bool {
 	if d.stdinOnly && !a.stdinOnly {
 		return false
 	}
@@ -319,17 +284,17 @@ func denyShadowsAllow(a, d rule) bool {
 	for i, t := range d.tokens {
 		switch t.kind {
 		case tokLiteral:
-			if trailingAny { // literal after ANY — not a simple prefix, bail
+			if trailingAny {
 				return false
 			}
 			prefix = append(prefix, t.text)
 		case tokANY:
-			if i != len(d.tokens)-1 { // ANY must be last for this sound check
+			if i != len(d.tokens)-1 {
 				return false
 			}
 			trailingAny = true
 		case tokHAS:
-			return false // HAS matches one flag anywhere; not a prefix relation
+			return false
 		}
 	}
 
@@ -350,16 +315,12 @@ func denyShadowsAllow(a, d rule) bool {
 					return false
 				}
 			case !dHasSlash && aHasSlash:
-				// Bare deny covers any resolution of that basename.
 				if dCmd != filepath.Base(aCmd) {
 					return false
 				}
 			case dHasSlash && !aHasSlash:
-				// Pinned deny (/usr/bin/git) cannot fully shadow a bare-name
-				// allow — it only fires for one resolved path.
 				return false
 			default:
-				// Both absolute — must match exactly.
 				if aCmd != dCmd {
 					return false
 				}
@@ -369,21 +330,16 @@ func denyShadowsAllow(a, d rule) bool {
 		}
 	}
 	if trailingAny {
-		// d matches any argv starting with prefix; a only produces such argvs.
 		return true
 	}
-	// d is a closed literal: it matches exactly one argv, so a must too — a must
-	// be exactly the prefix with nothing more.
 	return len(a.tokens) == len(prefix)
 }
 
-// report prints findings grouped in encounter order and returns the exit code:
-// 1 if any error, else 0.
 func report(w io.Writer, findings []finding) int {
 	col := newColorer(w)
 	errors, warnings := 0, 0
 	for _, f := range findings {
-		f.file, f.msg = escapeHidden(f.file), escapeHidden(f.msg) // may quote agent-written text
+		f.file, f.msg = escapeHidden(f.file), escapeHidden(f.msg)
 		var lvl string
 		switch f.level {
 		case levelError:

@@ -1,4 +1,3 @@
-// -- Variables --
 $bg: #0a0a0f;
 $bg-surface: #12121a;
 $text: #e0e0e8;
@@ -15,7 +14,6 @@ $sans:
 $breakpoint: 768px;
 $max-width: 960px;
 
-// -- Reset & base --
 *,
 *::before,
 *::after {
@@ -58,7 +56,6 @@ code {
     border-radius: 4px;
 }
 
-// -- Hero --
 .hero {
     padding: 6rem 0 4rem;
     text-align: center;
@@ -150,7 +147,6 @@ code {
     font-size: 0.85rem;
 }
 
-// -- Pipeline steps --
 .pipeline {
     padding: 4rem 0;
 
@@ -201,7 +197,6 @@ code {
     }
 }
 
-// -- Operator fatigue --
 .fatigue {
     padding: 4rem 0;
 
@@ -249,7 +244,6 @@ code {
     overflow-y: auto;
 }
 
-// -- Rules code block --
 .rules-glance {
     padding: 4rem 0;
 
@@ -321,7 +315,6 @@ code {
     }
 }
 
-// -- Footer --
 .site-footer {
     padding: 3rem 0;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
@@ -337,7 +330,6 @@ code {
     flex-wrap: wrap;
 }
 
-// -- Responsive --
 @media (max-width: $breakpoint) {
     .hero {
         padding: 4rem 0 2.5rem;
@@ -361,7 +353,6 @@ code {
         flex-direction: column;
     }
 
-    // The brew command is too wide for small viewports; let it wrap.
     .cta-install {
         width: 100%;
 

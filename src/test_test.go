@@ -10,8 +10,6 @@ import (
 	"testing"
 )
 
-// setupTest mirrors setupRun but leaves NONO_CAP_FILE unset so the sandbox gate
-// is exercisable via --assume-sandboxed. Returns the trusted bin dir.
 func setupTest(t *testing.T, rulesBody string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -21,7 +19,7 @@ func setupTest(t *testing.T, rulesBody string) string {
 	writeFile(t, root, "global/rules", body)
 	t.Setenv("SHIZO_DIR", root)
 	t.Setenv("PATH", bin)
-	t.Setenv("NONO_CAP_FILE", "") // gate off by default; --assume-sandboxed flips it
+	t.Setenv("NONO_CAP_FILE", "")
 	t.Setenv("HOME", t.TempDir())
 	attestGlobal(t, root, body)
 	return bin
@@ -53,40 +51,36 @@ func TestTestAllowAskDeny(t *testing.T) {
 	}
 }
 
-// --cwd selects which project tier is loaded, changing the decision.
 func TestTestCwdPicksProjectTier(t *testing.T) {
 	setupTest(t, "allow git status ANY\n")
 	proj := t.TempDir()
 	projBody := "deny git status ANY\n"
 	projPath := writeFile(t, proj, ".shizo", projBody)
-	attestProject(t, installRoot(), projPath, projBody, "off")
+	attestProject(t, operatorRoot(), projPath, projBody, "off")
 
 	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", proj, "git", "status")
 	if rc != 2 || !strings.Contains(out, "decision: deny") {
 		t.Errorf("project tier deny not applied: rc=%d out=%q", rc, out)
 	}
 
-	// Elsewhere the global allow stands.
 	rc, out, _ = test(t, "", "--assume-sandboxed", "--cwd", t.TempDir(), "git", "status")
 	if rc != 0 || !strings.Contains(out, "decision: allow") {
 		t.Errorf("global allow not applied: rc=%d out=%q", rc, out)
 	}
 }
 
-// --project-dir selects the project tier apart from cwd. Order: the flag, the
-// payload's project_dir, cwd; an unusable payload value denies as in the hook.
 func TestTestProjectDir(t *testing.T) {
 	setupTest(t, "allow git log ANY\n")
 	proj := t.TempDir()
 	body := "deny git log ANY\n"
-	attestProject(t, installRoot(), writeFile(t, proj, ".shizo", body), body, "off")
+	attestProject(t, operatorRoot(), writeFile(t, proj, ".shizo", body), body, "off")
 	other := t.TempDir()
 	t.Chdir(filepath.Dir(proj))
 	src := filepath.Join(filepath.Base(proj), "src")
 
 	const denied = "denied by rule: deny git log ANY"
 	cases := []struct {
-		name, sent  string // payload project_dir field
+		name, sent  string
 		flags       []string
 		wantRC      int
 		wantReason  string
@@ -124,7 +118,6 @@ func TestTestProjectDir(t *testing.T) {
 	}
 }
 
-// Without --assume-sandboxed the sandbox gate denies; the flag flips it.
 func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
 	setupTest(t, "allow git status ANY\n")
 
@@ -135,12 +128,10 @@ func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
 	if !strings.Contains(errb, "--assume-sandboxed") {
 		t.Errorf("missing sandbox-gate hint: %q", errb)
 	}
-	// The rules are still evaluated and printed below the gate deny.
 	if !strings.Contains(out, "decision: allow") || !strings.Contains(out, "[allow git status ANY]") {
 		t.Errorf("gate deny should be followed by rules verdict: out=%q", out)
 	}
 
-	// --json keeps a single object: the gate decision only.
 	rc, out, _ = test(t, "", "--json", "git", "status")
 	if rc != 2 || strings.Count(out, `"decision"`) != 1 || !strings.Contains(out, `"decision": "deny"`) {
 		t.Errorf("--json gate deny should stay a single deny object: rc=%d out=%q", rc, out)
@@ -184,8 +175,6 @@ func TestTestMissingCommand(t *testing.T) {
 	}
 }
 
-// Leading -h/--help prints usage; but -h/--help inside the command under test
-// must reach the pipeline, not short-circuit to usage.
 func TestTestHelp(t *testing.T) {
 	setupTest(t, "allow git status ANY\n")
 
@@ -196,15 +185,12 @@ func TestTestHelp(t *testing.T) {
 		}
 	}
 
-	// `git status -h` is a real command with a -h token; it must be evaluated.
 	rc, out, _ := test(t, "", "--assume-sandboxed", "git", "status", "-h")
 	if rc != 0 || !strings.Contains(out, "decision:") || strings.Contains(out, "usage: shizo test") {
 		t.Errorf("trailing -h should test the command, not print usage: rc=%d out=%q", rc, out)
 	}
 }
 
-// A relative --cwd must behave like the hook's absolute cwd: the project
-// tier's fence base and slash-path resolution both need it absolute.
 func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
 	setupTest(t, "project-trust under-cwd\nallow dep-cli ANY\n")
 	proj := t.TempDir()
@@ -215,7 +201,7 @@ func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
 	mkExe(t, binDir, "dep-cli")
 	projBody := "trust node_modules/.bin\n"
 	projPath := writeFile(t, proj, ".shizo", projBody)
-	attestProject(t, installRoot(), projPath, projBody, "under-cwd")
+	attestProject(t, operatorRoot(), projPath, projBody, "under-cwd")
 
 	old, _ := os.Getwd()
 	defer os.Chdir(old)
@@ -229,8 +215,6 @@ func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
 	}
 }
 
-// Project directives without effect are logged (EVALUATION.md "Logging");
-// `test --json` prints the log shape.
 func TestTestJSONListsIgnoredDirectives(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)

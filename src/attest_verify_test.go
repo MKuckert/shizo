@@ -41,9 +41,6 @@ func TestNormalizeTierRuleChangeAltersHash(t *testing.T) {
 	}
 }
 
-// Token-boundary changes must alter the hash: `allow foo 'a b'` (one quoted
-// arg) and `allow foo a b` (two args) are different match rules and must not
-// collide, or a tamper could rewrite one as the other undetected.
 func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
 	na, r1, ok1 := normalizeTier("sandbox nono\nallow foo 'a b'\n", tierScope{})
 	nb, r2, ok2 := normalizeTier("sandbox nono\nallow foo a b\n", tierScope{})
@@ -53,7 +50,6 @@ func TestNormalizeTierTokenBoundaryInjective(t *testing.T) {
 	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
 		t.Errorf("token-boundary change collided: %q == %q", na.canonical, nb.canonical)
 	}
-	// A literal argument spelled ANY must not collide with the ANY keyword.
 	nc, _, _ := normalizeTier("sandbox nono\nallow foo 'ANY'\n", tierScope{})
 	nd, _, _ := normalizeTier("sandbox nono\nallow foo ANY\n", tierScope{})
 	if hashCanonical(nc.canonical) == hashCanonical(nd.canonical) {
@@ -74,7 +70,6 @@ func TestProjectTrustLineFlipsHash(t *testing.T) {
 	if hashCanonical(na.canonical) == hashCanonical(nb.canonical) {
 		t.Error("an honored project trust line must change the canonical hash")
 	}
-	// Gate off: the same line is ignored, so it must not enter the hash.
 	nc, _, ok := normalizeTier("deny rm ANY\ntrust node_modules/.bin\n", tierScope{true, "off", base})
 	if !ok {
 		t.Fatal("normalize c")
@@ -110,9 +105,6 @@ func TestProjectTrustDuplicateTrustLinesStableHash(t *testing.T) {
 	}
 }
 
-// Tiers without reasons keep the hash that existing records hold. The values
-// were computed before rules could carry a reason; a change here voids every
-// attestation and needs a new normVersion.
 func TestHashWithoutReasonsPinned(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -131,13 +123,11 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 			t.Fatalf("%s: %s", c.name, reason)
 		}
 		if got := hashCanonical(n.canonical); got != c.want {
-			t.Errorf("%s: hash = %s, want %s\n%s", c.name, got, c.want, n.canonical)
+			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, n.canonical)
 		}
 	}
 }
 
-// Every rule here is a different policy or tells the agent something else, so
-// no two may share a canonical form.
 func TestNormalizeTierReasonInjective(t *testing.T) {
 	seen := map[string]string{}
 	for _, line := range []string{

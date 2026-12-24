@@ -5,10 +5,6 @@ import (
 	"strings"
 )
 
-// Repository names and the PR's issue link. Which issues are eligible is
-// decided in gate.go.
-
-// repo is a GitHub repository, given as OWNER/NAME.
 type repo struct{ Owner, Name string }
 
 func parseRepo(s string) (repo, bool) {
@@ -21,12 +17,8 @@ func parseRepo(s string) (repo, bool) {
 
 func (r repo) String() string { return r.Owner + "/" + r.Name }
 
-// prLink is the line the host appends to the agent's PR. The agent never
-// sees the issue number, so it cannot write the link itself.
 func prLink(n int) string { return fmt.Sprintf("Closes #%d", n) }
 
-// linkedBody returns body with the issue link appended, or ok=false if the
-// body already carries it.
 func linkedBody(body string, n int) (string, bool) {
 	link := prLink(n)
 	for _, line := range strings.Split(body, "\n") {

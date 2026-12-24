@@ -9,16 +9,12 @@ import (
 	"time"
 )
 
-// An individual append failure after the preflight passed must not alter the
-// verdict (EVALUATION.md: logging is best effort once the dir is usable).
 func TestAppendFailureDoesNotChangeDecision(t *testing.T) {
 	setupRun(t, "allow git status ANY\n")
 	logs := filepath.Join(os.Getenv("HOME"), ".shizo", "logs")
 	if err := os.MkdirAll(logs, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// Make the daily log path a directory: the preflight probe (shizo.log)
-	// still passes, but the append to the daily file fails.
 	if err := os.Mkdir(filepath.Join(logs, time.Now().Format("2006-01-02")+".jsonl"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -28,12 +24,10 @@ func TestAppendFailureDoesNotChangeDecision(t *testing.T) {
 	}
 }
 
-// The decision log records cwd and the project directory (§4.3); a value the
-// hook does not know yields no key.
 func TestLogLineRecordsDirs(t *testing.T) {
 	cases := []struct {
 		name, in, env string
-		wantCwd       any // nil = key absent
+		wantCwd       any
 		wantProject   any
 		wantDecision  string
 	}{

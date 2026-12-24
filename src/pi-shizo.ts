@@ -1,19 +1,10 @@
-// shizo permission extension for the pi coding agent (docs/PI.md).
-// Routes every bash tool call through the shizo.sh hook wrapper: allow and deny
-// are enforced; ask and "no decision" fall back to a user confirm. Fail-closed:
-// any wrapper failure, unparseable output, or confirm-less (headless) ask blocks.
 import { execFile, spawn } from "node:child_process";
 import * as path from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
 
-// `shizo install pi-extension` substitutes the wrapper path it materialized
-// for __SHIZO_WRAPPER__ (docs/PI.md); SHIZO_HOOK still overrides at runtime.
 const HOOK = process.env.SHIZO_HOOK ?? "__SHIZO_WRAPPER__";
 
-// `shizo install pi-extension` also stamps the sha256 of the source this copy was
-// rendered from; `shizo info` reports the hash of the source built into the
-// installed binary (docs/PI.md).
 const SOURCE = "__SHIZO_SOURCE__";
 const HASH = /^[0-9a-f]{64}$/;
 const STALE =
@@ -22,8 +13,6 @@ const STALE =
 type Call = { command: string; cwd: string; projectDir: string; sessionId: string };
 type Verdict = { kind: "allow" | "deny" | "ask" | "none"; reason: string };
 
-// Mirrors the hook contract (docs/CLAUDE_CODE_HOOKS.md): exit 0 + decision JSON
-// (allow/ask), exit 2 + deny JSON, exit 0 + empty stdout (defer). Else deny.
 function runHook({ command, cwd, projectDir, sessionId }: Call): Promise<Verdict> {
   return new Promise((resolve) => {
     const fail = (reason: string) => resolve({ kind: "deny", reason });
@@ -42,7 +31,7 @@ function runHook({ command, cwd, projectDir, sessionId }: Call): Promise<Verdict
       } catch {}
       fail(`shizo hook gave unusable output (exit ${code})`);
     });
-    child.stdin.on("error", () => {}); // surfaced via close
+    child.stdin.on("error", () => {}); // Node reports an early exit here as EPIPE; close decides
     child.stdin.end(
       JSON.stringify({
         hook_event_name: "PreToolUse",
@@ -56,10 +45,8 @@ function runHook({ command, cwd, projectDir, sessionId }: Call): Promise<Verdict
   });
 }
 
-// Compares SOURCE with the binary next to the wrapper. Advisory only: anything
-// but a definite mismatch — no binary, one without this key, a timeout, an
-// unrendered source — is "not stale". A non-absolute HOOK is skipped, since its
-// sibling would resolve to a project-controlled ./shizo.
+// The dirname of a bare or relative HOOK would make this run a project-controlled
+// ./shizo.
 function isStale(): Promise<boolean> {
   return new Promise((resolve) => {
     if (!HASH.test(SOURCE) || !path.isAbsolute(HOOK)) return resolve(false);
@@ -72,22 +59,20 @@ function isStale(): Promise<boolean> {
 }
 
 export default function (pi: ExtensionAPI) {
-  // Once per session (/reload continues one), never awaited, no part in the
-  // gate decision. Without a UI there is nobody to warn.
   pi.on("session_start", (event, ctx) => {
     if (event.reason === "reload" || !ctx.hasUI) return;
     isStale()
       .then((stale) => {
         if (stale) ctx.ui.notify(STALE, "warning");
       })
-      .catch(() => {}); // e.g. ctx went stale: the session was replaced
+      .catch(() => {}); // pi's ctx throws once the session was replaced
   });
 
   pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
 
-    // pi runs every command in the fixed session directory. String() keeps
-    // project_dir in the payload if it is ever missing, so the hook denies.
+    // pi runs every command in the fixed session directory (docs/PI.md).
+    // JSON.stringify drops an undefined project_dir; String() makes the hook deny it.
     const dir = String(ctx.cwd);
     const v = await runHook({
       command: event.input.command,
@@ -98,10 +83,7 @@ export default function (pi: ExtensionAPI) {
     if (v.kind === "allow") return;
     if (v.kind === "deny") return { block: true, reason: `shizo: ${v.reason}` };
 
-    // ask / no decision → user confirm; headless has nobody to ask.
     if (!ctx.hasUI) return { block: true, reason: `shizo: needs confirmation (${v.reason}); no UI` };
-    // Reason first: in a long chain it names the segments that need approval,
-    // which would otherwise sit below (or be cut off after) the full command.
     const ok = await ctx.ui.confirm(
       "shizo: allow this command?",
       `Needs approval — ${v.reason}\n\n${event.input.command}`,

@@ -1,30 +1,15 @@
 #!/usr/bin/env bash
-#
-# pathaudit.sh - classify every executable reachable through $PATH (macOS & Linux compatible)
-#
-# Two independent phases, each restartable:
-#   discover  walk $PATH, keep files with an exec flag      -> discovery.tsv
-#   inspect   classify each one, persist after EVERY binary -> results.tsv
-#
-# Classes (the worst one becomes the primary class, all flags are kept):
-#   READ_ONLY    R  only reads, harmless
-#   LOCAL_WRITE  W  may write locally if called specifically
-#   NETWORK      N  may connect to other machines / the Internet
-#   DANGEROUS    X  arbitrary code execution / potentially dangerous
-#   UNKNOWN         nothing conclusive found
-
 set -u
 set -o pipefail
 export LC_ALL=C
 
 (( BASH_VERSINFO[0] >= 4 )) || { echo "bash >= 4 required (install via 'brew install bash' on macOS)" >&2; exit 1; }
 
-# ------------------------------------------------------------------ config
 STATE_DIR=${PATHAUDIT_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/pathaudit}
-HELP_TIMEOUT=3                    # seconds for a "--help" run
-HELP_MAX=32768                    # bytes of help text kept
-MAX_SCAN=$((64 * 1024 * 1024))    # bytes of a binary scanned for symbols
-MAX_SCRIPT=$((512 * 1024))        # bytes of a script that are analysed
+HELP_TIMEOUT_SECS=3
+HELP_MAX_BYTES=32768
+MAX_SCAN_BYTES=$((64 * 1024 * 1024))
+MAX_SCRIPT_BYTES=$((512 * 1024))
 DO_HELP=1
 FORCE_DISCOVER=0
 ALLOW_ROOT=0
@@ -47,7 +32,7 @@ Commands:
 Options:
   -d DIR     state directory (default: $STATE_DIR)
   -n         never execute anything (name DB + static analysis only)
-  -t SEC     timeout for "--help" runs (default: $HELP_TIMEOUT)
+  -t SEC     timeout for "--help" runs (default: $HELP_TIMEOUT_SECS)
   -f         force a fresh discovery (results are kept, done paths are skipped)
   -A         allow "--help" runs as root (refused by default)
   -h         this help
@@ -59,7 +44,6 @@ EOF
 log() { printf '[%s] %s\n' "$(date +%T)" "$*" >&2; }
 die() { log "ERROR: $*"; exit 1; }
 
-# Cross-platform helper functions for macOS / BSD compatibility
 resolve_path() {
   local p=$1
   if command -v realpath >/dev/null 2>&1; then
@@ -75,7 +59,6 @@ resolve_path() {
   fi
 }
 
-# Run command with timeout across Linux & macOS
 run_with_timeout() {
   local secs=$1; shift
   if command -v timeout >/dev/null 2>&1; then
@@ -100,7 +83,6 @@ run_with_timeout() {
   fi
 }
 
-# Capped head wrapper
 head_bytes() {
   local bytes=$1; shift
   if head -c "$bytes" </dev/null >/dev/null 2>&1; then
@@ -114,26 +96,20 @@ head_bytes() {
   fi
 }
 
-# -------------------------------------------------------- knowledge base
 db_flags() {
   case $1 in
-    # network + exec + write
     git|git-*|rsync|ssh|scp|sftp|mosh|apt|apt-get|aptitude|dnf|yum|zypper|pacman|apk|snap|flatpak|brew|\
     npm|npx|yarn|pnpm|pip|pip[0-9]*|pipx|uv|cargo|gem|go|docker|podman|kubectl|helm|terraform|ansible|\
     ansible-*|gh|aws|gcloud|az|mail|mailx|mutt|sendmail|msmtp|lftp|sshpass)
       echo WNX;;
     nc|ncat|netcat|socat|telnet)                                   echo NX;;
-    # network + write
     curl|wget|wget2|aria2c|axel|lynx|w3m|ftp|tftp|openssl|gpg|gpg2|ssh-keyscan|nmcli|dhclient|ntpdate)
       echo WN;;
-    # network only
     ping|ping6|traceroute|traceroute6|tracepath|mtr|dig|nslookup|host|drill|whois|nmap|masscan|arping|\
     resolvectl|chronyc)
       echo N;;
-    # arbitrary execution / system-level danger + write
     tar|zip|sed|dpkg|rpm|vi|vim|nvim|view|vimdiff|ex|ed|emacs|nano|pico|crontab)
       echo WX;;
-    # arbitrary execution / system-level danger
     sh|bash|dash|zsh|ksh|ksh93|mksh|csh|tcsh|fish|ash|rbash|busybox|toybox|\
     python|python*|pypy*|perl|perl5*|ruby|irb|node|nodejs|deno|bun|lua|lua*|luajit|php|php[0-9]*|tclsh*|\
     wish*|expect|guile*|julia|Rscript|R|java|jshell|groovy|scala|awk|gawk|mawk|nawk|gs|\
@@ -145,7 +121,6 @@ db_flags() {
     mkfs|mkfs.*|mke2fs|mkswap|swapon|swapoff|fdisk|sfdisk|cfdisk|parted|gdisk|sgdisk|wipefs|blkdiscard|ip|\
     diskutil|hdiutil|launchctl|osascript|swift|pbcopy|pbpaste)
       echo X;;
-    # may write locally when called specifically
     cp|mv|rm|rmdir|mkdir|touch|ln|link|unlink|chmod|chown|chgrp|install|mktemp|mkfifo|mknod|truncate|tee|\
     dd|shred|split|csplit|sort|shuf|date|gzip|gunzip|bzip2|bunzip2|xz|unxz|lzma|unlzma|zstd|unzstd|\
     compress|uncompress|cpio|pax|ar|strip|objcopy|ranlib|ldconfig|patch|rename|xxd|iconv|ssh-keygen|unzip|\
@@ -153,7 +128,6 @@ db_flags() {
     userdel|usermod|groupadd|groupdel|groupmod|chpasswd|chsh|chfn|setcap|setfacl|chattr|chcon|logger|wall|\
     write|updatedb|dmesg|hostnamectl|timedatectl|localectl|loginctl)
       echo W;;
-    # only reads
     ls|dir|vdir|cat|tac|nl|head|tail|wc|cut|paste|join|comm|uniq|tr|expand|unexpand|fold|fmt|pr|od|hexdump|\
     base64|base32|basenc|md5sum|sha1sum|sha224sum|sha256sum|sha384sum|sha512sum|b2sum|cksum|sum|shasum|\
     echo|printf|true|false|yes|seq|factor|expr|test|'['|basename|dirname|realpath|readlink|pwd|id|whoami|\
@@ -191,7 +165,6 @@ skip_help_by_name() {
   return 1
 }
 
-# ------------------------------------------------------------ state files
 init_paths() {
   DISC=$STATE_DIR/discovery.tsv
   DISC_OK=$STATE_DIR/discovery.done
@@ -247,7 +220,6 @@ recover() {
   fi
 }
 
-# --------------------------------------------------------------- discovery
 discover() (
   shopt -s nullglob dotglob
   local tmp=$DISC.tmp n=0 d canon f name shadow
@@ -285,7 +257,6 @@ ensure_discovery() {
   fi
 }
 
-# -------------------------------------------------------------- inspection
 FLAGS=""; EVID=""; CONFN=0; CLASS=""
 CONF_NAME=(none low medium high)
 add_flags() { local c; for ((c = 0; c < ${#1}; c++)); do [[ $FLAGS == *"${1:c:1}"* ]] || FLAGS+=${1:c:1}; done; }
@@ -308,8 +279,7 @@ hits() {
 scan_binary_symbols() {
   local f=$1 syms s xs="" ns="" ws="" sock=0 addr=0
   
-  # Multi-tool symbol table scanner (ELF + Mach-O binaries)
-  syms=$(head_bytes "$MAX_SCAN" -- "$f" 2>/dev/null \
+  syms=$(head_bytes "$MAX_SCAN_BYTES" -- "$f" 2>/dev/null \
          | grep -a -z -x -E "($RE_ALL)" 2>/dev/null | tr '\0' '\n' | sort -u || true)
   
   if [[ -z $syms ]] && command -v nm >/dev/null 2>&1; then
@@ -345,7 +315,7 @@ scan_script() {
   [[ $first == '#!'* ]] && { interp=${first#'#!'}; interp=${interp#"${interp%%[![:space:]]*}"}; }
   if [[ -z $interp || $interp =~ (^|[/[:space:]])(ba|da|z|k|a|c|tc|mk)?sh([[:space:]]|$) ]]; then shellish=1; fi
   add_evid "script(${interp:-no shebang})"
-  txt=$(head_bytes "$MAX_SCRIPT" -- "$f" 2>/dev/null | sed -E '/^[[:space:]]*#/d')
+  txt=$(head_bytes "$MAX_SCRIPT_BYTES" -- "$f" 2>/dev/null | sed -E '/^[[:space:]]*#/d')
   if (( shellish )); then
     txt=$(sed -E 's#[0-9&]*>>?[[:space:]]*/dev/(null|std(out|err)|fd/[0-9])##g; s/[0-9]*>&[0-9-]//g' <<<"$txt")
   fi
@@ -368,10 +338,11 @@ static_scan() {
     magic=$(od -N 4 -tx1 "$f" 2>/dev/null | head -n1 | sed 's/^[0-9]*//; s/ //g')
   fi
 
+  local elf=7f454c46 macho64_le=cffaedfe macho32=feedface macho64=feedfacf macho_universal=cafebabe shebang=2321
   case $magic in
-    7f454c46) scan_binary_symbols "$f";; # ELF
-    cffaedfe|feedface|feedfacf|cafebabe) scan_binary_symbols "$f";; # Mach-O (32/64/Universal)
-    2321*)    scan_script "$f";;         # #!
+    "$elf") scan_binary_symbols "$f";;
+    "$macho64_le"|"$macho32"|"$macho64"|"$macho_universal") scan_binary_symbols "$f";;
+    "$shebang"*) scan_script "$f";;
     *)        if grep -Iq . -- "$f" 2>/dev/null; then scan_script "$f"; else scan_binary_symbols "$f"; fi;;
   esac
 }
@@ -381,10 +352,10 @@ run_help() {
   printf '%s\n' "$f" > "$INFLIGHT"
   (
     cd -- "$SCRATCH" || exit 125
-    ulimit -c 0 -f 0 -t $((HELP_TIMEOUT + 2)) 2>/dev/null
+    ulimit -c 0 -f 0 -t $((HELP_TIMEOUT_SECS + 2)) 2>/dev/null
     exec ${JAIL[@]+"${JAIL[@]}"} env -i HOME="$SCRATCH" PATH="$PATH" LC_ALL=C TERM=dumb \
-         run_with_timeout "$HELP_TIMEOUT" "$f" --help
-  ) </dev/null 2>&1 | head_bytes "$HELP_MAX" | tr -d '\000' > "$HELPFILE"
+         run_with_timeout "$HELP_TIMEOUT_SECS" "$f" --help
+  ) </dev/null 2>&1 | head_bytes "$HELP_MAX_BYTES" | tr -d '\000' > "$HELPFILE"
   HELP_RC=${PIPESTATUS[0]:-0}
   rm -f -- "$INFLIGHT"
 }
@@ -513,7 +484,6 @@ inspect_all() {
   log "inspection complete"
 }
 
-# ------------------------------------------------------------------ report
 report() {
   [[ -f $RESULTS ]] || die "no results yet"
   local tmp; tmp=$(mktemp) || die "mktemp failed"
@@ -538,12 +508,11 @@ status() {
   [[ -s $NOEXEC ]]   && echo "never run : $(wc -l < "$NOEXEC" | tr -d ' ') binaries"
 }
 
-# -------------------------------------------------------------------- main
 [[ ${1:-} == --help ]] && { usage; exit 0; }
 while getopts ':d:t:nfAh' opt; do
   case $opt in
     d) STATE_DIR=$OPTARG;;
-    t) HELP_TIMEOUT=$OPTARG;;
+    t) HELP_TIMEOUT_SECS=$OPTARG;;
     n) DO_HELP=0;;
     f) FORCE_DISCOVER=1;;
     A) ALLOW_ROOT=1;;
@@ -553,7 +522,7 @@ while getopts ':d:t:nfAh' opt; do
 done
 shift $((OPTIND - 1))
 CMD=${1:-run}
-[[ $HELP_TIMEOUT =~ ^[0-9]+$ ]] || die "-t needs a number"
+[[ $HELP_TIMEOUT_SECS =~ ^[0-9]+$ ]] || die "-t needs a number"
 
 init_paths
 case $CMD in

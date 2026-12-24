@@ -11,11 +11,6 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// The `add` subcommand is operator-only, like edit/validate/test: it never
-// touches the hook pipeline. It builds one rule from a command and hands it to
-// the merge step of `edit --merge`, which asks, writes, and attests. See
-// docs/RULES.md "Adding one rule".
-
 const addUsage = `shizo add — build one project rule from a command.
 
 usage: shizo add [--allow|--ask|--deny] [--any|--has|--exact] "<command>"
@@ -108,17 +103,16 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 
 var (
 	errCancelled = errors.New("cancelled")
-	errRefused   = errors.New("refused") // and the reason is printed
+	errRefused   = errors.New("refused")
 )
 
 type addWizard struct {
 	command, cwd   string
-	tier           string // the project tier's path
+	tier           string
 	in             io.Reader
 	stdout, stderr io.Writer
 }
 
-// run asks for the rule and previews it. It writes nothing.
 func (w addWizard) run(action, mode string) (line string, err error) {
 	global, err := os.ReadFile(globalRulesPath())
 	if err != nil {
@@ -137,7 +131,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 		if reason == "" {
 			var norm tierNorm
 			var record map[string]string
-			if norm, record, reason = readGlobalAttestation(installRoot()); reason == "" {
+			if norm, record, reason = readGlobalAttestation(operatorRoot()); reason == "" {
 				reason = checkGlobalRecord(norm, record, os.Getenv("PATH"))
 			}
 		}
@@ -178,7 +172,6 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	return o.line(), nil
 }
 
-// preview prints the whole command's result in the format of `shizo test`.
 func (w addWizard) preview(cfg *config) {
 	out, logs := decide(w.command, w.cwd, cfg, addEnviron())
 	out.Reason = escapeHidden(out.Reason)
@@ -191,16 +184,12 @@ func (w addWizard) preview(cfg *config) {
 	renderTest(w.stdout, out, logs)
 }
 
-// addEnviron is the hook's environment as it is inside the sandbox.
 func addEnviron() environ {
 	env := currentEnviron()
 	env.sandboxed = true
 	return env
 }
 
-// parseTiers loads both tiers' text like loadConfig, but without the
-// root and attestation checks, which run only warns about, and lists the rules
-// with their tier.
 func parseTiers(global, project, projectPath string) (*config, []tierRule, error) {
 	cfg := newConfig()
 	if reason, ok := parseTier(cfg, global, tierScope{}); !ok {
@@ -229,20 +218,16 @@ func parseTiers(global, project, projectPath string) (*config, []tierRule, error
 	return cfg, onFile, nil
 }
 
-// segment is one command of the command line.
 type segment struct {
-	argv     []string // with placeholders, as rules see it
+	argv     []string
 	shown    string
-	verdict  string // under the current rules
+	verdict  string
 	resolved string
 	stdinFed bool
-	blocked  string // why no rule changes its verdict, "" if one can
+	blocked  string
 }
 
-// splitSegments lists the commands in command. An error means that no rule can
-// change the result of the whole line.
 func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, error) {
-	// What a rule allowing everything does not allow, no rule can.
 	open := newConfig()
 	open.sandboxMode, open.trusted, open.stdinDefault = cfg.sandboxMode, cfg.trusted, verbAllow
 	open.allowRules = []rule{{action: verbAllow, tokens: []ruleToken{{kind: tokANY}}}}
@@ -258,7 +243,6 @@ func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, er
 		return nil, err
 	}
 	ex := extract(f)
-	// These belong to no segment, and decide names a denied one instead.
 	whole := writeDenial(ex.writes, hasCd(ex.commands), cwd, env.tmpdirs)
 	if whole == "" && ex.hasExpansion && !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
 		whole = expansionReason
@@ -266,7 +250,6 @@ func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, er
 	if whole != "" {
 		return nil, errors.New("no rule can change this: " + whole)
 	}
-	// decide logs the same commands in the same order, minus the empty ones.
 	cmds := slices.DeleteFunc(ex.commands, func(c extractedCmd) bool {
 		return len(c.argv) == 0 && !c.hasAssign && !c.stdinCompound
 	})
@@ -322,8 +305,6 @@ func (w addWizard) pickSegment(cfg *config) (segment, error) {
 	return segs[i], nil
 }
 
-// pickOption asks for the verb, the match mode, the flag, and the prefix,
-// offering only answers that still lead to a rule with an effect.
 func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFile []tierRule) (option, error) {
 	opts, err := w.usableOptions(s, action, mode, onFile)
 	if err != nil {
@@ -357,18 +338,15 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 	return opts[0], nil
 }
 
-// maxAddArgs bounds the options, whose size grows with the cube of the arguments.
 const maxAddArgs = 100
 
-// usableOptions lists the rules for s that would change something, at least
-// one. An empty action or mode allows every one.
 func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRule) ([]option, error) {
 	if len(s.argv)-1 > maxAddArgs {
 		return nil, fmt.Errorf("the command has more than %d arguments; write its rule with 'shizo edit'", maxAddArgs)
 	}
 	cmd := s.argv[0]
 	if strings.Contains(cmd, "/") {
-		cmd = s.resolved // a rule cannot hold a relative path
+		cmd = s.resolved
 	}
 	if _, ok := quoteLiteral(cmd); !ok {
 		return nil, errors.New("a rule cannot hold this command's path: " + cmd)
@@ -401,7 +379,6 @@ func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRu
 	return nil, errors.New("a rule cannot hold one of the words (a substitution, or a line break or hidden character); only --any or --has can match it")
 }
 
-// narrow asks for one property of the options and returns those that have it.
 func (w addWizard) narrow(title string, opts []option, of, label func(option) string) ([]option, error) {
 	var values []string
 	var items []menuItem
@@ -433,7 +410,6 @@ func modeLabel(o option) string {
 	return "exact  " + o.label()
 }
 
-// flagLabel tells `--x` from `--x=1` when argv has the latter.
 func flagLabel(flag string, argv []string) string {
 	if slices.ContainsFunc(argv[1:], func(a string) bool { return strings.HasPrefix(a, flag+"=") }) {
 		return flag + "   (any value)"
@@ -441,7 +417,6 @@ func flagLabel(flag string, argv []string) string {
 	return flag
 }
 
-// label is the option in a menu: the rule without its verb, and its notes.
 func (o option) label() string {
 	s := renderTokens(o.rule)
 	if len(o.notes) > 0 {
@@ -450,7 +425,6 @@ func (o option) label() string {
 	return s
 }
 
-// refuse prints why there is nothing to add.
 func (w addWizard) refuse(what string, because []string) error {
 	fmt.Fprintf(w.stderr, "add: %s:\n", what)
 	for _, b := range because {

@@ -12,11 +12,6 @@ import (
 	"golang.org/x/term"
 )
 
-// The I/O half of the menu (menu.go). Raw mode lasts for one menu only, so the
-// confirmation that follows reads a normal line.
-
-// choose shows a menu and returns the index of the selected item. ok is false
-// if the operator cancelled, which the end of the input counts as.
 func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed error) {
 	size := func() (width, height int) { return 80, 24 }
 	if f, isFile := in.(*os.File); isFile {
@@ -25,7 +20,6 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 			return 0, false, err
 		}
 		defer func() { failed = errors.Join(failed, restore()) }()
-		// Keys typed or pasted before the menu was there are no answer to it.
 		if err := flushInput(f); err != nil {
 			return 0, false, err
 		}
@@ -74,8 +68,6 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 	}
 }
 
-// rawMode switches the terminal to raw mode. restore undoes it; a signal that
-// would end the process does so first.
 func rawMode(f *os.File) (restore func() error, err error) {
 	fd := int(f.Fd())
 	state, err := term.MakeRaw(fd)

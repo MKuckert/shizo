@@ -9,7 +9,7 @@ import (
 func TestRunHelp(t *testing.T) {
 	cases := []struct {
 		args []string
-		want string // a substring unique to the expected usage
+		want string
 	}{
 		{nil, "usage: shizo [command]"},
 		{[]string{"hook"}, "usage: shizo hook <event>"},
@@ -19,7 +19,7 @@ func TestRunHelp(t *testing.T) {
 		{[]string{"edit"}, "usage: shizo edit"},
 		{[]string{"test"}, "usage: shizo test"},
 		{[]string{"selfcheck"}, "usage: shizo selfcheck"},
-		{[]string{"bogus"}, "usage: shizo [command]"}, // unknown -> root
+		{[]string{"bogus"}, "usage: shizo [command]"},
 	}
 	for _, c := range cases {
 		var out bytes.Buffer
@@ -30,19 +30,14 @@ func TestRunHelp(t *testing.T) {
 		if !strings.Contains(out.String(), c.want) {
 			t.Errorf("help %v: output %q missing %q", c.args, out.String(), c.want)
 		}
-		// A help request must never emit a hook decision.
 		if strings.Contains(out.String(), "permissionDecision") {
 			t.Errorf("help %v leaked a hook decision: %q", c.args, out.String())
 		}
 	}
 }
 
-// An unknown subcommand must error (exit 2) instead of falling through to hook
-// mode and blocking on stdin.
 func TestDispatchUnknownCommand(t *testing.T) {
 	var out, errb bytes.Buffer
-	// stdin is a command JSON that would ALLOW in hook mode; a stray arg must
-	// not let that through — it must error without reading stdin.
 	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git status"}}`)
 	rc := dispatch([]string{"halp"}, stdin, &out, &errb)
 	if rc != 2 || !strings.Contains(errb.String(), "unknown command") {
@@ -53,15 +48,12 @@ func TestDispatchUnknownCommand(t *testing.T) {
 	}
 }
 
-// failingReader errors on any Read; used to prove a code path never reads stdin.
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) {
 	panic("stdin was read")
 }
 
-// Arg-less must print usage and exit 0 without ever touching stdin (it must
-// not block waiting for hook JSON that will never arrive).
 func TestDispatchArglessNeverReadsStdin(t *testing.T) {
 	var out, errb bytes.Buffer
 	rc := dispatch(nil, failingReader{}, &out, &errb)

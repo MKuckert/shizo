@@ -8,11 +8,6 @@ import (
 	"time"
 )
 
-// Issue approval: which text reaches the agent (docs/agents/agent-loop.md).
-// This file fetches; the pure checks are in gate.go.
-
-// pick runs the open-PR gate, then returns the first candidate that passes
-// the prompt-injection and blocker checks.
 func (c client) pick(labelers []string) (*issue, error) {
 	open, err := getPages[pull](c, c.path("/pulls?state=open"))
 	if err != nil {
@@ -39,12 +34,9 @@ func (c client) pick(labelers []string) (*issue, error) {
 	return nil, fmt.Errorf("%w: no eligible issue", errNothing)
 }
 
-// approve binds approval to one content revision: title, body and
-// lastEditedAt come from a single GraphQL snapshot, taken between two reads
-// of the event log. Events only append, so an unchanged log means no
-// relabel or rename slipped in while the snapshot was taken; a body edit
-// shows in the snapshot's lastEditedAt. The listing's text is never used.
-// Blockers named in the approved body must be closed too.
+// GitHub's issue events only append, so an unchanged log means no relabel or
+// rename slipped in while the snapshot was taken; a body edit shows in the
+// snapshot's lastEditedAt (docs/agents/agent-loop.md "Prompt injection").
 func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	path := c.path("/issues/%d/events?", cand.Number)
 	before, err := getPages[event](c, path)
@@ -89,8 +81,7 @@ type issueSnapshot struct {
 	LastEditedAt *time.Time `json:"lastEditedAt"`
 }
 
-// snapshot reads title, body and Issue.lastEditedAt (which REST does not
-// expose) in one GraphQL query, so they describe the same revision.
+// REST does not expose Issue.lastEditedAt.
 func (c client) snapshot(n int) (*issueSnapshot, error) {
 	out, err := c.gh("graphql",
 		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){title body lastEditedAt}}}",

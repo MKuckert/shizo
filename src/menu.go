@@ -2,12 +2,9 @@ package main
 
 import "strings"
 
-// The arrow-key menu of `shizo add`: keys, state, and the lines to draw. Pure;
-// menu_terminal.go drives it.
-
 type menuItem struct {
 	text     string
-	disabled bool // shown, but the cursor skips it
+	disabled bool
 }
 
 type menu struct {
@@ -16,7 +13,6 @@ type menu struct {
 	cursor int
 }
 
-// newMenu puts the cursor on the first item that can be selected.
 func newMenu(title string, items []menuItem) menu {
 	m := menu{title: title, items: items, cursor: -1}
 	m.move(1)
@@ -26,16 +22,20 @@ func newMenu(title string, items []menuItem) menu {
 type key int
 
 const (
+	ctrlC  = 0x03
+	ctrlD  = 0x04
+	escape = 0x1b
+)
+
+const (
 	keyUp key = iota
 	keyDown
 	keyEnter
 	keyCancel
 )
 
-// decodeKeys reads the keys in one chunk of raw terminal input. Terminals send
-// an escape sequence in one piece, so an ESC with nothing behind it is the key;
-// should a slow line split one, the menu cancels, which is the harmless side.
-// Unknown keys and sequences are skipped as a whole.
+// Terminals send an escape sequence in one piece, so an ESC with nothing behind
+// it is the key.
 func decodeKeys(in []byte) []key {
 	var keys []key
 	for i := 0; i < len(in); i++ {
@@ -46,10 +46,10 @@ func decodeKeys(in []byte) []key {
 			keys = append(keys, keyDown)
 		case '\r', '\n':
 			keys = append(keys, keyEnter)
-		case 0x03, 0x04: // Ctrl-C, Ctrl-D
+		case ctrlC, ctrlD:
 			keys = append(keys, keyCancel)
-		case 0x1b:
-			if i+1 == len(in) || in[i+1] == 0x1b {
+		case escape:
+			if i+1 == len(in) || in[i+1] == escape {
 				keys = append(keys, keyCancel)
 				continue
 			}
@@ -70,8 +70,6 @@ func decodeKeys(in []byte) []key {
 	return keys
 }
 
-// press applies one key. done ends the menu; ok says that the item under the
-// cursor was selected.
 func (m *menu) press(k key) (done, ok bool) {
 	switch k {
 	case keyUp:
@@ -86,7 +84,6 @@ func (m *menu) press(k key) (done, ok bool) {
 	return false, false
 }
 
-// move goes to the next item that can be selected, or stays.
 func (m *menu) move(step int) {
 	for i := m.cursor + step; i >= 0 && i < len(m.items); i += step {
 		if !m.items[i].disabled {
@@ -96,11 +93,11 @@ func (m *menu) move(step int) {
 	}
 }
 
-// frame returns the lines to draw. None is wider than the terminal and together
-// they are not taller, or moving back up to redraw would miss the first one.
+const titleAndCursorLines = 2
+
 func (m *menu) frame(width, height int) []string {
 	lines := []string{fitLine(m.title, width)}
-	shown := min(len(m.items), max(height-2, 1)) // the cursor rests below the last line
+	shown := min(len(m.items), max(height-titleAndCursorLines, 1))
 	first := min(max(m.cursor-shown/2, 0), len(m.items)-shown)
 	for i := first; i < first+shown; i++ {
 		mark := "    "
@@ -112,11 +109,9 @@ func (m *menu) frame(width, height int) []string {
 	return lines
 }
 
-// fitLine spells out hidden characters and cuts s to fewer columns than width,
-// so that the terminal never wraps it.
 func fitLine(s string, width int) string {
 	s = escapeHidden(s)
-	columns, cut := 0, 0 // cut: where an ellipsis still fits
+	columns, cut := 0, 0
 	for i, r := range s {
 		if columns < width-1 {
 			cut = i
@@ -129,8 +124,7 @@ func fitLine(s string, width int) string {
 	return s
 }
 
-// runeColumns is an upper bound for all but a few ligatures: scripts below
-// U+1100 are one column wide, and what follows may be two.
+// Scripts below U+1100 are one column wide, and what follows may be two.
 func runeColumns(r rune) int {
 	if r >= 0x1100 {
 		return 2

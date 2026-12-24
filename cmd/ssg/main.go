@@ -23,7 +23,6 @@ var (
 
 func main() {
 	root := flag.String("root", ".", "project root directory")
-	// An empty -value falls back to the git tag, same as omitting the flag.
 	flag.StringVar(&version, "version", "",
 		"release version substituted for {{VERSION}} in content (default: latest reachable git tag)")
 	flag.Parse()
@@ -46,17 +45,12 @@ func main() {
 	switch args[0] {
 	case "build":
 		build()
-	default: // serve
+	default:
 		build()
 		serve()
 	}
 }
 
-// mustDescribeVersion returns the latest reachable release tag (e.g. "v0.5")
-// so the site's release link can't drift from the repo. --match constrains to
-// v-prefixed release tags (the repo also carries a non-v "0.1" tag). Content
-// files carry {{VERSION}} placeholders that renderPages substitutes; failing
-// here keeps a version-less build from shipping a dead link.
 func mustDescribeVersion(root string) string {
 	out, err := exec.Command("git", "-C", root, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*").Output()
 	if err != nil {

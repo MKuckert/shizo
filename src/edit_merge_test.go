@@ -9,7 +9,6 @@ import (
 	"testing"
 )
 
-// mergeFixture is one `shizo edit --merge` run in a scratch project.
 type mergeFixture struct {
 	root, tier, draft string
 	out, errb         bytes.Buffer
@@ -33,8 +32,6 @@ func newMergeFixture(t *testing.T) *mergeFixture {
 	return f
 }
 
-// terminalFunc is a stand-in terminal: before runs when the answer is read, so
-// after the diff was shown.
 type terminalFunc struct {
 	before func()
 	answer *strings.Reader
@@ -62,7 +59,6 @@ func (f *mergeFixture) run(t *testing.T, draft, answer string, before func(), ar
 	return runEdit(append(args, "--merge", f.draft), &f.out, &f.errb)
 }
 
-// attested runs the hook's own checks on the tier: "" when it matches its record.
 func (f *mergeFixture) attested(t *testing.T, path string, global bool) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -98,12 +94,10 @@ func wantFile(t *testing.T, path, want string) {
 	}
 }
 
-// The diff is what the operator approves: every case also checks that the
-// written tier is exactly the merge and passes the hook's attestation check.
 func TestRunEditMerge(t *testing.T) {
 	for _, c := range []struct {
 		name                          string
-		attested, tier, draft, answer string // attested "" = no record, tier "" = no file
+		attested, tier, draft, answer string
 		diff, want                    string
 	}{
 		{"new tier", "", "", "allow ls ANY\n", "y\n",
@@ -191,7 +185,7 @@ func TestRunEditMergeGlobal(t *testing.T) {
 	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", "/nowhere") // the attestation approves this too
+	t.Setenv("PATH", "/nowhere")
 	if rc := f.run(t, "deny rm ANY\n", "y\n", nil, "--global"); rc != 0 {
 		t.Fatalf("rc=%d err=%s", rc, f.errb.String())
 	}
@@ -207,7 +201,6 @@ func TestRunEditMergeGlobal(t *testing.T) {
 		t.Errorf("mode = %v, want 0600", fi.Mode())
 	}
 
-	// Without a record, the trusted PATH is part of what is approved.
 	os.Remove(globalAttestPath(f.root))
 	t.Setenv("PATH", "/bin")
 	if rc := f.run(t, "deny rm ANY\n", "n\n", nil, "--global"); rc != 0 {
@@ -218,7 +211,6 @@ func TestRunEditMergeGlobal(t *testing.T) {
 	}
 }
 
-// Nothing read after the diff was shown reaches the tier or the record.
 func TestRunEditMergeDraftChangedAfterRead(t *testing.T) {
 	f := newMergeFixture(t)
 	swap := func() {
@@ -280,7 +272,6 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 	}
 }
 
-// Every refusal comes before the question and leaves tier and record alone.
 func TestRunEditMergeRefuses(t *testing.T) {
 	for _, c := range []struct {
 		name, tier, draft string
@@ -326,7 +317,6 @@ func TestRunEditMergeRefuses(t *testing.T) {
 	}
 }
 
-// The real confirmTerminal: a pipe, a file, or /dev/null cannot confirm.
 func TestRunEditMergeNoTerminal(t *testing.T) {
 	f := newMergeFixture(t)
 	writeFile(t, f.root, "draft", "allow ls\n")
@@ -348,7 +338,6 @@ func TestRunEditMergeNoTerminal(t *testing.T) {
 	wantFile(t, f.tier, "")
 }
 
-// A tier that is written but not attested keeps denying; the error says so.
 func TestRunEditMergeAttestFails(t *testing.T) {
 	f := newMergeFixture(t)
 	writeFile(t, f.root, "attestations", "in the way of the directory\n")
@@ -356,7 +345,6 @@ func TestRunEditMergeAttestFails(t *testing.T) {
 	if rc != 1 {
 		t.Fatalf("rc=%d out=%s", rc, f.out.String())
 	}
-	// The record path is unreadable, so this already fails before the question.
 	wantFile(t, f.tier, "")
 
 	os.Remove(filepath.Join(f.root, "attestations"))
@@ -367,7 +355,6 @@ func TestRunEditMergeAttestFails(t *testing.T) {
 	wantFile(t, f.tier, "allow ls\n")
 }
 
-// A record whose rules block is not what was approved cannot hide a rule.
 func TestRunEditMergeUnusableRecord(t *testing.T) {
 	for _, field := range []string{"norm-version", "schema", "rules-hash"} {
 		f := newMergeFixture(t)
@@ -388,8 +375,6 @@ func TestRunEditMergeUnusableRecord(t *testing.T) {
 	}
 }
 
-// Lines the project tier ignores are not part of the attested rules, so the
-// warnings above the diff name them, spelled out like the diff.
 func TestRunEditMergeShowsIgnoredDirectives(t *testing.T) {
 	f := newMergeFixture(t)
 	writeFile(t, filepath.Dir(f.tier), ".shizo", "trust '/etc\x1b[8m'\nsandbox dangerously-none\n")
@@ -407,7 +392,6 @@ func TestRunEditMergeShowsIgnoredDirectives(t *testing.T) {
 	}
 }
 
-// When earlier input cannot be dropped, a waiting "y" does not confirm.
 func TestConfirmNeedsFlush(t *testing.T) {
 	in, err := os.Open(writeFile(t, t.TempDir(), "answer", "y\n"))
 	if err != nil {

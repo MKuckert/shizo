@@ -1,7 +1,3 @@
-# shizo — build and install.
-# Override the install root for verification in a scratchpad:
-#   make install PREFIX=/tmp/bg-test
-
 PREFIX ?= $(HOME)/.shizo
 
 ENGINE := $(PREFIX)/engine
@@ -13,14 +9,8 @@ BIN := $(DIST)/shizo
 
 BINARY_NAME := shizo
 VERSION     := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-# Stamp VERSION into the binary (main.version), readable via `shizo --version`.
-# -s -w drop debug symbols (smaller file, harder to debug). Combined with
-# -trimpath (in the release recipe) for reproducible, path-clean binaries.
 LDFLAGS     := -s -w -X main.version=$(VERSION)
 
-# Platforms to cross-compile for. windows-amd64 is included to match the
-# reference template, but note shizo is Unix-only in practice (shizo.sh
-# is bash and it relies on the nono sandbox) — drop it if you don't need it.
 PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64
 
 SSG_SRC := cmd/ssg
@@ -31,7 +21,6 @@ build:
 	mkdir -p "$(DIST)"
 	go build -ldflags="-X main.version=$(VERSION)" -o "$(BIN)" ./src
 
-# Cross-compile stripped, path-clean binaries for every platform in PLATFORMS.
 release: clean
 	@echo "Cross-compiling $(BINARY_NAME) $(VERSION)..."
 	@$(foreach p,$(PLATFORMS), \
@@ -48,8 +37,6 @@ release: clean
 test:
 	go test -count=1 ./...
 
-# Installs the binary + wrapper (read-only), and the starter global rules
-# ONLY if none exist yet — never clobbers an operator's tuned rules.
 install: build
 	mkdir -p "$(ENGINE)" "$(GLOBAL)" "$(PREFIX)/logs" "$(PREFIX)/attestations"
 	cp "$(BIN)" "$(ENGINE)/shizo"

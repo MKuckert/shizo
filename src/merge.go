@@ -7,20 +7,13 @@ import (
 	"strings"
 )
 
-// The pure half of `shizo edit --merge` (docs/RULES.md "Attestation"): merging a
-// draft into a tier's text and pairing the diff. Reading, confirming, writing,
-// and attesting are in edit_merge.go.
-
-// ruleLine is one allow/ask/deny line, kept as text so it can be edited in place.
 type ruleLine struct {
-	text string      // the whole line without its "\n"
-	off  int         // where the rule starts; token offsets count from here
-	toks []ruleToken // verb and reason clause included
+	text string
+	off  int
+	toks []ruleToken
 	rule rule
 }
 
-// parseRuleLine reads a non-blank, non-comment line. An error means it is not a
-// well-formed allow/ask/deny rule.
 func parseRuleLine(line string) (ruleLine, error) {
 	trimmed := strings.TrimSpace(line)
 	toks, err := parseRuleWords(trimmed)
@@ -37,31 +30,25 @@ func parseRuleLine(line string) (ruleLine, error) {
 	return ruleLine{text: line, off: strings.Index(line, trimmed), toks: toks, rule: r}, nil
 }
 
-// key identifies a rule apart from its verb and reason: the STDIN marker plus
-// all tokens, however they are spaced or quoted.
 func (l ruleLine) key() string {
 	r := l.rule
 	r.action, r.reason = "", ""
 	return serializeRule(r)
 }
 
-// source is the rule as written, without indentation and trailing comment.
 func (l ruleLine) source() string {
 	return l.text[l.off : l.off+l.toks[len(l.toks)-1].end]
 }
 
-// comment is the trailing comment, "" when there is none.
 func (l ruleLine) comment() string {
 	return strings.TrimLeft(l.text[l.off+l.toks[len(l.toks)-1].end:], " \t\r")
 }
 
-// with returns the line with another verb and reason; everything else on it
-// stays. from is the line whose spelling of the reason is used.
 func (l ruleLine) with(action, reason string, from ruleLine) string {
 	t := l.text
 	splice := func(start, end int, s string) { t = t[:l.off+start] + s + t[l.off+end:] }
-	last := l.toks[len(l.toks)-1] // the reason's text, if there is one
-	if reason != l.rule.reason {  // back to front, so the offsets hold
+	last := l.toks[len(l.toks)-1]
+	if reason != l.rule.reason {
 		word := from.toks[len(from.toks)-1]
 		quoted := from.text[from.off+word.pos : from.off+word.end]
 		switch {
@@ -79,8 +66,6 @@ func (l ruleLine) with(action, reason string, from ruleLine) string {
 	return t
 }
 
-// parseDraft reads the rules of a draft, each once. Anything but a rule, a
-// comment, or a blank line rejects it as a whole.
 func parseDraft(draft string) ([]ruleLine, error) {
 	var out []ruleLine
 	index := map[string]int{}
@@ -92,8 +77,6 @@ func parseDraft(draft string) ([]ruleLine, error) {
 		if err != nil {
 			return nil, fmt.Errorf("draft line %d: %w", i+1, err)
 		}
-		// The parser drops a NUL, so the diff could not show it; nothing else
-		// unprintable has a use in a rule either.
 		if !printable(strings.ReplaceAll(l.source(), "\t", " ")) {
 			return nil, fmt.Errorf("draft line %d: a rule must not contain control or invisible characters: %s", i+1, l.source())
 		}
@@ -125,9 +108,6 @@ func skipLine(line string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, "#")
 }
 
-// mergeRules merges a draft's rules into a tier's text: a known rule gets the
-// draft's verb and reason in place, a new one is appended. Lines it cannot read
-// stay as they are, for validateFile to report.
 func mergeRules(tier, draft string) (string, error) {
 	rules, err := parseDraft(draft)
 	if err != nil {
@@ -151,7 +131,6 @@ func mergeRules(tier, draft string) (string, error) {
 	for _, d := range rules {
 		at := known[d.key()]
 		if len(at) == 0 {
-			// The loader trims a line, which would cut a final escaped space.
 			if got, err := parseRuleLine(d.source()); err != nil || got.key() != d.key() {
 				return "", errors.New("cannot add this rule as written, quote its last argument: " + d.source())
 			}
@@ -192,11 +171,6 @@ func mergeRules(tier, draft string) (string, error) {
 	return out, nil
 }
 
-// settleLines gives a tier's lines of one rule the draft's verb and reason and
-// returns their new text, "" for a line to delete. A line that already says it
-// is left alone. Lines that end up equal collapse into one, preferably one that
-// had the verb; so does one without a reason beside one that has it. The
-// trailing comment of a deleted line stays.
 func settleLines(have []ruleLine, d ruleLine) ([]string, error) {
 	out := make([]string, len(have))
 	reasons := make([]string, len(have))
@@ -229,7 +203,6 @@ func settleLines(have []ruleLine, d ruleLine) ([]string, error) {
 	for i, l := range have {
 		if k, ok := keep[reasons[i]]; ok && k == i {
 			out[i] = l.with(d.rule.action, reasons[i], d)
-			// A final backslash is literal, but escapes what is put after it.
 			got, err := parseRuleLine(out[i])
 			if err != nil || got.key() != d.key() || got.rule.action != d.rule.action || got.rule.reason != reasons[i] {
 				return nil, errors.New("cannot change this rule in place, use plain `shizo edit`: " + l.source())
@@ -244,9 +217,6 @@ func settleLines(have []ruleLine, d ruleLine) ([]string, error) {
 	return out, nil
 }
 
-// pairLines reorders diff lines so that a rule whose verb or reason changed
-// shows its old lines directly above its new ones. The canonical form sorts by
-// verb, which separates them.
 func pairLines(lines []string) []string {
 	type pair struct{ old, new []string }
 	pairs := map[string]*pair{}
@@ -275,14 +245,11 @@ func pairLines(lines []string) []string {
 		}
 		p := pairs[key]
 		out = append(append(out, p.old...), p.new...)
-		p.old, p.new = nil, nil // printed at its first line
+		p.old, p.new = nil, nil
 	}
 	return out
 }
 
-// canonicalKey is a canonical rule line (serializeRule) without its verb and
-// reason; ok is false for a directive. A bare `reason` is the clause, a quoted
-// one an argument.
 func canonicalKey(line string) (key string, ok bool) {
 	verb, rest, _ := strings.Cut(line, " ")
 	if verb != verbAllow && verb != verbAsk && verb != verbDeny {

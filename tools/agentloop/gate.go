@@ -10,10 +10,6 @@ import (
 	"time"
 )
 
-// Pure eligibility logic of the agent loop (docs/agents/agent-loop.md).
-// No I/O here: approve.go fetches, these functions decide.
-
-// Labels the loop reads or writes (docs/agents/triage-labels.md).
 const (
 	labelReady         = "ready-for-agent"
 	labelReadyForHuman = "ready-for-human"
@@ -21,7 +17,6 @@ const (
 	labelFailClosed    = "area:fail-closed"
 )
 
-// excludedLabels never get picked, whatever else the issue carries.
 var excludedLabels = []string{"needs-triage", "needs-info", labelReadyForHuman, "wontfix"}
 
 type label struct {
@@ -51,18 +46,12 @@ func (i issue) has(name string) bool {
 	return slices.ContainsFunc(i.Labels, func(l label) bool { return l.Name == name })
 }
 
-// runBranchPrefix starts the branch of every run (BRANCH in agent-loop.sh).
 const runBranchPrefix = "agent/run-"
 
-// gates reports whether an open PR holds back new runs. Drafts don't, except
-// the loop's own: its issue is still ready-for-agent and would be picked again.
 func (p pull) gates() bool {
 	return !p.Draft || strings.HasPrefix(p.Head.Ref, runBranchPrefix)
 }
 
-// candidates keeps the open ready-for-agent issues without open native
-// blockers and sorts them in selection order: P1 first, then the
-// fail-closed cluster, then oldest first.
 func candidates(all []issue) []issue {
 	var out []issue
 	for _, i := range all {
@@ -98,11 +87,6 @@ type event struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// rejectReason applies the prompt-injection checks and returns why the issue
-// is not approved, or "" if it is: the latest labeled ready-for-agent
-// event's actor must be allowlisted, and neither the body (lastEdited, nil
-// if never edited) nor the title (renamed events) may have changed at or
-// after that event.
 func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
 	var at *event
 	for k := range events {
@@ -133,7 +117,6 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 	return ""
 }
 
-// splitList parses a comma-separated allowlist, dropping blanks.
 func splitList(s string) []string {
 	var out []string
 	for _, f := range strings.Split(s, ",") {
@@ -151,9 +134,6 @@ var (
 	issueRefRe       = regexp.MustCompile(`#(\d+)`)
 )
 
-// bodyBlockers reads the fallback dependency convention of
-// docs/agents/issue-tracker.md from an issue body: "Blocked by: #1, #2"
-// lines, and "## Blocked by" sections listing "- #3" items.
 func bodyBlockers(body string) []int {
 	var out []int
 	add := func(ref string) {

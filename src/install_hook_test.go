@@ -12,11 +12,11 @@ import (
 func TestInstallClaudeHook(t *testing.T) {
 	cases := []struct {
 		name     string
-		existing string // settings.json content; "" = no file
+		existing string
 		args     []string
 		wantCode int
-		wantCmds int    // shizo.sh entries under the Bash matcher
-		wantOut  string // substring of stdout
+		wantCmds int
+		wantOut  string
 	}{
 		{name: "fresh file", args: []string{"claude-hook"}, wantCmds: 1, wantOut: "installed hook"},
 		{
@@ -183,8 +183,6 @@ func TestInstallTargetPaths(t *testing.T) {
 	})
 }
 
-// A missing wrapper is written from the embedded source (executable) before
-// the hook is registered — no source file on disk is required.
 func TestInstallMaterializesWrapper(t *testing.T) {
 	engine := fakeEngine(t)
 	wrapper := filepath.Join(engine, "shizo.sh")
@@ -211,8 +209,6 @@ func TestInstallMaterializesWrapper(t *testing.T) {
 	}
 }
 
-// A restrictive umask must not strip the exec bit from the materialized
-// wrapper: WriteFile's mode is umask-masked, so install chmods it back.
 func TestInstallMaterializesWrapperUmask(t *testing.T) {
 	umask := syscall.Umask(0o077)
 	t.Cleanup(func() { syscall.Umask(umask) })
@@ -228,8 +224,6 @@ func TestInstallMaterializesWrapperUmask(t *testing.T) {
 	}
 }
 
-// A wrapper that differs from the embedded source is refused, never
-// overwritten: an operator may have patched it.
 func TestInstallDivergentWrapperRefused(t *testing.T) {
 	engine := fakeEngine(t)
 	wrapper := filepath.Join(engine, "shizo.sh")
@@ -265,9 +259,6 @@ func TestBrewOptDir(t *testing.T) {
 	}
 }
 
-// A brew keg resolves to the opt link only when that link points back at the
-// running keg; a missing, stale (other version), or non-link opt dir keeps
-// the keg dir, so we never register a wrapper that is not ours.
 func TestExeDirBrewKeg(t *testing.T) {
 	prefix := t.TempDir()
 	if r, err := filepath.EvalSymlinks(prefix); err == nil {

@@ -10,11 +10,9 @@ import (
 	"testing"
 )
 
-// fakeGH answers `gh api` calls from a table keyed by the joined args and
-// records every call. Unknown calls fail, like an API error would.
 type fakeGH struct {
 	resp  map[string]string
-	seq   map[string][]string // answered in order, the last one repeats
+	seq   map[string][]string
 	fail  map[string]bool
 	calls []string
 }
@@ -112,12 +110,11 @@ func TestFail(t *testing.T) {
 	}
 	tests := []struct {
 		name      string
-		failing   string // call that errors, "" for none
+		failing   string
 		code      int
 		wantCalls []string
 	}{
 		{"label first, then comment", "", 0, calls},
-		// The label is removed first; a later error stops and is reported.
 		{"error stops the sequence", calls[1], exitError, calls[:2]},
 		{"comment error is reported", calls[2], exitError, calls},
 	}
@@ -140,12 +137,12 @@ func TestUsage(t *testing.T) {
 	tests := [][]string{
 		nil,
 		{"bogus"},
-		{"pick"},                       // no --repo
-		{"pick", "--repo", "noslash"},  // bad --repo
-		append([]string{"pick"}, r...), // no --labelers
+		{"pick"},
+		{"pick", "--repo", "noslash"},
+		append([]string{"pick"}, r...),
 		append([]string{"pick", "--labelers", " , "}, r...),
 		append([]string{"pick", "--labelers", "a", "extra"}, r...),
-		append([]string{"link", "7"}, r...), // no --head
+		append([]string{"link", "7"}, r...),
 		append([]string{"link", "--head", "b"}, r...),
 		append([]string{"link", "--head", "b", "x"}, r...),
 		append([]string{"fail", "7"}, r...),

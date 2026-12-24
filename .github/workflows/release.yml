@@ -30,9 +30,6 @@ jobs:
       - name: Test
         run: go test ./...
 
-      # The shipped version is tag-injected via .goreleaser.yaml ldflags
-      # ({{.Version}} strips the leading "v"); assert the built binary
-      # reports the tag so a stale hardcoded version cannot ship.
       - name: Verify tag-derived version
         run: |
           go build -ldflags "-X main.version=${GITHUB_REF_NAME#v}" -o /tmp/shizo ./src
@@ -68,11 +65,6 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Notifies the homebrew-tap repo to bump the shizo formula.
-      # Runs with its own token (a PAT with contents read+write on the tap
-      # repo only; stored as the BUMP_TAP_TOKEN secret in this repo).
-      # Must not fail the release if the dispatch itself errors — artifacts
-      # are already published; the tap can be bumped manually.
       - name: Trigger tap bump
         if: success()
         continue-on-error: true

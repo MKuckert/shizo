@@ -3,12 +3,6 @@ set -euo pipefail
 
 SELF=$(basename "$BASH_SOURCE")
 
-# The sandbox directory is anchored to this script's own location, not the
-# CWD or the surrounding git repo: start.sh lives in <workspace>/.sandbox,
-# so it works no matter which directory it is invoked from (and keeps
-# working when the workspace is not a git repo at all). Symlinks are
-# followed, bounded to guard against cycles; portable — no readlink -f /
-# realpath (must work on macOS/Bash 3.2).
 resolve_script_dir() {
     local src dir target hops
     src="$0"
@@ -29,8 +23,6 @@ resolve_script_dir() {
     cd -P "$(dirname "$src")" && pwd
 }
 
-# Bare assignment (no local/export): under set -e a failure inside
-# resolve_script_dir must abort the script.
 SANDBOX_DIR="$(resolve_script_dir)"
 WORKSPACE="$(dirname "$SANDBOX_DIR")"
 PROFILE_JSON="$SANDBOX_DIR/profile.json"
@@ -42,9 +34,6 @@ if ! command -v nono >/dev/null 2>&1; then
     exit 127
 fi
 
-# Hash of profile.json as last copied from the template. If profile.json
-# still matches it, the file is an untouched template copy and can be
-# replaced safely on a template update; otherwise it was edited by hand.
 PROFILE_HASH="$SANDBOX_DIR/profile.json.sha256"
 
 file_hash() {
@@ -57,9 +46,6 @@ file_hash() {
     fi
 }
 
-# Copy the template to profile.json and record its hash. A missing hash
-# tool is surfaced, not fatal: the copy still happens, but future template
-# updates fall back to the manual-diff prompt.
 install_profile() {
     cp "$PROFILE_TEMPLATE" "$PROFILE_JSON"
     if ! file_hash "$PROFILE_JSON" >"$PROFILE_HASH.tmp"; then
@@ -70,7 +56,6 @@ install_profile() {
     mv "$PROFILE_HASH.tmp" "$PROFILE_HASH"
 }
 
-# True when profile.json is byte-identical to the copy recorded in the hash.
 profile_pristine() {
     local stored current
     [[ -f "$PROFILE_HASH" ]] || return 1
@@ -79,7 +64,6 @@ profile_pristine() {
     [[ -n "$stored" && "$stored" == "$current" ]]
 }
 
-# There's no local profile.json yet, copy from template
 if [[ ! -f "$PROFILE_JSON" ]]; then
     if [[ -f "$PROFILE_TEMPLATE" ]]; then
         local_ver=$(jq -r '.meta.version // 1' "$PROFILE_TEMPLATE" 2>/dev/null || echo "1")
@@ -90,7 +74,6 @@ if [[ ! -f "$PROFILE_JSON" ]]; then
         exit 1
     fi
 else
-    # Check for version mismatch via meta.version
     if command -v jq >/dev/null 2>&1; then
         tpl_ver=$(jq -r '.meta.version // 0' "$PROFILE_TEMPLATE" 2>/dev/null || echo "0")
         local_ver=$(jq -r '.meta.version // 0' "$PROFILE_JSON" 2>/dev/null || echo "0")
@@ -102,9 +85,6 @@ else
             echo -e "\n\033[33mYour '$PROFILE_JSON' (v$local_ver) has local changes and is older than the template (v$tpl_ver)!\033[0m" >&2
             echo -e "\033[36m (diff between local config (-) and template (+))\033[0m" >&2
             echo -e "\033[36m--------------------------------------------------------\033[0m" >&2
-            # --color=always is GNU-only; BSD diff (macOS) rejects it and the
-            # error would be swallowed by `|| true`, losing the diff itself.
-            # Probe once and degrade to plain output where unsupported.
             color_opt=""
             if diff --color=always /dev/null /dev/null >/dev/null 2>&1; then
                 color_opt="--color=always"
@@ -120,8 +100,6 @@ else
             echo "$SELF: profile.json is an unmodified copy; updating it to the current template." >&2
             install_profile
         else
-          # No version here: tpl_ver is only assigned in the jq branch, and
-          # interpolating it would abort under set -u on this degraded path.
           echo -e "\n\033[33mYour '$PROFILE_JSON' differs from the template, but there's no 'jq' installed to check versions.\033[0m" >&2
         fi
     fi
