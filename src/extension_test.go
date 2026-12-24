@@ -9,13 +9,6 @@ import (
 	"testing"
 )
 
-// These tests run the rendered extensions in node against a stub host, a fake
-// wrapper, and a fake `shizo info` (docs/PI.md, docs/OPENCODE.md). Skipped
-// where node is missing or cannot load TypeScript.
-
-// extensionDriver loads the extension at argv[2] as host argv[3], makes two
-// gated calls in session s1 and one in s2, then prints decisions, warnings, and
-// the texts pi asked the user to confirm.
 const extensionDriver = `
 import { pathToFileURL } from "node:url";
 const [file, host, wantWarnings] = process.argv.slice(2);
@@ -90,7 +83,7 @@ func TestExtensionStalenessWarning(t *testing.T) {
 	hosts := []struct {
 		host, flag, file, reinstall string
 		src                         []byte
-		warnings                    int // expected when stale
+		warnings                    int
 	}{
 		{"pi", "--pi-extension-hash", "shizo.ts", "shizo install pi-extension", embeddedPiExtension, 1},
 		{"pi-headless", "--pi-extension-hash", "shizo.ts", "", embeddedPiExtension, 0},
@@ -99,13 +92,12 @@ func TestExtensionStalenessWarning(t *testing.T) {
 		{"opencode2-nosession", "--opencode-plugin-hash", "shizo.js", "", embeddedOpencodePlugin, 0},
 	}
 	for _, h := range hosts {
-		// The fake binary answers only the exact flag the extension should pass.
 		answer := func(hash string) string {
 			return `[ "$*" = "info ` + h.flag + `" ] && echo ` + hash
 		}
 		for _, c := range []struct {
-			name, bin, wrapper string // bin "" = no binary
-			relative           bool   // SHIZO_HOOK is a bare name found on PATH
+			name, bin, wrapper string
+			relative           bool
 			stale              bool
 		}{
 			{"stale allow", answer(other), allowWrapper, false, true},
@@ -195,9 +187,6 @@ func TestExtensionStalenessWarning(t *testing.T) {
 	}
 }
 
-// The extensions send the session directory as project_dir whatever the
-// command's workdir is, and keep the key when the host names no directory, so
-// that the hook denies instead of reading CLAUDE_PROJECT_DIR.
 func TestExtensionSendsProjectDir(t *testing.T) {
 	node, err := exec.LookPath("node")
 	needs(t, err == nil, "node not found")
@@ -221,7 +210,7 @@ if (host === "pi") {
 `
 	cases := []struct {
 		host, dir, workdir   string
-		wantCwd, wantProject string // wantCwd "" = unchecked
+		wantCwd, wantProject string
 	}{
 		{"pi", "/work/proj", "", "/work/proj", "/work/proj"},
 		{"pi", "", "", "", "undefined"},
@@ -253,8 +242,6 @@ if (host === "pi") {
 	}
 }
 
-// runExtension renders the extension for host into dir with a wrapper running
-// the given script, runs driver on it, and returns the driver's output.
 func runExtension(t *testing.T, node, dir, driver, host, script string, args ...string) []byte {
 	t.Helper()
 	src, file := embeddedOpencodePlugin, "shizo.js"
@@ -286,8 +273,6 @@ func runExtension(t *testing.T, node, dir, driver, host, script string, args ...
 	return out
 }
 
-// A rule's reason, as the hook emits it, reaches the model through the pi and
-// OpenCode plugins, and the user where pi can ask (docs/RULES.md "Reasons").
 func TestExtensionShowsReason(t *testing.T) {
 	node, err := exec.LookPath("node")
 	needs(t, err == nil, "node not found")

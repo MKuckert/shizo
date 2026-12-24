@@ -6,14 +6,6 @@ import (
 	"strings"
 )
 
-// The `install claude-hook` subcommand registers the shizo.sh wrapper as a
-// PreToolUse/Bash hook in a Claude Code settings file (see
-// docs/CLAUDE_CODE_HOOKS.md). Operator-only: it never touches the hook
-// pipeline. It merges into whatever is already in the file and refuses to
-// write over JSON it cannot parse. The pi-extension/opencode-plugin and
-// claude-skill/agents-skill targets copy embedded assets with an idempotent,
-// never-clobber render.
-
 const installUsage = `shizo install — wire shizo into a coding agent. Operator-only;
 never touches the hook pipeline.
 
@@ -55,11 +47,10 @@ Flags:
 Exit 0 on success (or if already installed), 1 on an I/O or parse
 problem, 2 on a usage problem.`
 
-// installScope is where an install lands. Only runInstall reads the flags.
 type installScope int
 
 const (
-	scopeProject installScope = iota // the default
+	scopeProject installScope = iota
 	scopeLocal
 	scopeGlobal
 )

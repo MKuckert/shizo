@@ -7,11 +7,6 @@ import (
 	"strings"
 )
 
-// The `attest` subcommand is operator-only, like validate/test/selfcheck: it
-// never touches the hook pipeline. It records approval of a rule tier's
-// current content so the hook (attest_record.go) can recognise tampering later —
-// see plans/drafts/PLAN-rule-attestation.md and docs/RULES.md.
-
 const attestUsage = `shizo attest — record operator approval of a rule tier.
 
 usage: shizo attest --global
@@ -62,9 +57,6 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// attest writes to $SHIZO_DIR/attestations/, outside the sandbox's
-	// writable set — the raw os error is opaque, so bail early with a hint.
-	// --diff only reads, so it works in-sandbox too.
 	if !diff && isSandbox() {
 		fmt.Fprintln(stderr, "attest: this command must be run outside the sandbox")
 		return 1
@@ -78,7 +70,7 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			fmt.Fprintf(stderr, "attest: %s\n", err)
 			if diff {
-				return 2 // 1 means "would deny" under --diff
+				return 2
 			}
 			return 1
 		}
@@ -98,8 +90,6 @@ func runAttest(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// printAttested prints the shared success line for `attest` and `edit`, so
-// the two commands' output stays in lockstep.
 func printAttested(stdout io.Writer, tier, path, recordPath string) {
 	col := newColorer(stdout)
 	fmt.Fprintln(stdout, col.success(fmt.Sprintf("attested %s tier %s -> %s", tier, path, recordPath)))

@@ -9,12 +9,6 @@ import (
 	"strings"
 )
 
-// The `edit` subcommand is operator-only, like attest/validate/test/selfcheck:
-// it never touches the hook pipeline. It opens a rule tier in $EDITOR and, on
-// a clean editor exit, attests the result through attestPath — the same code
-// path as `attest`. With --merge it writes the tier itself, from a draft the
-// operator confirms. See docs/RULES.md "Attestation".
-
 const editUsage = `shizo edit — change a rule tier and attest it afterwards.
 
 usage: shizo edit [--global]
@@ -65,8 +59,6 @@ func runEdit(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	// The attestation record lands in $SHIZO_DIR/attestations/, outside the
-	// sandbox's writable set — bail before opening the editor.
 	if isSandbox() {
 		fmt.Fprintln(stderr, "edit: this command must be run outside the sandbox")
 		return 1
@@ -96,11 +88,6 @@ func runEdit(args []string, stdout, stderr io.Writer) int {
 		editor = os.Getenv("VISUAL")
 	}
 
-	// $EDITOR may carry its own flags (e.g. "vi -e"); split on whitespace
-	// and exec directly — no shell, so the path needs no quoting. The
-	// editor spec itself is not shell-parsed: a quoted argument in $EDITOR
-	// is split on its spaces. Fields also collapses an unset or
-	// whitespace-only $EDITOR to nothing.
 	fields := strings.Fields(editor)
 	if len(fields) == 0 {
 		fmt.Fprintln(stderr, "edit: neither $EDITOR nor $VISUAL is set")
@@ -113,8 +100,6 @@ func runEdit(args []string, stdout, stderr io.Writer) int {
 	if err := cmd.Run(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			// The user cancelled: skipping attestation is the safe
-			// direction — an unattested tier keeps denying everything.
 			fmt.Fprintln(stdout, "editor exited non-zero — attestation skipped")
 			return 0
 		}

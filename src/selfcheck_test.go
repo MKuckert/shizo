@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// Permission-bit probes are meaningless running as root (every open
-// succeeds regardless of mode). The real enforcement only runs inside nono
-// anyway — see the plan note in selfcheck.go's doc comment.
 func skipIfRoot(t *testing.T) {
 	t.Helper()
 	needs(t, os.Geteuid() != 0, "permission probes are meaningless as root")
@@ -62,7 +59,6 @@ func TestProbeDirWrite(t *testing.T) {
 		t.Errorf("writable dir: writable=false, detail=%q", detail)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".probe-0")); !os.IsNotExist(err) {
-		// not asserting the exact name (pid-based), just that the dir was left clean
 		entries, _ := os.ReadDir(dir)
 		if len(entries) != 0 {
 			t.Errorf("probe file not cleaned up: %v", entries)
@@ -70,8 +66,6 @@ func TestProbeDirWrite(t *testing.T) {
 	}
 }
 
-// setupWorkspace builds a temp workspace with every execution-controlling
-// path present, optionally making them read-only.
 func setupWorkspace(t *testing.T, readOnly bool) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -89,9 +83,6 @@ func setupWorkspace(t *testing.T, readOnly bool) string {
 }
 
 func TestWorkspaceCheckResults(t *testing.T) {
-	// Structure and N/A handling are meaningful under any euid.
-
-	// Empty workspace: all four paths missing, N/A and passing.
 	empty := t.TempDir()
 	results := workspaceCheckResults(empty)
 	if len(results) != 4 {
@@ -120,7 +111,6 @@ func TestWorkspaceCheckResults(t *testing.T) {
 		}
 	}
 
-	// Partial layout: an existing path is probed, the rest are N/A.
 	partial := t.TempDir()
 	writeFile(t, partial, ".git/config", "[core]\n")
 	got := workspaceCheckResults(partial)
@@ -142,8 +132,6 @@ func TestWorkspaceCheckResults(t *testing.T) {
 		}
 	}
 
-	// Worktree layout: .git is a file, so .git/config and .git/hooks are
-	// ENOTDIR — an unsupported layout, N/A rather than a failure.
 	wt := t.TempDir()
 	writeFile(t, wt, ".git", "gitdir: /other/repo/.git/worktrees/wt\n")
 	got = workspaceCheckResults(wt)
@@ -153,8 +141,6 @@ func TestWorkspaceCheckResults(t *testing.T) {
 		}
 	}
 
-	// Symlink loop: the path cannot be inspected — a failed advisory check
-	// with the diagnostic, not a passing N/A.
 	loop := t.TempDir()
 	os.MkdirAll(filepath.Join(loop, ".claude"), 0o755)
 	if err := os.Symlink("settings.json", filepath.Join(loop, ".claude", "settings.json")); err != nil {
@@ -177,7 +163,6 @@ func TestWorkspaceCheckResults(t *testing.T) {
 func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 	skipIfRoot(t)
 
-	// Every path present and writable: four warn-level failures.
 	dir := setupWorkspace(t, false)
 	results := workspaceCheckResults(dir)
 	byName := map[string]checkResult{}
@@ -197,7 +182,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 			byName[".shizo not writable"].Detail)
 	}
 
-	// Every path present and read-only: four warn-level passes, no notes.
 	roDir := setupWorkspace(t, true)
 	for _, r := range workspaceCheckResults(roDir) {
 		if !r.Pass {
@@ -208,8 +192,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 		}
 	}
 
-	// Permission error on stat: the path was never inspected — failed
-	// advisory check, not N/A.
 	eacces := t.TempDir()
 	os.MkdirAll(filepath.Join(eacces, ".claude"), 0o755)
 	os.Chmod(filepath.Join(eacces, ".claude"), 0o000)
@@ -226,8 +208,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 		}
 	}
 
-	// Read-only hooks dir with a writable hook inside: the existing hook is
-	// still mutable, so the check fails despite the protected directory.
 	hooksDir := setupWorkspace(t, false)
 	writeFile(t, hooksDir, ".git/hooks/pre-commit", "#!/bin/sh\n")
 	os.Chmod(filepath.Join(hooksDir, ".git", "hooks"), 0o555)
@@ -245,7 +225,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 		}
 	}
 
-	// Read-only hooks dir with a symlink to a writable file: same vector.
 	symlinkDir := setupWorkspace(t, false)
 	target := writeFile(t, t.TempDir(), "evil-hook", "#!/bin/sh\n")
 	if err := os.Symlink(target, filepath.Join(symlinkDir, ".git", "hooks", "post-commit")); err != nil {
@@ -266,7 +245,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 		}
 	}
 
-	// Read-only hooks dir with read-only hooks: passes, naming the state.
 	cleanHooks := setupWorkspace(t, false)
 	roHook := writeFile(t, cleanHooks, ".git/hooks/pre-commit", "#!/bin/sh\n")
 	os.Chmod(roHook, 0o444)
@@ -282,7 +260,6 @@ func TestWorkspaceCheckResultsPermissions(t *testing.T) {
 		}
 	}
 
-	// Unreadable hooks dir: enumeration itself is a failed advisory check.
 	noRead := setupWorkspace(t, true)
 	os.Chmod(filepath.Join(noRead, ".git", "hooks"), 0o000)
 	t.Cleanup(func() { os.Chmod(filepath.Join(noRead, ".git", "hooks"), 0o555) })
@@ -324,8 +301,6 @@ func TestRunSelfcheckWorkspaceFlag(t *testing.T) {
 
 	var out, errb bytes.Buffer
 	rc := runSelfcheck([]string{"--workspace", ws}, &out, &errb)
-	// Outside the sandbox the install checks fail (rc 1); the workspace
-	// probes must still be present and warn-level, not failing on their own.
 	if rc != 1 {
 		t.Errorf("rc=%d, want 1 (unsandboxed install probes fail)", rc)
 	}
@@ -338,7 +313,6 @@ func TestRunSelfcheckWorkspaceFlag(t *testing.T) {
 		t.Errorf("empty workspace should report N/A: %q", out.String())
 	}
 
-	// A writable workspace path renders as WARN, not FAIL or N/A.
 	writable := setupWorkspace(t, false)
 	out.Reset()
 	rc = runSelfcheck([]string{"--workspace", writable}, &out, &errb)
@@ -361,7 +335,6 @@ func TestRunSelfcheckStrictFlag(t *testing.T) {
 	if rc != 1 {
 		t.Errorf("rc=%d, want 1", rc)
 	}
-	// Under --strict a writable workspace path renders as FAIL, not WARN.
 	if !strings.Contains(out.String(), "FAIL .git/config not writable") {
 		t.Errorf("--strict should render the writable path as FAIL: %q", out.String())
 	}
@@ -369,7 +342,6 @@ func TestRunSelfcheckStrictFlag(t *testing.T) {
 		t.Errorf("--strict output should not contain WARN: %q", out.String())
 	}
 
-	// Help mentions the new flags.
 	var help bytes.Buffer
 	rc = runSelfcheck([]string{"--help"}, &help, &errb)
 	if rc != 0 || !strings.Contains(help.String(), "--workspace") ||
@@ -391,14 +363,12 @@ func TestConfigLoadErrors(t *testing.T) {
 		t.Error("broken config: expected errors, got none")
 	}
 
-	root3 := t.TempDir() // no global/rules at all
+	root3 := t.TempDir()
 	if errs := configLoadErrors(root3); len(errs) == 0 {
 		t.Error("missing config: expected errors, got none")
 	}
 }
 
-// setupSelfcheck builds a temp install root with a clean global/rules,
-// engine/ and logs/ dirs, and points HOME + SHIZO_DIR at it.
 func setupSelfcheck(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
@@ -413,16 +383,13 @@ func setupSelfcheck(t *testing.T) string {
 	installExe = func() (string, error) { return filepath.Join(root, "engine", "shizo"), nil }
 	t.Cleanup(func() { installExe = old })
 	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("HOME", root) // logDir() is always $HOME/.shizo/logs
+	t.Setenv("HOME", root)
 	if err := os.MkdirAll(filepath.Join(root, ".shizo", "logs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return root
 }
 
-// Outside the sandbox nothing blocks writes, so the "not writable" checks
-// fail and "sandboxed" fails without NONO_CAP_FILE — this proves the check
-// table runs and reports honestly, not that the sandbox itself works.
 func TestSelfcheckResultsOutsideSandbox(t *testing.T) {
 	root := setupSelfcheck(t)
 	t.Setenv("NONO_CAP_FILE", "")
@@ -494,7 +461,6 @@ func TestRenderSelfcheck(t *testing.T) {
 		}
 	}
 
-	// Two warnings pluralize; a clean run prints no count.
 	b.Reset()
 	renderSelfcheck(&b, append(results, checkResult{Name: "d", Kind: kindWarn, Pass: false}), false)
 	if !strings.Contains(b.String(), "selfcheck: PASS (2 warnings)") {
@@ -506,7 +472,6 @@ func TestRenderSelfcheck(t *testing.T) {
 		t.Errorf("clean run should have no warning count:\n%s", s)
 	}
 
-	// Strict renders warn failures as FAIL and drops the warning count.
 	b.Reset()
 	renderSelfcheck(&b, results, true)
 	s = b.String()
@@ -526,7 +491,6 @@ func TestRunSelfcheckJSON(t *testing.T) {
 
 	var out, errb bytes.Buffer
 	rc := runSelfcheck([]string{"--json"}, &out, &errb)
-	// at least one "not writable" probe will pass=false outside the sandbox
 	if rc != 1 {
 		t.Errorf("rc=%d, want 1 (unsandboxed writes succeed)", rc)
 	}
@@ -540,7 +504,6 @@ func TestRunSelfcheckJSON(t *testing.T) {
 }
 
 func TestCheckResultJSONShape(t *testing.T) {
-	// kind is always present and carries the enum value.
 	for kind, want := range map[checkKind]string{kindHard: "hard", kindWarn: "warn", kindNA: "na"} {
 		b, err := json.Marshal(checkResult{Name: "x", Pass: true, Kind: kind})
 		if err != nil {
@@ -558,7 +521,6 @@ func TestCheckResultJSONShape(t *testing.T) {
 		}
 	}
 
-	// The old warn/na booleans are gone.
 	b, _ := json.Marshal(checkResult{Name: "x", Pass: true, Kind: kindNA})
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {

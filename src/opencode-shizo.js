@@ -1,46 +1,24 @@
-// shizo permission plugin for the OpenCode agent (docs/OPENCODE.md).
-// Routes every shell tool call through the shizo.sh hook wrapper. deny and ask
-// are enforced by failing the call: OpenCode's permission defaults are
-// permissive (most permissions default to "allow"), so an ask that fell through
-// would run unconfirmed on a stock install, and this hook has no prompt of its
-// own. allow and the automode deferral fall through to OpenCode's permission
-// flow, which still applies. Fail-closed: any wrapper failure or unparseable
-// output blocks the call.
-//
-// One file serves both OpenCode plugin generations: 2.x (V2) loads the
-// default export's setup() and registers a tool hook, 1.x (V1) loads the
-// default export's server() and receives a hook table. Both block by throwing
-// from the before-hook.
 "use strict";
 
 const { execFile, spawn } = require("node:child_process");
 const os = require("node:os");
 const path = require("node:path");
 
-// `shizo install opencode-plugin` substitutes the wrapper path it materialized
-// for __SHIZO_WRAPPER__ (docs/OPENCODE.md); SHIZO_HOOK still overrides at runtime.
 const HOOK = process.env.SHIZO_HOOK ?? "__SHIZO_WRAPPER__";
 
-// `shizo install opencode-plugin` also stamps the sha256 of the source this copy was
-// rendered from; `shizo info` reports the hash of the source built into the
-// installed binary (docs/OPENCODE.md).
 const SOURCE = "__SHIZO_SOURCE__";
 const HASH = /^[0-9a-f]{64}$/;
 const STALE =
   "shizo: this plugin is out of date — re-run `shizo install opencode-plugin` (add --global for a global install) and restart OpenCode";
 
-// OpenCode expands a leading ~ in workdir to the home directory before resolving
-// it (packages/core/src/file-access.ts resolvePath); path.resolve would treat it
-// literally and check paths against the wrong directory. Other forms resolve as usual.
+// OpenCode expands a leading ~ in workdir to the home directory
+// (packages/core/src/file-access.ts resolvePath); path.resolve does not.
 function resolveWorkdir(base, workdir) {
   const w = String(workdir);
   const expanded = w === "~" ? os.homedir() : w.startsWith("~/") ? path.join(os.homedir(), w.slice(2)) : w;
   return path.resolve(base, expanded);
 }
 
-// Mirrors the hook contract (docs/CLAUDE_CODE_HOOKS.md): exit 0 + decision JSON
-// (allow/ask), exit 2 + deny JSON, exit 0 + empty stdout (defer). Else deny.
-// Named fields: swapping cwd and projectDir would select the wrong rules.
 function runHook({ command, cwd, projectDir, sessionID }) {
   return new Promise((resolve) => {
     const fail = (reason) => resolve({ kind: "deny", reason });
@@ -59,7 +37,7 @@ function runHook({ command, cwd, projectDir, sessionID }) {
       } catch {}
       fail(`shizo hook gave unusable output (exit ${code})`);
     });
-    child.stdin.on("error", () => {}); // surfaced via close
+    child.stdin.on("error", () => {}); // Node reports an early exit here as EPIPE; close decides
     child.stdin.end(
       JSON.stringify({
         hook_event_name: "PreToolUse",
@@ -73,12 +51,6 @@ function runHook({ command, cwd, projectDir, sessionID }) {
   });
 }
 
-// deny and ask both block: OpenCode's permission defaults are permissive, so
-// an ask that fell through would run unconfirmed on a stock install, and this
-// hook has no confirm prompt of its own (docs/OPENCODE.md). allow and the
-// automode deferral fall through to OpenCode's permission flow, which still
-// applies. A missing or blank command is left to OpenCode's own input
-// validation.
 async function decide(call) {
   if (typeof call.command !== "string" || call.command.trim() === "") return;
   const v = await runHook(call);
@@ -90,10 +62,8 @@ async function decide(call) {
   }
 }
 
-// Compares SOURCE with the binary next to the wrapper. Advisory only: anything
-// but a definite mismatch — no binary, one without this key, a timeout, an
-// unrendered source — is "not stale". A non-absolute HOOK is skipped, since its
-// sibling would resolve to a project-controlled ./shizo.
+// The dirname of a bare or relative HOOK would make this run a project-controlled
+// ./shizo.
 function isStale() {
   return new Promise((resolve) => {
     if (!HASH.test(SOURCE) || !path.isAbsolute(HOOK)) return resolve(false);
@@ -105,9 +75,6 @@ function isStale() {
   });
 }
 
-// Checks once per session and passes the warning to show. Never throws and is
-// never awaited; callers run it after decide() has settled, so it has no part
-// in the gate decision.
 const checked = new Set();
 function warnIfStale(sessionId, show) {
   if (checked.has(sessionId)) return;
@@ -120,8 +87,7 @@ function warnIfStale(sessionId, show) {
 module.exports = {
   id: "shizo",
 
-  // OpenCode 2.x (V2) plugin: setup registers a tool hook; throwing in
-  // execute.before fails that call alone. The shell tool is named "shell".
+  // OpenCode 2.x; its shell tool is named "shell" (docs/OPENCODE.md).
   async setup(ctx) {
     const reg = await ctx.tool.hook("execute.before", async (event) => {
       if (event.tool !== "shell") return;
@@ -132,8 +98,8 @@ module.exports = {
       try {
         await decide({ command: input.command, cwd, projectDir: base, sessionID });
       } finally {
-        // 2.x server plugins have no toast; a synthetic message is listed in
-        // the session when it has a description. resume: false starts no turn.
+        // 2.x server plugins have no toast; a synthetic message is listed in the
+        // session, and resume: false starts no turn (docs/OPENCODE.md).
         warnIfStale(sessionID, (text) =>
           ctx.session.synthetic({ sessionID, text, description: text, resume: false })
         );
@@ -142,9 +108,7 @@ module.exports = {
     return () => reg.dispose();
   },
 
-  // OpenCode 1.x (V1) plugin: server returns the hook table; throwing in
-  // tool.execute.before fails the call. The shell tool is named "bash"
-  // (renamed to "shell" in 2.0).
+  // OpenCode 1.x; its shell tool is named "bash" (docs/OPENCODE.md).
   async server(input) {
     return {
       "tool.execute.before": async (hookInput, output) => {

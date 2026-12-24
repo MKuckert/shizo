@@ -6,18 +6,14 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// boundaryMismatch reports the first construct whose end the parser and Bash
-// may place differently, or "" (§2 step 5). Text the parser files as data past
-// Bash's end would run unchecked. command is the source f was parsed from,
-// with comments kept.
 func boundaryMismatch(command string, f *syntax.File) string {
 	// The parser joins lines at `\` CR LF; Bash escapes the CR and ends the line.
 	if strings.Contains(command, "\\\r\n") {
 		return "backslash before a CR LF line ending"
 	}
 	reason := ""
-	var stack []syntax.Node // ancestors of the current node
-	substs := 0             // how many of them are substitutions
+	var stack []syntax.Node
+	substs := 0
 	syntax.Walk(f, func(n syntax.Node) bool {
 		if n == nil {
 			if isSubst(stack[len(stack)-1]) {
@@ -58,7 +54,6 @@ func isSubst(n syntax.Node) bool {
 	return false
 }
 
-// span returns command[start:end], or "" when the offsets do not fit.
 func span(command string, start, end uint) string {
 	if start > end || end > uint(len(command)) {
 		return ""

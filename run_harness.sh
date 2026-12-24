@@ -1,15 +1,8 @@
 #!/usr/bin/env bash
-# VERSION 4
 set -euo pipefail
 
 SELF="$(basename "$0")"
 
-# The workspace is anchored to this script's own location, not the CWD or
-# the surrounding git repo: run_harness.sh lives in the workspace root, so
-# it works no matter which directory it is invoked from (and keeps working
-# when the workspace is not a git repo at all). Symlinks are followed,
-# bounded to guard against cycles; portable — no readlink -f / realpath
-# (must work on macOS/Bash 3.2).
 resolve_script_dir() {
   local src dir target hops
   src="$0"
@@ -30,8 +23,6 @@ resolve_script_dir() {
   cd -P "$(dirname "$src")" && pwd
 }
 
-# Bare assignment (no local/export): under set -e a failure inside
-# resolve_script_dir must abort the script.
 WORKSPACE="$(resolve_script_dir)"
 DEFAULTS_FILE="${DEFAULTS_FILE:-$WORKSPACE/.sandbox/defaults.sh}"
 

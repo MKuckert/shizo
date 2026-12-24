@@ -59,7 +59,6 @@ func TestBlocks(t *testing.T) {
 	}
 }
 
-// Native relations give the same graph as the description convention.
 func TestNative(t *testing.T) {
 	shown := []issue{
 		{ID: 1, Title: "a"},

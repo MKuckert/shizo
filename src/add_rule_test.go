@@ -10,7 +10,7 @@ func TestRuleOptions(t *testing.T) {
 	for _, c := range []struct {
 		name, action, cmd string
 		argv              []string
-		want              []string // "mode [flag]: rule"
+		want              []string
 	}{
 		{"allow never offers HAS", "allow", "git", []string{"git", "push", "-f"}, []string{
 			"ANY: allow git push -f ANY", "ANY: allow git push ANY", "ANY: allow git ANY",
@@ -105,7 +105,6 @@ func TestQuoteLiteral(t *testing.T) {
 		if !ok || got != c.want {
 			t.Errorf("%q: %s %v, want %s", c.in, got, ok, c.want)
 		}
-		// The loader trims a line, so the last word is the one at risk.
 		for _, line := range []string{"allow x " + got, "allow x " + got + " ANY"} {
 			l, err := parseRuleLine(line)
 			if err != nil || l.rule.tokens[1].text != c.in || l.rule.tokens[1].kind != tokLiteral {

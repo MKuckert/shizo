@@ -9,9 +9,6 @@ import (
 	"testing"
 )
 
-// The extension is copied as a regular file (never a symlink) with the
-// rendered content (the materialized wrapper path written in); re-running is
-// a no-op.
 func TestInstallPiExtension(t *testing.T) {
 	engine := fakeEngine(t)
 	want, err := renderExtension(embeddedPiExtension, filepath.Join(engine, "shizo.sh"))
@@ -53,9 +50,6 @@ func TestInstallPiExtension(t *testing.T) {
 	}
 }
 
-// The extension spawns the wrapper on every bash call, so a pi install
-// materializes it next to the binary — including when the extension itself is
-// already installed (a bare release binary must self-install completely).
 func TestInstallPiExtensionMaterializesWrapper(t *testing.T) {
 	engine := fakeEngine(t)
 	wrapper := filepath.Join(engine, "shizo.sh")
@@ -68,8 +62,6 @@ func TestInstallPiExtensionMaterializesWrapper(t *testing.T) {
 	}
 	assertWrapper(t, wrapper)
 
-	// Re-run: the extension is already installed, but the wrapper must still
-	// be ensured.
 	if err := os.Remove(wrapper); err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +72,6 @@ func TestInstallPiExtensionMaterializesWrapper(t *testing.T) {
 	assertWrapper(t, wrapper)
 }
 
-// A divergent wrapper blocks the pi install too (ensureWrapper runs first):
-// exit 1 and no extension written.
 func TestInstallPiExtensionDivergentWrapperRefused(t *testing.T) {
 	engine := fakeEngine(t)
 	wrapper := filepath.Join(engine, "shizo.sh")
@@ -100,11 +90,8 @@ func TestInstallPiExtensionDivergentWrapperRefused(t *testing.T) {
 	}
 }
 
-// If the binary moved since a previous install, the installed extension's
-// wrapper path is updated in place rather than refused; a hand edit is not a
-// previous render and is still refused.
 func TestInstallPiExtensionUpdatesMovedBinary(t *testing.T) {
-	fakeEngine(t) // first root
+	fakeEngine(t)
 	proj := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	target := filepath.Join(proj, ".pi", "extensions", "shizo.ts")
@@ -114,7 +101,7 @@ func TestInstallPiExtensionUpdatesMovedBinary(t *testing.T) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errb)
 	}
 
-	engineB := fakeEngine(t) // installExe now points at a second root
+	engineB := fakeEngine(t)
 	want, err := renderExtension(embeddedPiExtension, filepath.Join(engineB, "shizo.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +115,6 @@ func TestInstallPiExtensionUpdatesMovedBinary(t *testing.T) {
 		t.Errorf("content not updated to the new wrapper path: %v", err)
 	}
 
-	// A hand edit is not a previous render: refused, never overwritten.
 	got, _ := os.ReadFile(target)
 	got[len(got)-1] = 'x'
 	if err := os.WriteFile(target, got, 0o644); err != nil {
@@ -143,9 +129,6 @@ func TestInstallPiExtensionUpdatesMovedBinary(t *testing.T) {
 	}
 }
 
-// A previous render behind a symlink (an older install left the symlink in
-// place, the binary moved) is updated in place: the rename replaces the
-// symlink with a regular file, leaving its upstream untouched.
 func TestInstallPiExtensionUpdatesSymlinkedRender(t *testing.T) {
 	engineA := fakeEngine(t)
 	proj := t.TempDir()
@@ -165,7 +148,7 @@ func TestInstallPiExtensionUpdatesSymlinkedRender(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	engineB := fakeEngine(t) // the binary moved to a second root
+	engineB := fakeEngine(t)
 	wantB, err := renderExtension(embeddedPiExtension, filepath.Join(engineB, "shizo.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -187,9 +170,6 @@ func TestInstallPiExtensionUpdatesSymlinkedRender(t *testing.T) {
 	}
 }
 
-// A render carries the JSON-quoted wrapper path and the source's own hash, keeps
-// the SHIZO_HOOK override, and is recognized by its checksum marker; the raw
-// source, an edit anywhere, or another marker format is not a render.
 func TestRenderExtension(t *testing.T) {
 	for name, src := range map[string][]byte{
 		"pi": embeddedPiExtension, "opencode": embeddedOpencodePlugin,
@@ -234,8 +214,6 @@ func TestRenderExtension(t *testing.T) {
 	}
 }
 
-// After an upgrade that changed the source, a re-run updates an untouched older
-// render in place, in both scopes; the same file with a hand edit is refused.
 func TestInstallExtensionUpdatesOlderRender(t *testing.T) {
 	for _, tc := range []struct {
 		target, project, global string
@@ -294,9 +272,6 @@ func TestInstallExtensionUpdatesOlderRender(t *testing.T) {
 	}
 }
 
-// A stale symlink from an older install pointing at identical content is
-// migrated to a regular file so it cannot dangle once engine/shizo-pi.ts is
-// gone.
 func TestInstallPiExtensionMigratesStaleSymlink(t *testing.T) {
 	engine := fakeEngine(t)
 	want, err := renderExtension(embeddedPiExtension, filepath.Join(engine, "shizo.sh"))
@@ -326,14 +301,11 @@ func TestInstallPiExtensionMigratesStaleSymlink(t *testing.T) {
 	if got, err := os.ReadFile(target); err != nil || !bytes.Equal(got, want) {
 		t.Errorf("content differs from the rendered extension: %v", err)
 	}
-	// The temp-file rename must leave no residue next to the extension.
 	if entries, err := os.ReadDir(filepath.Dir(target)); err != nil || len(entries) != 1 || entries[0].Name() != "shizo.ts" {
 		t.Errorf("extension dir = %v, %v; want only shizo.ts", entries, err)
 	}
 }
 
-// A broken symlink (its upstream engine/shizo-pi.ts is gone) is replaced by
-// the regular copy.
 func TestInstallPiExtensionReplacesDanglingSymlink(t *testing.T) {
 	engine := fakeEngine(t)
 	want, err := renderExtension(embeddedPiExtension, filepath.Join(engine, "shizo.sh"))
@@ -381,7 +353,6 @@ func TestInstallPiExtensionRefusals(t *testing.T) {
 		t.Errorf("existing file was overwritten: %q", b)
 	}
 
-	// A directory at the target is refused, never written into.
 	proj2 := t.TempDir()
 	dirTarget := filepath.Join(proj2, ".pi", "extensions", "shizo.ts")
 	if err := os.MkdirAll(dirTarget, 0o755); err != nil {
@@ -396,8 +367,6 @@ func TestInstallPiExtensionRefusals(t *testing.T) {
 	}
 }
 
-// The plugin is copied as a regular file (never a symlink) with the rendered
-// content (the materialized wrapper path written in); re-running is a no-op.
 func TestInstallOpencodePlugin(t *testing.T) {
 	engine := fakeEngine(t)
 	want, err := renderExtension(embeddedOpencodePlugin, filepath.Join(engine, "shizo.sh"))
@@ -406,7 +375,7 @@ func TestInstallOpencodePlugin(t *testing.T) {
 	}
 	proj, home := t.TempDir(), t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", "") // pin the $HOME/.config fallback
+	t.Setenv("XDG_CONFIG_HOME", "")
 
 	cases := []struct {
 		name, target string
@@ -440,16 +409,13 @@ func TestInstallOpencodePlugin(t *testing.T) {
 	}
 }
 
-// The plugin spawns the wrapper on every shell call, so an opencode install
-// materializes it next to the binary — including when the plugin itself is
-// already installed (a bare release binary must self-install completely).
 // OpenCode resolves its global config root from $XDG_CONFIG_HOME when set;
 // installing under $HOME/.config there would leave the plugin undiscovered
 // and the gate silently inactive (packages/util/src/global-roots.ts).
 func TestInstallOpencodePluginXDGConfigHome(t *testing.T) {
 	fakeEngine(t)
 	proj, xdg := t.TempDir(), t.TempDir()
-	t.Setenv("HOME", t.TempDir()) // must not be consulted for the global path
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", xdg)
 
 	target := filepath.Join(xdg, "opencode", "plugins", "shizo.js")
@@ -477,8 +443,6 @@ func TestInstallOpencodePluginMaterializesWrapper(t *testing.T) {
 	}
 	assertWrapper(t, wrapper)
 
-	// Re-run: the plugin is already installed, but the wrapper must still be
-	// ensured.
 	if err := os.Remove(wrapper); err != nil {
 		t.Fatal(err)
 	}
@@ -489,11 +453,8 @@ func TestInstallOpencodePluginMaterializesWrapper(t *testing.T) {
 	assertWrapper(t, wrapper)
 }
 
-// If the binary moved since a previous opencode install, the installed
-// plugin's wrapper path is updated in place rather than refused; a hand edit
-// is not a previous render and is still refused.
 func TestInstallOpencodePluginUpdatesMovedBinary(t *testing.T) {
-	fakeEngine(t) // first root
+	fakeEngine(t)
 	proj := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	target := filepath.Join(proj, ".opencode", "plugins", "shizo.js")
@@ -503,7 +464,7 @@ func TestInstallOpencodePluginUpdatesMovedBinary(t *testing.T) {
 		t.Fatalf("code=%d out=%q err=%q", code, out, errb)
 	}
 
-	engineB := fakeEngine(t) // installExe now points at a second root
+	engineB := fakeEngine(t)
 	want, err := renderExtension(embeddedOpencodePlugin, filepath.Join(engineB, "shizo.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -517,7 +478,6 @@ func TestInstallOpencodePluginUpdatesMovedBinary(t *testing.T) {
 		t.Errorf("content not updated to the new wrapper path: %v", err)
 	}
 
-	// A hand edit is not a previous render: refused, never overwritten.
 	got, _ := os.ReadFile(target)
 	got[len(got)-1] = 'x'
 	if err := os.WriteFile(target, got, 0o644); err != nil {
@@ -552,7 +512,6 @@ func TestInstallOpencodePluginRefusals(t *testing.T) {
 		t.Errorf("existing file was overwritten: %q", b)
 	}
 
-	// A directory at the target is refused, never written into.
 	proj2 := t.TempDir()
 	dirTarget := filepath.Join(proj2, ".opencode", "plugins", "shizo.js")
 	if err := os.MkdirAll(dirTarget, 0o755); err != nil {

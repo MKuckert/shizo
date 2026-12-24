@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Decision log (§4.3). logDecision runs after the decision and never changes it;
-// decide fills cmdLog and builds the reason text of an ask or a deny from reasons.
-
 type cmdLog struct {
 	Argv     []string `json:"argv"`
 	Resolved string   `json:"resolved,omitempty"`
@@ -17,26 +14,24 @@ type cmdLog struct {
 	Rule     string   `json:"rule,omitempty"`
 	StdinFed bool     `json:"stdin_fed,omitempty"`
 
-	reasons []segmentReason // why this segment asks or denies; aggregated by decide (not logged)
+	reasons []segmentReason
 }
 
 type logLine struct {
 	Ts         string   `json:"ts"`
 	SessionID  string   `json:"session_id"`
 	Cwd        string   `json:"cwd,omitempty"`
-	ProjectDir string   `json:"project_dir,omitempty"` // selects the project tier; empty = unknown
+	ProjectDir string   `json:"project_dir,omitempty"`
 	Command    string   `json:"command"`
 	Commands   []cmdLog `json:"commands"`
 	Decision   string   `json:"decision"`
 	Reason     string   `json:"reason"`
-	Ignored    []string `json:"ignored_directives,omitempty"` // project-tier lines without effect
+	Ignored    []string `json:"ignored_directives,omitempty"`
 }
 
-// newLogLine is the one record shape, shared by the hook's log and
-// `shizo test --json`.
 func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) logLine {
 	if cmds == nil {
-		cmds = []cmdLog{} // [] rather than null
+		cmds = []cmdLog{}
 	}
 	return logLine{
 		Ts:         time.Now().Format(time.RFC3339),

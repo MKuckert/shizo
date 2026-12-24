@@ -11,7 +11,7 @@ func TestAssess(t *testing.T) {
 	const hidden = "hidden by "
 	for _, c := range []struct {
 		name, global, project, opt string
-		want                       string // the notes, or hidden + tier + rule
+		want                       string
 	}{
 		{"nothing on file", "", "", "allow git push ANY", ""},
 		{"same rule", "", "allow git push ANY", "allow git push ANY", hidden + "project: allow git push ANY"},
@@ -67,7 +67,6 @@ func TestAssess(t *testing.T) {
 		{"a global rule is not replaced", "deny git push ANY", "", "allow git push ANY", hidden + "global: deny git push ANY"},
 		{"replacement under a global deny", "deny git ANY", "deny git push ANY", "allow git push ANY", hidden + "global: deny git ANY"},
 		{"replacement under a project deny", "", "deny git ANY\nask git push ANY", "allow git push ANY", hidden + "project: deny git ANY"},
-		// Taking the deny away has an effect although an allow covers the option.
 		{"replaced deny over a broader allow", "allow git ANY", "deny git push ANY", "allow git push ANY", "replaces: deny git push ANY"},
 		{"replaced deny over a broader ask", "ask git ANY", "deny git push ANY", "allow git push ANY", "replaces: deny git push ANY; still asked: git ANY"},
 	} {
@@ -92,8 +91,6 @@ func TestAssess(t *testing.T) {
 	}
 }
 
-// An option is hidden only if adding it changes no decision, and a rule that
-// stays stricter is noted: random tiers and commands, judged by decide itself.
 func TestCoverageAgreesWithDecide(t *testing.T) {
 	rng := rand.New(rand.NewPCG(27, 1))
 	pick := func(from []string) string { return from[rng.IntN(len(from))] }
@@ -150,7 +147,7 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 			project += randomRule() + "\n"
 		}
 		for range rng.IntN(3) {
-			project += opts[rng.IntN(len(opts))].line() + "\n" // for replacements
+			project += opts[rng.IntN(len(opts))].line() + "\n"
 		}
 		before, onFile, err := parseTiers(global, project, "/p/.shizo")
 		if err != nil {
@@ -176,7 +173,6 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 				shown++
 			}
 			for range 12 {
-				// A random command the option matches.
 				head, open, flag := ruleShape(o.rule)
 				cmd := slices.Clone(head)
 				if open {
@@ -207,7 +203,6 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 			}
 		}
 	}
-	// Guard against a generator that stops reaching a case.
 	if hidden < 300 || shown < 300 || replaced < 100 {
 		t.Errorf("too few cases: %d hidden, %d shown, %d replaced", hidden, shown, replaced)
 	}

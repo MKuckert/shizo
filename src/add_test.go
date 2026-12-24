@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// addFixture is one `shizo add` run in a scratch project with a few commands.
 type addFixture struct {
 	bin, proj, tier string
 	out, errb       bytes.Buffer
@@ -38,7 +37,6 @@ func newAddFixture(t *testing.T, global, project string) *addFixture {
 	return f
 }
 
-// scriptedTerminal hands out one chunk of input per read, like a terminal.
 type scriptedTerminal struct {
 	chunks []string
 	end    error
@@ -53,7 +51,6 @@ func (s *scriptedTerminal) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// run answers with one chunk per question; the input ends with err after them.
 func (f *addFixture) run(t *testing.T, end error, args []string, input ...string) int {
 	t.Helper()
 	old := confirmTerminal
@@ -76,8 +73,8 @@ func TestRunAdd(t *testing.T) {
 		args                  []string
 		input                 []string
 		rc                    int
-		want                  string   // the tier afterwards
-		shows                 []string // in stdout or stderr; $BIN and $PROJ are replaced
+		want                  string
+		shows                 []string
 	}{
 		{"every question", "", "", []string{"pnpm exec test | tee out"},
 			[]string{enter, enter, enter, down + enter, "y\n"}, 0, "allow pnpm exec ANY\n",
@@ -236,7 +233,6 @@ func TestRunAddRefuses(t *testing.T) {
 	}
 }
 
-// As root, the hook denies everything under sandbox nono.
 func TestRunAddWarnsRoot(t *testing.T) {
 	f := newAddFixture(t, "", "")
 	old := euidFn
@@ -248,7 +244,6 @@ func TestRunAddWarnsRoot(t *testing.T) {
 	}
 }
 
-// The real confirmTerminal: neither a file nor /dev/null is a terminal.
 func TestRunAddNoTerminal(t *testing.T) {
 	f := newAddFixture(t, "", "")
 	stdin := os.Stdin
@@ -269,8 +264,6 @@ func TestRunAddNoTerminal(t *testing.T) {
 	wantFile(t, f.tier, "")
 }
 
-// Earlier unattested project edits are used without a warning, since the diff
-// shows them; an unattested global tier denies everything and says so.
 func TestRunAddUnattested(t *testing.T) {
 	for _, c := range []struct {
 		name, global string

@@ -34,15 +34,13 @@ func TestDiffLines(t *testing.T) {
 	}
 }
 
-// An agent controls the current tier's size, so memory must stay linear: a
-// 4000×4000 table alone would be 128 MB.
 func TestDiffLinesLinearMemory(t *testing.T) {
 	var attested, current []string
 	for i := range 4000 {
 		line := fmt.Sprintf("allow %q", fmt.Sprint(i))
 		attested = append(attested, line)
 		if i%100 == 0 {
-			line += " ANY" // 40 changed lines
+			line += " ANY"
 		}
 		current = append(current, line)
 	}
@@ -58,8 +56,6 @@ func TestDiffLinesLinearMemory(t *testing.T) {
 	}
 }
 
-// The diff must be minimal: removals and additions are exactly the lines
-// outside a longest common subsequence, and each side keeps its order.
 func TestDiffLinesMinimal(t *testing.T) {
 	rng := rand.New(rand.NewPCG(1, 2))
 	gen := func() []string {
@@ -89,7 +85,6 @@ func TestDiffLinesMinimal(t *testing.T) {
 	}
 }
 
-// lcsLen is a textbook quadratic reference, fine for tiny test inputs.
 func lcsLen(a, b []string) int {
 	prev := make([]int, len(b)+1)
 	for i := range a {
@@ -129,7 +124,6 @@ func TestPrintDiffLinesColor(t *testing.T) {
 	}
 }
 
-// attestGlobalTier writes and attests a global tier trusting bin, with PATH=bin.
 func attestGlobalTier(t *testing.T, root, bin string) {
 	t.Helper()
 	t.Setenv("PATH", bin)
@@ -163,8 +157,6 @@ func TestRunAttestDiffProject(t *testing.T) {
 	}
 }
 
-// The hook checks the global PATH snapshot before trusting a project tier, so
-// a project diff shows that drift and fails on it too.
 func TestRunAttestDiffProjectPathDrift(t *testing.T) {
 	root := t.TempDir()
 	bin := t.TempDir()
@@ -183,7 +175,6 @@ func TestRunAttestDiffProjectPathDrift(t *testing.T) {
 	}
 }
 
-// Without an attested global tier the hook denies every project tier.
 func TestRunAttestDiffProjectUnattestedGlobal(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)
@@ -200,9 +191,6 @@ func TestRunAttestDiffProjectUnattestedGlobal(t *testing.T) {
 	}
 }
 
-// An added project trust line fails --diff and shows up under the same gate the
-// hook applies. The path is agent-written, so control characters arrive quoted
-// and cannot hide the line on the operator's terminal.
 func TestRunAttestDiffProjectTrust(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)
@@ -245,7 +233,6 @@ func TestRunAttestDiffMissingRecord(t *testing.T) {
 	}
 }
 
-// Runs in-sandbox (it only reads) and reports trusted-PATH drift like loadConfig.
 func TestRunAttestDiffGlobalPathDrift(t *testing.T) {
 	root := t.TempDir()
 	bin := t.TempDir()
@@ -271,8 +258,6 @@ func TestRunAttestDiffGlobalPathDrift(t *testing.T) {
 	}
 }
 
-// The verdict trusts the hash, not the advisory block: an edited block must
-// not hide a rule change, and is flagged.
 func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)
@@ -282,7 +267,6 @@ func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
 	attestProject(t, root, proj, body, "off")
 	changed := "deny git push ANY\nallow rm ANY\n"
 	writeFile(t, projDir, ".shizo", changed)
-	// Rewrite the advisory block to the changed rules, keeping the old hash.
 	abs, _ := filepath.Abs(proj)
 	rec, _ := readAttestRecord(projectAttestPath(root, abs))
 	norm, _, _ := normalizeTier(changed, tierScope{true, "off", projDir})
@@ -299,8 +283,6 @@ func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
 	}
 }
 
-// A record from an older normalization fails the check and says the diff may
-// be format-only, rather than presenting every line as a rule change.
 func TestRunAttestDiffStaleNormVersion(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("SHIZO_DIR", root)

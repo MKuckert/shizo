@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// fakeEngine points installExe at a binary path in an empty temp dir, so the
-// install materializes its files there. Returns the engine dir.
 func fakeEngine(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -48,7 +46,6 @@ func readJSON(t *testing.T, path string) map[string]any {
 	return m
 }
 
-// bashCommands returns the command strings registered under the Bash matcher.
 func bashCommands(t *testing.T, m map[string]any) []string {
 	t.Helper()
 	hooks, _ := m["hooks"].(map[string]any)
@@ -69,8 +66,6 @@ func bashCommands(t *testing.T, m map[string]any) []string {
 	return got
 }
 
-// assertWrapper checks the materialized wrapper matches the embedded source
-// and is executable.
 func assertWrapper(t *testing.T, path string) {
 	t.Helper()
 	got, err := os.ReadFile(path)
