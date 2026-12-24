@@ -163,6 +163,8 @@ func TestPickCloud(t *testing.T) {
 		{name: "approved", resp: base(nil)},
 		{name: "open PR", resp: base(map[string]string{pullsPath: `[{"number":9}]`}), code: exitNothing},
 		{name: "labeled by a stranger", resp: base(map[string]string{eventsPath(1): strangerLbl}), code: exitNothing},
+		{name: "written by a stranger", resp: base(map[string]string{
+			issuePath: strings.Replace(approved, `"MKuckert"`, `"mallory"`, 1)}), code: exitNothing},
 		{name: "commented on later", resp: base(map[string]string{
 			issuePath: strings.Replace(approved, "2026-03-01T", "2026-03-02T", 1)}), code: exitNothing},
 		{name: "blocker in the body", resp: base(map[string]string{

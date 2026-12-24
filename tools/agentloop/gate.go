@@ -123,23 +123,33 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 }
 
 // GitHub can set an issue's updated_at slightly after the label event that
-// caused it. Only allowlisted authors get this far, so nobody else can use the gap.
+// caused it.
 const approvalLag = 5 * time.Second
 
+type restIssue struct {
+	issue
+	User      *user     `json:"user"`
+	State     string    `json:"state"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // cloudRejectReason adds the checks that stand in for lastEditedAt, which REST
-// lacks (docs/agents/cloud-loop.md "Approval"). A snapshot older than the
-// approval may hold a text nobody approved. Missing fields must not pass.
-func cloudRejectReason(approved time.Time, snap *issueSnapshot, labelers []string) string {
+// lacks (docs/agents/cloud-loop.md "Approval").
+func cloudRejectReason(events []event, i restIssue, labelers []string) string {
+	if reason := rejectReason(events, nil, labelers); reason != "" {
+		return reason
+	}
+	approved := latestReadyLabel(events).CreatedAt
 	switch {
-	case snap.Title == "" || approved.IsZero():
+	case i.Title == "" || i.User == nil || i.UpdatedAt.IsZero() || approved.IsZero():
 		return "incomplete answer from GitHub"
-	case snap.State != "open" || !slices.Contains(snap.Labels, label{labelReady}):
+	case i.State != "open" || !i.has(labelReady):
 		return "closed, or " + labelReady + " removed"
-	case snap.User == nil || !slices.Contains(labelers, snap.User.Login):
+	case !slices.Contains(labelers, i.User.Login):
 		return "author is not on the labeler allowlist"
-	case snap.UpdatedAt.Before(approved):
+	case i.UpdatedAt.Before(approved):
 		return "issue text is older than its " + labelReady + " label"
-	case snap.UpdatedAt.After(approved.Add(approvalLag)):
+	case i.UpdatedAt.After(approved.Add(approvalLag)):
 		return "issue changed or got a comment after " + labelReady + " was applied"
 	}
 	return ""

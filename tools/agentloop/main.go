@@ -99,7 +99,7 @@ func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 }
 
 func usage(w io.Writer, cmd string) int {
-	fmt.Fprintf(w, "agentloop: bad arguments for %q (see docs/agents/agent-loop.md)\n", cmd)
+	fmt.Fprintf(w, "agentloop: bad arguments for %q (see docs/agents/agent-loop.md and cloud-loop.md)\n", cmd)
 	return exitUsage
 }
 
