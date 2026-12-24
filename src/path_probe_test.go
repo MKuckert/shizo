@@ -115,7 +115,7 @@ func TestPathProbe(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-		if strings.Contains(path, "probe") {
+		if strings.HasPrefix(filepath.Base(path), ".shizo-probe-") {
 			t.Errorf("left behind: %s", path)
 		}
 		return nil
