@@ -172,21 +172,22 @@ that can edit both policy and records makes verification meaningless.
   require `realpath`, which introduces TOCTOU races and resolution cost.
   The starter rules mitigate it by denying every known alias by name.
 - The check for changeable `PATH` entries (step 10 of
-  [`EVALUATION.md`](EVALUATION.md)) tries to create a file in each directory that
-  leads to an untrusted entry, so it sees only what the agent can create there
-  right now. A directory the agent owns with mode `0555` looks read-only until an
-  allowed `chmod` opens it. This matters where the sandbox grants write access to
-  a directory but not to its parent, as it usually does for the workspace: an
-  agent that may run `chmod` can close the workspace and an entry in it in one
-  call, and reopen both in the next. A missing entry counts as safe when no file
-  can be created next to it, so a sandbox that grants a path which doesn't exist
-  yet, as path-based ones can, lets the agent create the entry unnoticed. In a read-only entry, a file
-  with the command's name that isn't executable yet, or a dangling symlink of that
-  name, isn't noticed either, although the agent may be able to change the file or
-  create the symlink's target. Trusted directories aren't checked: keeping them
-  read-only is up to the operator, and `project-trust under-cwd` accepts writable
-  ones. The check needs the agent's rights, so `shizo test` and `shizo add` outside
-  the sandbox can't predict this denial.
+  [`EVALUATION.md`](EVALUATION.md)) tries to create a file in each directory
+  that leads to an untrusted entry, so it sees only what the agent can create
+  there right now. A directory the agent owns with mode `0555` looks read-only
+  until an allowed `chmod` opens it. This matters where the sandbox grants write
+  access to a directory but not to its parent, as it usually does for the
+  workspace: an agent that may run `chmod` can close the workspace and an entry
+  in it in one call, and reopen both in the next. A missing entry counts as safe
+  when no file can be created next to it, so a sandbox that grants a path which
+  doesn't exist yet, as path-based ones can, lets the agent create the entry
+  unnoticed. In a read-only entry, a file with the command's name that isn't
+  executable yet, or a dangling symlink of that name, isn't noticed either,
+  although the agent may be able to change the file or create the symlink's
+  target. Trusted directories aren't checked: keeping them read-only is up to
+  the operator, and `project-trust under-cwd` accepts writable ones. The check
+  needs the agent's rights, so `shizo test` and `shizo add` outside the sandbox
+  can't predict this denial.
 - Project attestation detects changes but does not prevent them. It trusts the
   sandbox to keep the attestation store read-only and requires one approval per
   machine for every present project tier. Root (`euid == 0`) bypasses POSIX
