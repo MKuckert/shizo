@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -106,9 +108,9 @@ func resolveCommand(name string, trusted []string, cwd, pathEnv string) resolveR
 		return resolveResult{path: path}
 	}
 
-	for _, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
-		if dir == "" {
-			continue
+	for i, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
+		if reason := pathEntryDenyReason(i+1, dir, name); reason != "" {
+			return resolveResult{err: reason}
 		}
 		cand := filepath.Join(dir, name)
 		if isExecutable(cand) {
@@ -127,12 +129,30 @@ func unresolvablePath(name string) string {
 	if strings.HasPrefix(name, "~") {
 		return "command path starts with '~', which the shell expands"
 	}
-	for _, c := range strings.Split(name, "/") {
-		if c == ".." {
-			return "command path contains '..', which may leave through a symlink"
-		}
+	if hasDotDot(name) {
+		return "command path contains '..', which may leave through a symlink"
 	}
 	return ""
+}
+
+// Bash looks up an empty or relative PATH entry from its current directory, which
+// `cd` moves, and expands a leading `~` (docs/EVALUATION.md step 10).
+func pathEntryDenyReason(pos int, dir, name string) string {
+	problem, fix := "", ""
+	switch {
+	case !filepath.IsAbs(dir):
+		problem = "is not an absolute directory"
+	case hasDotDot(dir):
+		problem, fix = "contains '..'", " without '..'"
+	default:
+		return ""
+	}
+	return fmt.Sprintf("PATH entry %d (%q) %s, so bash may run a different file than the one checked: %s; "+
+		"use only absolute directories%s in the PATH the harness starts with", pos, dir, problem, name, fix)
+}
+
+func hasDotDot(path string) bool {
+	return slices.Contains(strings.Split(path, "/"), "..")
 }
 
 func isExecutable(path string) bool {

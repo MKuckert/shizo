@@ -187,6 +187,32 @@ func TestPolicyUnresolvableCommandPath(t *testing.T) {
 	}
 }
 
+func TestPolicyUnresolvablePathEntry(t *testing.T) {
+	cfg, env, bin := policyFixture(t, "")
+	hookDir, cwd := t.TempDir(), t.TempDir()
+	mkExe(t, filepath.Join(cwd, "sub"), "git")
+	t.Chdir(hookDir)
+
+	const notAbs = "is not an absolute directory"
+	for _, tc := range []struct {
+		cmd, path string
+		want      OutcomeKind
+		reason    string
+	}{
+		{`git status`, "sub:" + bin, kindDeny, notAbs},
+		{`cd sub && git status`, ":" + bin, kindDeny, notAbs},
+		{`cd sub && git status`, bin + ":", kindAllow, ""},
+		{`cd sub && echo hi`, ":" + bin, kindAllow, ""},
+		{`eval x`, ":" + bin, kindDeny, "unconditionally denied"},
+	} {
+		env.path = tc.path
+		got, _ := decide(tc.cmd, cwd, cfg, env)
+		if got.Kind != tc.want || !strings.Contains(got.Reason, tc.reason) {
+			t.Errorf("%q with PATH=%q: got %s (%s), want %v (%s)", tc.cmd, tc.path, got.Kind, got.Reason, tc.want, tc.reason)
+		}
+	}
+}
+
 func TestPolicyRelativeExecWithCd(t *testing.T) {
 	cfg, env, bin := policyFixture(t, "")
 	cwd := bin

@@ -138,6 +138,73 @@ func TestResolveUnresolvablePath(t *testing.T) {
 	}
 }
 
+func TestResolveUnresolvablePathEntry(t *testing.T) {
+	root := t.TempDir()
+	bin := filepath.Join(root, "bin")
+	untrusted := filepath.Join(root, "untrusted")
+	missing := filepath.Join(root, "missing")
+	hookDir := filepath.Join(root, "hook")
+	mkExe(t, bin, "git")
+	mkExe(t, untrusted, "git")
+	trusted := []string{bin, hookDir}
+	for _, dir := range []string{"", "node_modules/.bin", "~/bin", "~"} {
+		mkExe(t, filepath.Join(hookDir, dir), "git")
+		trusted = append(trusted, filepath.Join(hookDir, dir))
+	}
+
+	relative := func(pos, entry, name string) string {
+		return "PATH entry " + pos + " (\"" + entry + "\") is not an absolute directory, so bash may run a different file than the one checked: " +
+			name + "; use only absolute directories in the PATH the harness starts with"
+	}
+	dotDot := func(pos, entry, name string) string {
+		return "PATH entry " + pos + " (\"" + entry + "\") contains '..', so bash may run a different file than the one checked: " +
+			name + "; use only absolute directories without '..' in the PATH the harness starts with"
+	}
+	link := root + "/link/../bin"
+	outside := "command resolves outside trusted directories: " + untrusted + "/git"
+
+	cases := []struct {
+		name, path string
+		wantErr    string
+	}{
+		{"git", ":" + bin, relative("1", "", "git")},
+		{"git", missing + "::" + bin, relative("2", "", "git")},
+		{"git", ".:" + bin, relative("1", ".", "git")},
+		{"git", "node_modules/.bin:" + bin, relative("1", "node_modules/.bin", "git")},
+		{"git", "../bin:" + bin, relative("1", "../bin", "git")},
+		{"git", "~:" + bin, relative("1", "~", "git")},
+		{"git", "~/bin:" + bin, relative("1", "~/bin", "git")},
+		{"git", link + ":" + bin, dotDot("1", link, "git")},
+		{"git", missing + ":" + link, dotDot("2", link, "git")},
+		{"git", bin + "/..:" + bin, dotDot("1", bin+"/..", "git")},
+
+		{"git", bin + ":", ""},
+		{"git", bin + "::" + untrusted, ""},
+		{"git", bin + ":.:node_modules/.bin:~/bin:" + link, ""},
+		{"git", missing + ":" + bin + "/:", ""},
+		{"git", untrusted + "::" + bin, outside},
+
+		{"gti", bin + ":", relative("2", "", "gti")},
+		{"gti", "", relative("1", "", "gti")},
+		{"gti", bin, "command not found in PATH: gti"},
+
+		{bin + "/git", ":" + link, ""},
+		{"bin/git", ":" + link, ""},
+	}
+	for _, dir := range []string{hookDir, t.TempDir()} {
+		t.Chdir(dir)
+		for _, tc := range cases {
+			res := resolveCommand(tc.name, trusted, root, tc.path)
+			if res.err != tc.wantErr || tc.wantErr == "" && res.path != filepath.Join(bin, "git") {
+				t.Errorf("%s with PATH=%q in %s: got %+v, want reason %q", tc.name, tc.path, dir, res, tc.wantErr)
+			}
+		}
+		if res := resolveCommand("cd", nil, root, ":"+link); !res.builtin {
+			t.Errorf("cd in %s: got %+v, want a safe builtin", dir, res)
+		}
+	}
+}
+
 func TestResolveSlashRelative(t *testing.T) {
 	cwd := t.TempDir()
 	mkExe(t, cwd, "script.sh")

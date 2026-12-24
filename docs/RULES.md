@@ -235,13 +235,22 @@ Resolution happens before matching:
    Their assigning forms (`printf -v`, `printf %n`, `test -v`, …) are structural denials
    instead (below).
 
-3. A bare name uses the first executable found in inherited `PATH`; empty
-   entries are skipped. An absolute path is used directly, and a relative path
-   containing `/` is resolved from hook `cwd`. In every case, the executable's
-   containing directory must exactly belong to the trusted set. Resolution does
-   not call `realpath` or follow symlinks, so a path that contains `..` or
-   starts with `~` denies: `link/../bin/tool` and `~/bin/tool` may run a file
-   other than their text suggests.
+3. A bare name uses the first executable found in inherited `PATH`. An absolute
+   path is used directly, and a relative path containing `/` is resolved from
+   hook `cwd`. In every case, the executable's containing directory must exactly
+   belong to the trusted set. Resolution does not call `realpath` or follow
+   symlinks, so a path that contains `..` or starts with `~` denies:
+   `link/../bin/tool` and `~/bin/tool` may run a file other than their text
+   suggests.
+
+   A bare name also denies when the lookup reaches a `PATH` entry that is not an
+   absolute path (empty, `.`, `node_modules/.bin`, `~/bin`) or contains `..`.
+   Bash looks up empty and relative entries from its current directory, which a
+   `cd` in the same command moves, so this holds whether or not a file is there.
+   Entries behind the directory that provides the command don't matter:
+   `/usr/bin:` still finds `/usr/bin/git`, but a name missing from `/usr/bin`
+   denies because of the empty entry. The reason names the entry; replace it
+   with an absolute directory without `..` in the `PATH` the harness starts with.
 
 Other shell builtins, such as `type`, `kill`, and `fg`, receive no special
 treatment and must resolve as trusted executables. Declaration builtins such as
