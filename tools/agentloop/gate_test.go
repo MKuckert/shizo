@@ -120,6 +120,54 @@ func TestRejectReason(t *testing.T) {
 	}
 }
 
+func TestCloudApproval(t *testing.T) {
+	const label1 = "2026-03-01T00:00:00Z"
+	labeled := ev("labeled", "MKuckert", labelReady, label1)
+	snap := func(change func(*restIssue)) restIssue {
+		s := restIssue{issue: issue{Title: "t", Labels: []label{{"bug"}, {labelReady}}},
+			User: &user{"MKuckert"}, State: "open", UpdatedAt: ts(label1)}
+		if change != nil {
+			change(&s)
+		}
+		return s
+	}
+	updated := func(at string) restIssue { return snap(func(s *restIssue) { s.UpdatedAt = ts(at) }) }
+
+	tests := []struct {
+		name   string
+		events []event
+		snap   restIssue
+		want   bool
+	}{
+		{"approved", []event{labeled}, snap(nil), true},
+		{"no label event", nil, snap(nil), false},
+		{"updated 5s after the label", []event{labeled}, updated("2026-03-01T00:00:05Z"), true},
+		{"updated 6s after the label", []event{labeled}, updated("2026-03-01T00:00:06Z"), false},
+		{"text older than the label", []event{labeled}, updated("2026-02-28T23:59:59Z"), false},
+		{"relabeled after a comment", []event{labeled, ev("labeled", "MKuckert", labelReady, "2026-03-02T00:00:00Z")},
+			updated("2026-03-02T00:00:01Z"), true},
+		{"author not on the allowlist", []event{labeled}, snap(func(s *restIssue) { s.User.Login = "mallory" }), false},
+		{"labeled by someone else", []event{ev("labeled", "mallory", labelReady, label1)}, snap(nil), false},
+		{"renamed within the lag", []event{labeled, ev("renamed", "MKuckert", "", "2026-03-01T00:00:02Z")}, updated("2026-03-01T00:00:02Z"), false},
+		{"unlabeled within the lag", []event{labeled, ev("unlabeled", "MKuckert", labelReady, "2026-03-01T00:00:03Z")},
+			snap(func(s *restIssue) { s.Labels = s.Labels[:1]; s.UpdatedAt = ts("2026-03-01T00:00:03Z") }), false},
+		{"closed within the lag", []event{labeled}, snap(func(s *restIssue) { s.State = "closed" }), false},
+		{"no author", []event{labeled}, snap(func(s *restIssue) { s.User = nil }), false},
+		{"no title", []event{labeled}, snap(func(s *restIssue) { s.Title = "" }), false},
+		{"no update time", []event{labeled}, snap(func(s *restIssue) { s.UpdatedAt = time.Time{} }), false},
+		{"no times at all", []event{{Event: "labeled", Actor: &user{"MKuckert"}, Label: &label{labelReady}}},
+			snap(func(s *restIssue) { s.UpdatedAt = time.Time{} }), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			reason := cloudRejectReason(tt.events, tt.snap, []string{"MKuckert"})
+			if got := reason == ""; got != tt.want {
+				t.Errorf("approved = %v (reason %q), want %v", got, reason, tt.want)
+			}
+		})
+	}
+}
+
 func TestSplitList(t *testing.T) {
 	tests := []struct {
 		in   string

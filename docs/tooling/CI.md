@@ -14,12 +14,12 @@ summary instead, because their token is read-only.
 
 - `watch` sets the lowest level a file can get. `critical` is for code that decides
   or delivers allow and deny, `high` for `edit --merge`, which writes and approves
-  policy, installing the hook, the agent loop's approval, starting agents in the
-  sandbox, configuration, dependencies and CI. `medium` files are listed, but don't
-  count as needing a careful look: other operator commands around the gate
-  (`attest`, `edit`, `add`, `selfcheck`), `make install`, the agent loop's GitHub
-  calls, the decision log, and `go.sum`, whose hashes Go checks against its checksum
-  database and which changes with `go.mod`.
+  policy, installing the hook, the agent loops' approval, the cloud loop's
+  instructions, starting agents in the sandbox, configuration, dependencies and CI.
+  `medium` files are listed, but don't count as needing a careful look: other
+  operator commands around the gate (`attest`, `edit`, `add`, `selfcheck`),
+  `make install`, the agent loop's GitHub calls, the decision log, and `go.sum`,
+  whose hashes Go checks against its checksum database and which changes with `go.mod`.
 - `team.checklists` says what to check there. The items appear as tick boxes.
 - `rules` tunes Review Map's general rules. `placeholder` is off because the word is
   regular vocabulary here (`{{VERSION}}`, the wrapper path in the extensions). That

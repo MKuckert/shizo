@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -134,5 +135,62 @@ func TestPickPaginates(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"number":500`) {
 		t.Errorf("got %s", out.String())
+	}
+}
+
+func TestPickCloud(t *testing.T) {
+	const (
+		issuePath = "repos/MKuckert/shizo/issues/1"
+		approved  = `{"title":"snap title","body":"snap body","state":"open","labels":[{"name":"ready-for-agent"}],` +
+			`"user":{"login":"MKuckert"},"updated_at":"2026-03-01T00:00:01Z"}`
+	)
+	relabeled := "[" + strings.Trim(ownerLabeled, "[]") + "," + strings.Trim(ownerLabeled, "[]") + "]"
+	base := func(changes map[string]string) map[string]string {
+		resp := map[string]string{
+			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
+			eventsPath(1): ownerLabeled, issuePath: approved,
+		}
+		maps.Copy(resp, changes)
+		return resp
+	}
+	tests := []struct {
+		name string
+		resp map[string]string
+		seq  map[string][]string
+		fail string
+		code int
+	}{
+		{name: "approved", resp: base(nil)},
+		{name: "open PR", resp: base(map[string]string{pullsPath: `[{"number":9}]`}), code: exitNothing},
+		{name: "labeled by a stranger", resp: base(map[string]string{eventsPath(1): strangerLbl}), code: exitNothing},
+		{name: "written by a stranger", resp: base(map[string]string{
+			issuePath: strings.Replace(approved, `"MKuckert"`, `"mallory"`, 1)}), code: exitNothing},
+		{name: "commented on later", resp: base(map[string]string{
+			issuePath: strings.Replace(approved, "2026-03-01T", "2026-03-02T", 1)}), code: exitNothing},
+		{name: "blocker in the body", resp: base(map[string]string{
+			issuePath:                       strings.Replace(approved, "snap body", "Blocked by: #5", 1),
+			"repos/MKuckert/shizo/issues/5": `{"state":"open"}`}), code: exitNothing},
+		{name: "changed while being read", resp: base(nil),
+			seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}}, code: exitNothing},
+		{name: "empty answer", resp: base(map[string]string{issuePath: `{}`}), code: exitNothing},
+		{name: "API error fails closed", resp: base(nil), fail: issuePath, code: exitError},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeGH{resp: tt.resp, seq: tt.seq, fail: map[string]bool{tt.fail: true}}
+			var out, errb bytes.Buffer
+			code := run([]string{"pick", "--cloud", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb)
+			if code != tt.code {
+				t.Fatalf("exit %d, want %d; stderr: %s", code, tt.code, errb.String())
+			}
+			if got := strings.Contains(out.String(), "snap body"); got != (tt.code == 0) {
+				t.Errorf("stdout %q", out.String())
+			}
+			for _, call := range f.calls {
+				if strings.HasPrefix(call, "graphql") {
+					t.Errorf("GraphQL call %q", call)
+				}
+			}
+		})
 	}
 }

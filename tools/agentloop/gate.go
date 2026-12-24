@@ -87,7 +87,7 @@ type event struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
+func latestReadyLabel(events []event) *event {
 	var at *event
 	for k := range events {
 		e := &events[k]
@@ -96,6 +96,11 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 			at = e
 		}
 	}
+	return at
+}
+
+func rejectReason(events []event, lastEdited *time.Time, labelers []string) string {
+	at := latestReadyLabel(events)
 	if at == nil {
 		return "no " + labelReady + " label event"
 	}
@@ -113,6 +118,39 @@ func rejectReason(events []event, lastEdited *time.Time, labelers []string) stri
 		if e.Event == "renamed" && !e.CreatedAt.Before(at.CreatedAt) {
 			return "title changed after " + labelReady + " was applied"
 		}
+	}
+	return ""
+}
+
+// GitHub can set an issue's updated_at slightly after the label event that
+// caused it.
+const approvalLag = 5 * time.Second
+
+type restIssue struct {
+	issue
+	User      *user     `json:"user"`
+	State     string    `json:"state"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// cloudRejectReason adds the checks that stand in for lastEditedAt, which REST
+// lacks (docs/agents/cloud-loop.md "Approval").
+func cloudRejectReason(events []event, i restIssue, labelers []string) string {
+	if reason := rejectReason(events, nil, labelers); reason != "" {
+		return reason
+	}
+	approved := latestReadyLabel(events).CreatedAt
+	switch {
+	case i.Title == "" || i.User == nil || i.UpdatedAt.IsZero() || approved.IsZero():
+		return "incomplete answer from GitHub"
+	case i.State != "open" || !i.has(labelReady):
+		return "closed, or " + labelReady + " removed"
+	case !slices.Contains(labelers, i.User.Login):
+		return "author is not on the labeler allowlist"
+	case i.UpdatedAt.Before(approved):
+		return "issue text is older than its " + labelReady + " label"
+	case i.UpdatedAt.After(approved.Add(approvalLag)):
+		return "issue changed or got a comment after " + labelReady + " was applied"
 	}
 	return ""
 }

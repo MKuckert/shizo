@@ -48,6 +48,7 @@
     "tools/agentloop/approve.go": "high",
     "tools/agentloop/main.go": "medium",
     "tools/agent-loop.sh": "high",
+    "docs/agents/cloud-loop.md": "high",
     "go.mod": "high",
     "go.sum": "medium",
     ".goreleaser.yaml": "high",
@@ -81,6 +82,7 @@
       { "paths": ["conf/global-rules.starter", "conf/nono-profile.example.json", "conf/claude-settings.json"], "items": ["Shipped defaults: no new allow can run arbitrary code"] },
       { "paths": ["src/install_hook.go", "src/install_extension.go", "src/embed.go"], "items": ["Hook install: registers the right wrapper and keeps foreign settings"] },
       { "paths": ["tools/agentloop/gate.go", "tools/agentloop/approve.go", "tools/agent-loop.sh"], "items": ["Agent loop: only allowlisted people can approve, and later edits void it"] },
+      { "paths": ["docs/agents/cloud-loop.md"], "items": ["Cloud loop: the session still takes its task only from the gate, and never merges or approves"] },
       { "paths": ["go.mod", "go.sum", ".goreleaser.yaml", ".github/workflows/"], "items": ["Supply chain: new modules, actions, permissions and secrets"] },
       { "paths": [".reviewmap.json"], "items": ["This map: no path lost coverage"] }
     ]

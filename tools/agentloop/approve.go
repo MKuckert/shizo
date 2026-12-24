@@ -36,7 +36,8 @@ func (c client) pick(labelers []string) (*issue, error) {
 
 // GitHub's issue events only append, so an unchanged log means no relabel or
 // rename slipped in while the snapshot was taken; a body edit shows in the
-// snapshot's lastEditedAt (docs/agents/agent-loop.md "Prompt injection").
+// snapshot's lastEditedAt (docs/agents/agent-loop.md "Prompt injection") or, in
+// a cloud session, in its updated_at (docs/agents/cloud-loop.md "Approval").
 func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	path := c.path("/issues/%d/events?", cand.Number)
 	before, err := getPages[event](c, path)
@@ -54,10 +55,10 @@ func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 	if len(before) != len(after) {
 		return nil, "issue changed while it was being checked", nil
 	}
-	if reason := rejectReason(after, snap.LastEditedAt, labelers); reason != "" {
+	if reason := snap.reject(after, labelers); reason != "" {
 		return nil, reason, nil
 	}
-	for _, b := range bodyBlockers(snap.Body) {
+	for _, b := range bodyBlockers(snap.body) {
 		if b == cand.Number {
 			continue
 		}
@@ -71,18 +72,26 @@ func (c client) approve(cand issue, labelers []string) (*issue, string, error) {
 			return nil, fmt.Sprintf("blocked by #%d (issue body)", b), nil
 		}
 	}
-	cand.Title, cand.Body = snap.Title, snap.Body
+	cand.Title, cand.Body = snap.title, snap.body
 	return &cand, "", nil
 }
 
 type issueSnapshot struct {
-	Title        string     `json:"title"`
-	Body         string     `json:"body"`
-	LastEditedAt *time.Time `json:"lastEditedAt"`
+	title, body string
+	reject      func(events []event, labelers []string) string
 }
 
-// REST does not expose Issue.lastEditedAt.
+// REST does not expose Issue.lastEditedAt, and cloud sessions refuse GraphQL.
 func (c client) snapshot(n int) (*issueSnapshot, error) {
+	if c.cloud {
+		var i restIssue
+		if err := c.getJSON(c.path("/issues/%d", n), &i); err != nil {
+			return nil, err
+		}
+		return &issueSnapshot{i.Title, i.Body, func(events []event, labelers []string) string {
+			return cloudRejectReason(events, i, labelers)
+		}}, nil
+	}
 	out, err := c.gh("graphql",
 		"-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){issue(number:$n){title body lastEditedAt}}}",
 		"-f", "o="+c.repo.Owner, "-f", "r="+c.repo.Name, "-F", "n="+strconv.Itoa(n))
@@ -92,7 +101,11 @@ func (c client) snapshot(n int) (*issueSnapshot, error) {
 	var resp struct {
 		Data *struct {
 			Repository *struct {
-				Issue *issueSnapshot `json:"issue"`
+				Issue *struct {
+					Title        string     `json:"title"`
+					Body         string     `json:"body"`
+					LastEditedAt *time.Time `json:"lastEditedAt"`
+				} `json:"issue"`
 			} `json:"repository"`
 		} `json:"data"`
 	}
@@ -102,5 +115,8 @@ func (c client) snapshot(n int) (*issueSnapshot, error) {
 	if resp.Data == nil || resp.Data.Repository == nil || resp.Data.Repository.Issue == nil {
 		return nil, fmt.Errorf("snapshot of #%d: issue not in GraphQL response", n)
 	}
-	return resp.Data.Repository.Issue, nil
+	i := resp.Data.Repository.Issue
+	return &issueSnapshot{i.Title, i.Body, func(events []event, labelers []string) string {
+		return rejectReason(events, i.LastEditedAt, labelers)
+	}}, nil
 }
