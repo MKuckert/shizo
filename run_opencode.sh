@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# VERSION 3
 set -euo pipefail
 
 WORKSPACE=$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")

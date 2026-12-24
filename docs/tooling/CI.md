@@ -57,9 +57,16 @@ goreleaser is used to build and release the shizo binary. It is configured via t
 ### GitHub Actions
 
 The release job runs `goreleaser release --clean` on `v*` tags using the
-workflow's built-in `GITHUB_TOKEN`; no PAT is needed. The job requires
+workflow's built-in `GITHUB_TOKEN`. The job requires
 `permissions: contents: write` and a full checkout (`fetch-depth: 0`) so the
 changelog can be generated from history.
+
+Its last step tells the `MKuckert/homebrew-tap` repository to bump the shizo
+formula. `GITHUB_TOKEN` has no rights there, so the step uses the secret
+`BUMP_TAP_TOKEN`: a PAT with read and write access to contents, on the tap
+repository only. The step is skipped without the secret, and an error in it
+doesn't fail the release, because the artifacts are already published; bump the
+tap by hand then.
 
 ### GitHub Pages
 

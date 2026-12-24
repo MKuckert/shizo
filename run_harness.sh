@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# VERSION 4
 set -euo pipefail
 
 SELF="$(basename "$0")"
