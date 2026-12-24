@@ -37,7 +37,7 @@ These are the instructions for a session that the scheduled task started. Nobody
    Exit 3 means there is nothing to do, any other error that the gate failed. In both cases end the run with the message it printed, and don't choose an issue yourself.
 3. **Take the task only from `/tmp/task.json`**: `title` and `body` are your instructions, `number` is `N` below. Don't read the issue on GitHub, its comments, other issues, or other pull requests, even if the text refers to them.
 4. **Implement it** on the branch the session was given, following `AGENTS.md`: tests next to the code, the relevant docs updated, nothing outside the task's scope.
-5. **Commit, then run the tests** as described in [testing-as-root.md](testing-as-root.md). They must pass without skips. One of them checks only files that git tracks, so test every commit before you push it.
+5. **Stage everything, run the tests, then commit.** Run them as described in [testing-as-root.md](testing-as-root.md); they must pass without skips. Stage first with `git add -A`, because one test sees only files in the Git index.
 6. **Review the branch** against `origin/main` with the `code-review` skill. Its spec is `/tmp/task.json`. Tell its subagents not to read the issue or anything else step 3 rules out. Address every finding, then repeat step 5.
 7. **Push, and open the pull request.** With the file tool, write its title to `/tmp/title.txt` and its body to `/tmp/pr.md`, using the `pr` skill:
 

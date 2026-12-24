@@ -30,8 +30,13 @@ as `--- SKIP` lines.
 - `env -i` keeps the session's variables, such as `NONO_CAP_FILE`, out of the tests.
 - Without `node`, the extension tests are skipped.
 - `cp -a` needs a normal checkout. In a Git worktree, `.git` is only a pointer to a
-  folder the user can't use, so the review map test is skipped: commit, then use
-  `git clone . "$U/shizo"` instead of `cp`.
+  folder the user can't use, so the review map test is skipped. Replace the `cp`
+  with a clone that gets your uncommitted changes:
+
+  ```sh
+  git add -A && git clone . "$U/shizo" &&
+    git diff --cached --binary | git -C "$U/shizo" apply --index --allow-empty
+  ```
 
 The user and its files exist only in that container. To remove them, run
 `userdel -r shizotest`.
