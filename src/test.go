@@ -73,7 +73,7 @@ func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 	outcome, logs := decide(in.ToolInput.Command, in.Cwd, cfg, env)
 
 	if asJSON {
-		in.SessionID = "" // the run is not part of the session
+		in.SessionID = ""
 		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, cfg.ignoredTexts()), "", "  ")
 		fmt.Fprintln(c.stdout, string(b))
 	} else {
@@ -95,7 +95,6 @@ func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 	return 2
 }
 
-// absolute keeps an empty path, which loadPolicy denies.
 func absolute(path string) string {
 	if abs, err := filepath.Abs(path); err == nil && path != "" {
 		return abs

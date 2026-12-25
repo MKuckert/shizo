@@ -57,7 +57,6 @@ func (copilotHarness) ProjectDir(in hookInput, _ hookEnv) string { return in.Cwd
 
 func isBashTool(name string) bool { return strings.EqualFold(name, "bash") }
 
-// The args are an object, the object's JSON in a string, or the bare command.
 func commandFromArgs(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return "", nil

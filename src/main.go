@@ -54,7 +54,7 @@ func isSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
 func currentEnviron() environ {
 	env := environ{
 		path:      os.Getenv("PATH"),
-		tmpdirs:   []string{"/tmp", os.Getenv("TMPDIR")}, // an unset one contains nothing
+		tmpdirs:   []string{"/tmp", os.Getenv("TMPDIR")},
 		sandboxed: isSandbox(),
 	}
 	if env.sandboxed {

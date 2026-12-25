@@ -81,7 +81,6 @@ func isTerminal(w io.Writer) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-// page reports whether a pager showed the text.
 func (c *cli) page(text string) bool {
 	for _, pager := range []string{os.Getenv("PAGER"), "less"} {
 		argv := strings.Fields(pager)

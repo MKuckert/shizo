@@ -20,10 +20,10 @@ type config struct {
 	sandboxMode  string
 	stdinDefault string
 	projectTrust string
-	rules        map[string][]rule // by verb
+	rules        map[string][]rule
 	ignored      []ignoredLine
 	project      bool
-	seen         map[string]bool // directives
+	seen         map[string]bool
 	denyAll      bool
 	denyReason   string
 }
@@ -137,7 +137,6 @@ func loadTiers(globalPath, projectPath, root string) (*config, error) {
 	return global, nil
 }
 
-// parseTier has already dropped every directive a project tier may not set.
 func (c *config) merge(project *config) {
 	c.trusted = append(c.trusted, project.trusted...)
 	c.ignored = append(c.ignored, project.ignored...)
@@ -152,7 +151,6 @@ func insideFence(dir, baseDir string) bool {
 
 var errNoSandbox = errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 
-// parseTier returns the config along with errNoSandbox, since every line is valid.
 func parseTier(content string, sc tierScope) (*config, error) {
 	cfg := newConfig()
 	cfg.project = sc.project
@@ -181,7 +179,6 @@ type directive struct {
 	field  func(*config) *string
 }
 
-// Global tier only, once each, before any rule. `trust` is the other directive.
 var directives = map[string]directive{
 	"project-trust": {[]string{gateOff, gateUnderCwd}, "must be off or under-cwd", func(c *config) *string { return &c.projectTrust }},
 	"returntype":    {[]string{"decision", "automode"}, "must be decision or automode", func(c *config) *string { return &c.returnMode }},
@@ -300,7 +297,6 @@ func buildRule(action string, toks []ruleToken, raw string) (rule, error) {
 	return r, nil
 }
 
-// cutReason moves a trailing `reason "<text>"` from the tokens into the rule.
 func (r *rule) cutReason(toks []ruleToken) ([]ruleToken, error) {
 	r.text = r.raw
 	idx := slices.IndexFunc(toks, func(t ruleToken) bool { return t.kind == tokREASON })

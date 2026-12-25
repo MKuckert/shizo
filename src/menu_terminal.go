@@ -47,7 +47,6 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 	}
 }
 
-// frameDrawer returns a function that replaces the frame it drew before.
 func frameDrawer(in io.Reader, out io.Writer) func(*menu) error {
 	drawn := 0
 	return func(m *menu) error {

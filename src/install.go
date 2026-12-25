@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 const installUsage = `shizo install — wire shizo into a coding agent. Operator-only;
@@ -84,9 +83,13 @@ func runInstall(c *cli, args []string) int {
 	if done {
 		return rc
 	}
-	target, ok := installTargets()[strings.Join(names, " ")]
+	const oneTarget = "expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill"
+	if len(names) != 1 {
+		return c.misuse(oneTarget)
+	}
+	target, ok := installTargets()[names[0]]
 	if !ok {
-		return c.misuse("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
+		return c.misuse(oneTarget)
 	}
 	path := target.project
 	switch scope {

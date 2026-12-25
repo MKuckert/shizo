@@ -45,8 +45,6 @@ func assess(o option, onFile []tierRule) option {
 	return o
 }
 
-// ruleShape returns the words a rule fixes at the start, whether more may follow,
-// and its HAS flag.
 func ruleShape(r rule) (words []string, open bool, flag string) {
 	head, rest := r.split()
 	for _, t := range head {

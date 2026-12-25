@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 )
 
-// attestDiff returns 0 if the tier matches its record, 1 if not, and 2 on an error.
 func (c *cli) attestDiff(tier tierFile, err error) int {
 	var cfg *config
 	if err == nil {
@@ -111,7 +110,6 @@ func escapeHidden(s string) string {
 	return b.String()
 }
 
-// diffLines is Hirschberg's algorithm: a minimal diff in linear memory.
 func diffLines(a, b []string) []string {
 	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
 		a, b = a[1:], b[1:]
@@ -138,8 +136,6 @@ func diffLines(a, b []string) []string {
 	return append(diffLines(a[:mid], b[:at]), diffLines(a[mid:], b[at:])...)
 }
 
-// commonLengths returns, for every prefix of b, the length of its longest common
-// subsequence with a.
 func commonLengths(a, b []string) []int {
 	row := make([]int, len(b)+1)
 	for _, l := range a {

@@ -14,8 +14,8 @@ func TestGate(t *testing.T) {
 	}
 	const denied = `"permissionDecision":"deny"`
 	for _, c := range []struct {
-		name, stub string // no stub is no binary
-		home       string // a file blocks the log directory
+		name, stub string
+		home       string
 		rc         int
 		want       string
 		exact      bool

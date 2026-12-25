@@ -23,7 +23,6 @@ var harnesses = map[string]Harness{
 	"copilot":    copilotHarness{},
 }
 
-// snakeInput is the payload Claude Code and Codex send.
 type snakeInput struct{}
 
 func (snakeInput) Parse(raw []byte) (hookInput, error) {
@@ -73,8 +72,8 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 	return h.Emit(stdout, in, cfg, outcome)
 }
 
-// denyReason explains a deny to a harness without a usable ask. The harness must
-// get a reason, or it may let the tool call proceed.
+// A harness may let the tool call proceed on a deny without a reason
+// (docs/CODEX.md "Decisions").
 func (o Outcome) denyReason(noAsk string) string {
 	switch {
 	case o.Kind == kindAsk:

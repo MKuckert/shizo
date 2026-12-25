@@ -29,7 +29,6 @@ func newSelfcheck(t *testing.T) *fixture {
 	return f
 }
 
-// checkResults compares name -> "kind pass|fail part of the detail"; checks not in want must pass.
 func checkResults(t *testing.T, results []checkResult, count int, want map[string]string) {
 	t.Helper()
 	if len(results) != count {
@@ -199,7 +198,7 @@ func TestConfigLoadErrors(t *testing.T) {
 	f := newFixture(t)
 	for rules, want := range map[string]string{
 		"sandbox nono\nallow git status ANY\n":               "",
-		"sandbox nono\nallow eval ANY\n":                     "", // only a warning
+		"sandbox nono\nallow eval ANY\n":                     "",
 		"sandbox nono\nbogus directive\nallow a ANY b ANY\n": "line 2: unknown directive: bogus directive|line 3: at most one ANY",
 	} {
 		f.write(true, rules)

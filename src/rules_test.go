@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// summary spells the tiers' effect without the default directives.
 func summary(cfg *config) string {
 	var out []string
 	for _, l := range cfg.canonical() {

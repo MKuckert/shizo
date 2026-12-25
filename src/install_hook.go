@@ -41,22 +41,23 @@ func ensureWrapper() (string, error) {
 		return "", err
 	}
 	p := filepath.Join(dir, "shizo.sh")
-	doing := "read wrapper %s"
 	cur, err := os.ReadFile(p)
 	if os.IsNotExist(err) {
-		doing = "write wrapper %s"
-		err = atomicWrite(p, embeddedWrapper, 0o755)
-	} else if err == nil {
-		if !bytes.Equal(cur, embeddedWrapper) {
-			return "", fmt.Errorf("%s differs from the wrapper built into this binary — review and remove it first", p)
+		if err := atomicWrite(p, embeddedWrapper, 0o755); err != nil {
+			return "", fmt.Errorf("cannot write wrapper %s: %w", p, err)
 		}
-		if fi, statErr := os.Stat(p); statErr == nil && fi.Mode().Perm()&0o100 == 0 {
-			doing = "make wrapper %s executable"
-			err = os.Chmod(p, 0o755)
-		}
+		return p, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("cannot "+doing+": %w", p, err)
+		return "", fmt.Errorf("cannot read wrapper %s: %w", p, err)
+	}
+	if !bytes.Equal(cur, embeddedWrapper) {
+		return "", fmt.Errorf("%s differs from the wrapper built into this binary — review and remove it first", p)
+	}
+	if fi, err := os.Stat(p); err == nil && fi.Mode().Perm()&0o100 == 0 {
+		if err := os.Chmod(p, 0o755); err != nil {
+			return "", fmt.Errorf("cannot make wrapper %s executable: %w", p, err)
+		}
 	}
 	return p, nil
 }
@@ -104,7 +105,7 @@ func readSettings(path string) (map[string]any, error) {
 			return nil, fmt.Errorf("%s is not valid JSON (%v) — fix or move it first", path, err)
 		}
 	}
-	if settings == nil { // no file, an empty one, or JSON null
+	if settings == nil {
 		settings = map[string]any{}
 	}
 	return settings, nil
@@ -154,7 +155,6 @@ func addBashHook(settings map[string]any, cmd string) (changed bool, err error) 
 	return true, nil
 }
 
-// valueAt treats null like a missing key.
 func valueAt[T any](m map[string]any, key, kind string) (T, error) {
 	v, ok := m[key].(T)
 	if !ok && m[key] != nil {

@@ -215,7 +215,6 @@ type segment struct {
 	blocked  string
 }
 
-// splitSegments finds what a rule can't change by deciding with `allow ANY`.
 func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, error) {
 	open := newConfig()
 	open.sandboxMode, open.trusted = cfg.sandboxMode, cfg.trusted

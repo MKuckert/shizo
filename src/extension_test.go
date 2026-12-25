@@ -75,9 +75,9 @@ const (
 )
 
 type extensionRun struct {
-	host, wrapper, bin string // shell scripts; no bin is no binary
-	relative           bool   // SHIZO_HOOK names the wrapper relative to PATH
-	warnings           int    // to wait for
+	host, wrapper, bin string
+	relative           bool
+	warnings           int
 	projectDir         string
 	workdir            string
 }

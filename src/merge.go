@@ -36,8 +36,6 @@ func (l ruleLine) source() string { return l.text[l.off:l.end()] }
 
 func (l ruleLine) comment() string { return strings.TrimLeft(l.text[l.end():], " \t\r") }
 
-// with changes the line in place to d's verb and to the given reason, which is
-// the line's own, d's, or none.
 func (l ruleLine) with(reason string, d ruleLine) (string, error) {
 	t := l.text
 	splice := func(start, end int, s string) { t = t[:l.off+start] + s + t[l.off+end:] }
@@ -164,8 +162,6 @@ func linesByRule(lines []string) map[string]map[int]ruleLine {
 	return out
 }
 
-// settleLines returns the new text of the tier's lines for d's rule, "" for a line
-// to drop. Per reason, one line stays, preferably one that has d's verb already.
 func settleLines(have map[int]ruleLine, d ruleLine) (map[int]string, error) {
 	reason := func(l ruleLine) string {
 		if d.rule.action == verbAllow {
@@ -212,8 +208,6 @@ func settleLines(have map[int]ruleLine, d ruleLine) (map[int]string, error) {
 
 var canonicalRule = regexp.MustCompile(`^(?:allow|ask|deny) ((?:"(?:[^"\\]|\\.)*"|[^"])*?)(?: reason "(?:[^"\\]|\\.)*")?$`)
 
-// pairLines moves the diff lines of rules that match the same commands together,
-// the removed ones first.
 func pairLines(lines []string) []string {
 	type placed struct {
 		line string
@@ -233,7 +227,7 @@ func pairLines(lines []string) []string {
 		out = append(out, placed{l, at})
 	}
 	slices.SortStableFunc(out, func(a, b placed) int {
-		return cmp.Or(a.at-b.at, strings.Compare(b.line[:1], a.line[:1])) // '-' sorts after '+'
+		return cmp.Or(a.at-b.at, strings.Compare(b.line[:1], a.line[:1]))
 	})
 	var paired []string
 	for _, p := range out {

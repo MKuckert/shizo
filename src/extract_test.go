@@ -17,7 +17,6 @@ func extractFrom(t *testing.T, src string) extraction {
 	return extract(f)
 }
 
-// describe spells out everything but the glob flags, "; " between the parts.
 func describe(ex extraction) string {
 	var parts []string
 	flag := func(on bool, name string) string {

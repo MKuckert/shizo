@@ -9,14 +9,12 @@ import (
 	"testing"
 )
 
-// A fixture is one install in temporary directories: root holds the rules and
-// the records, proj is the project and working directory, bin the whole PATH.
 type fixture struct {
 	*testing.T
 	root, proj, bin string
 	env             environ
-	stdin           string // of the next run; reading an empty one fails the test
-	out, err        string // of the last run
+	stdin           string
+	out, err        string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -76,7 +74,6 @@ func (f *fixture) attest(global bool) {
 	}
 }
 
-// install writes and attests the tiers that are not empty.
 func (f *fixture) install(global, project string) *fixture {
 	f.Helper()
 	for i, rules := range []string{global, project} {
@@ -123,7 +120,6 @@ func (f *fixture) decidesBecause(want OutcomeKind, reason string, commands ...st
 	}
 }
 
-// run checks the exit code and that the output has the given parts.
 func (f *fixture) run(rc int, out, err string, args ...string) {
 	f.Helper()
 	var stdout, stderr bytes.Buffer

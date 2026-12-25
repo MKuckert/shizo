@@ -21,7 +21,6 @@ func newInstall(t *testing.T) *fixture {
 	return f
 }
 
-// engine moves the binary; it returns the path of its wrapper.
 func (f *fixture) engine(name string) string {
 	dir := filepath.Join(f.root, name)
 	swap(f.T, &installExe, func() (string, error) { return filepath.Join(dir, "shizo"), nil })
@@ -38,7 +37,6 @@ func (f *fixture) checkWrapper(path string) {
 	}
 }
 
-// rendered is what an install writes; older is what one from another source wrote.
 func rendered(t *testing.T, target, wrapper string) (now, older string) {
 	t.Helper()
 	src := map[string][]byte{"pi-extension": embeddedPiExtension, "opencode-plugin": embeddedOpencodePlugin}[target]
@@ -138,7 +136,7 @@ func TestInstallOverExisting(t *testing.T) {
 		path := filepath.Join(f.proj, c.path)
 		want, older := rendered(t, c.target, f.root+"/engine/shizo.sh")
 		moved, _ := rendered(t, c.target, "/old/engine/shizo.sh")
-		done, linked := "installed ", "" // a link is replaced
+		done, linked := "installed ", ""
 		if c.target == "agents-skill" {
 			done, linked = "updated skill", "already exists and is not a regular file"
 		}

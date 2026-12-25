@@ -24,7 +24,6 @@ func (c *config) tier() string {
 	return "global"
 }
 
-// canonical spells one tier, before a merge, without what does not affect a decision.
 func (c *config) canonical() []string {
 	var lines []string
 	if !c.project {
@@ -56,7 +55,6 @@ func (r rule) canonical() string {
 	return s
 }
 
-// key is equal for rules that match the same commands with the same words.
 func (r rule) key() string { return r.format(strconv.Quote) }
 
 func hashCanonical(canonical []string) string {
@@ -83,7 +81,6 @@ func (rec attestRecord) current() bool {
 	return rec.fields["schema"] == attestSchema && rec.fields["norm-version"] == normVersion
 }
 
-// intact reports whether the readable rules are the ones the hash stands for.
 func (rec attestRecord) intact() bool {
 	return hashCanonical(rec.rules) == rec.fields["rules-hash"]
 }

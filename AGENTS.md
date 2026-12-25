@@ -150,7 +150,11 @@ agent skill.
   append "now mitigated" / "three historical vectors" / "as of v…" lists to
   existing prose; a reader who didn't see the diff should not be able to tell
   where old text ends and new text begins.
-- Match the existing terse comment style; comments cite the relevant `docs/` section.
+- Write no comments by default, in tests too. If code needs one to be understood, rename
+  or restructure it. A comment may stay if it states a fact about Bash, a harness, or a
+  dependency that the code cannot show, cites the `docs/` section that explains a
+  constraint, or is read by a tool (`//go:embed`). `.claude/agents/comment-sicko.md`
+  has the full list; comments in `conf/` are documentation for operators.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
   testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
   `resolve.go`, `path_probe.go`, `log.go`.
