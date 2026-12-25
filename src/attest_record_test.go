@@ -115,6 +115,9 @@ func TestProbeStoreReadOnly(t *testing.T) {
 	}
 	check(filepath.Join(t.TempDir(), "nope"), false, "cannot read")
 	check(store(true), false, "overwrite succeeded")
+	mixed := store(true)
+	chmod(t, 0o444, writeFile(t, mixed, ".note", ""))
+	check(mixed, false, "overwrite succeeded")
 	empty := store(false)
 	check(empty, false, "create succeeded")
 	chmod(t, 0o555, empty)

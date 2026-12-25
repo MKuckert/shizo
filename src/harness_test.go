@@ -230,8 +230,11 @@ func TestHookAutomode(t *testing.T) {
 
 func TestHookPreflightDenies(t *testing.T) {
 	for name, breakIt := range map[string]func(f *fixture){
-		"no home directory": func(f *fixture) { swap(f.T, &hookRootFn, func() string { return "" }) },
-		"no log directory":  func(f *fixture) { f.Setenv("HOME", writeFile(f.T, f.TempDir(), "home", "x")) },
+		"no home directory": func(f *fixture) {
+			swap(f.T, &hookRootFn, func() string { return "" })
+			writeFile(f.T, f.proj, "global/rules", f.expand("sandbox dangerously-none\ntrust $BIN\nallow git ANY\n"))
+		},
+		"no log directory": func(f *fixture) { f.Setenv("HOME", writeFile(f.T, f.TempDir(), "home", "x")) },
 		"writable store": func(f *fixture) {
 			skipIfRoot(f.T)
 			chmod(f.T, 0o755, attestDirIn(f.root))
