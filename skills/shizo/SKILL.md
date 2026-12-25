@@ -22,9 +22,8 @@ cannot verify statically is denied. Never suggest widening behavior just to
 make a command "work" — prefer a narrow rule or leave it at `ask`.
 
 The authoritative reference is `docs/` in a source checkout, or the same docs
-embedded in the binary: `shizo docs` lists them, `shizo docs rules` (slugs:
-`rules`, `evaluation`, `architecture`, `claude_code_hooks`, `codex`,
-`copilot`, `pi`, `opencode`) prints one. Link to them; don't restate them.
+embedded in the binary: `shizo docs` lists them, `shizo docs rules` prints one.
+Link to them; don't restate them. Use the terms of `shizo docs glossary`.
 
 **You usually run inside the sandbox.** `~/.shizo`, `<project dir>/.shizo`,
 `.claude/settings.json`, and `.git` are read-only to you by design, and
@@ -110,7 +109,7 @@ paths instead of hardcoding `~/.shizo`.
    Failures mean the profile grants are wrong; workspace warnings become
    failures with `--strict`.
 
-Details: `README.md#example-sandbox-profile`, `docs/ARCHITECTURE.md`.
+Details: `shizo docs sandbox`.
 
 ---
 
@@ -155,7 +154,7 @@ accepts that.
 ### Rule lines
 
 ```text
-# comment — only when '#' is the first non-blank character
+# comment — '#' at the start of a line or word
 allow [STDIN] <command> [token ...] [ANY | HAS <flag>]
 ask   [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
@@ -371,7 +370,8 @@ although the log says `ask`. `segments` holds the parts of a chain behind the
 outcome; `reason` says why.
 
 `unchangeable` counts denials that no rule can change. Report only the total and that
-the agent has to rewrite those commands (README, "Agent instructions"). The exception
+the agent has to rewrite those commands (`shizo docs getting_started`, "Agent
+instructions"). The exception
 is a reason about the setup, such as `… not attested` or `sandbox gate`: see "Command
 unexpectedly denied or asked".
 

@@ -1,12 +1,50 @@
-# Claude Code hook protocol
+# Claude Code
 
-`shizo` implements Claude Code's `PreToolUse` contract for the `Bash`
-matcher. Register the installed `shizo.sh` wrapper rather than invoking the
-binary directly — `shizo install claude-hook` does this for you, merging the
-entry into an existing settings file; the README contains the resulting
-settings shape. Claude Code reads agent skills only from `.claude/skills` and
-`~/.claude/skills`, so the companion setup and troubleshooting skill comes
-from `shizo install claude-skill [--global]` rather than `agents-skill`.
+shizo runs as Claude Code's `PreToolUse` hook for the `Bash` tool. This page is also the
+reference for the hook format that the [pi](PI.md) and [OpenCode](OPENCODE.md) plugins
+share.
+
+## Install
+
+```sh
+shizo install claude-hook            # .claude/settings.json in this project
+shizo install claude-hook --local    # .claude/settings.local.json
+shizo install claude-hook --global   # ~/.claude/settings.json
+```
+
+This adds the following to the settings file and keeps what is already there:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "/home/me/.shizo/engine/shizo.sh" }]
+      }
+    ]
+  }
+}
+```
+
+Always register `shizo.sh`, not the binary: the [wrapper](#wrapper) makes sure that a
+crash denies. `shizo install claude-skill` adds the [agent
+skill](GETTING_STARTED.md#agent-skill).
+
+Try the hook by hand, inside the sandbox:
+
+```console
+$ echo '{"tool_name":"Bash","cwd":"/home/me/app","tool_input":{"command":"git push"}}' \
+    | CLAUDE_PROJECT_DIR=/home/me/app ~/.shizo/engine/shizo.sh
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"denied by rule: deny git push ANY — pushing is left to the operator; commit locally and ask them to push"}}
+```
+
+### Auto mode
+
+If you use Claude Code's auto mode, set `CLAUDE_CODE_THRIFTY_SONIC=0`. Otherwise its
+system prompt tells the model to prefer `Bash` over `Read` and `Edit`, to save tokens.
+The model then tends to edit files with `python3` and similar commands, which shizo
+denies, and `/rewind` can't safely undo changes made through `Bash`.
 
 ## Input
 
@@ -14,90 +52,70 @@ The hook reads one JSON object from stdin:
 
 | Field | Purpose |
 | --- | --- |
-| `tool_input.command` | raw Bash source to evaluate |
-| `cwd` | base for relative commands and redirect containment; recorded in the decision log |
-| `project_dir` | project directory, sent by the pi and OpenCode plugins, which share this event; Claude Code does not send it |
-| `session_id` | decision-log correlation |
-| `tool_name` | sanity check after matcher selection |
+| `tool_input.command` | the command to check |
+| `cwd` | where it runs; base for relative paths and redirects |
+| `project_dir` | project directory, sent only by the pi and OpenCode plugins |
+| `session_id` | recorded in the log |
+| `tool_name` | not checked, since the `Bash` matcher already selects the tool |
 
-The [project directory](ARCHITECTURE.md#assumptions) selects the project tier.
-Without a `project_dir` field, it is the `CLAUDE_PROJECT_DIR` environment
-variable, which Claude Code sets for its hooks and keeps at the session's project
-when `cwd` moves. The field wins so that a plugin host started from a Claude Code
-session is not judged by that session's project.
+The [project directory](ARCHITECTURE.md#assumptions) selects the project tier. Without a
+`project_dir`, it is `CLAUDE_PROJECT_DIR`, which Claude Code sets for its hooks and
+which stays the same when `cwd` moves. The field wins, so that pi or OpenCode started
+from a Claude Code session isn't judged by that session's project.
 
-Malformed JSON and a missing or empty command deny. So does a project directory
-that is missing, empty, or relative; a `project_dir` that is present but unusable
-does not fall through to the environment variable. The policy then follows
-[`EVALUATION.md`](EVALUATION.md).
+Malformed JSON, a missing or empty command, and a project directory that is missing,
+empty, or relative deny. An unusable `project_dir` doesn't fall back to the variable.
 
 ### Outdated plugin copies
 
-The installed pi extension and OpenCode plugin are copies that upgrading shizo does
-not update. One that sends no `project_dir` is denied every command, with a reason
-naming the reinstall command. The exception is a pi or OpenCode started from inside
-a Claude Code session: the hook cannot tell such a call from Claude Code's own, so
-it uses the inherited `CLAUDE_PROJECT_DIR`, and that session's project rules apply.
-Re-running `shizo install` after an upgrade and restarting the harness avoids both.
+The pi extension and the OpenCode plugin are copies that an upgrade of shizo doesn't
+touch. A copy that sends no `project_dir` is denied every command, and the reason names
+the command to reinstall it. There is one exception: if pi or OpenCode was started from
+inside a Claude Code session, the hook can't tell the difference and uses that session's
+project rules. To avoid both, rerun `shizo install` after an upgrade and restart the
+harness.
 
-## Output modes
-
-The global [`returntype` directive](RULES.md#directives) controls output.
-
-In `decision` mode (the default), every result is emitted as:
+## Output
 
 ```json
 {
   "hookSpecificOutput": {
     "hookEventName": "PreToolUse",
     "permissionDecision": "allow|deny|ask",
-    "permissionDecisionReason": "<specific reason>"
+    "permissionDecisionReason": "<reason>"
   }
 }
 ```
 
-`allow` bypasses Claude Code's prompt, `ask` invokes it, and `deny` blocks with
-a reason. In `automode`, explicit allows and denials are still emitted, but an
-unmatched `ask` defers to Claude Code's classifier:
+The global [`returntype`](RULES.md#directives) directive decides what happens to
+unmatched commands:
 
-| Policy result | `decision` | `automode` |
-| --- | --- | --- |
-| deny | deny object | deny object |
-| allow | allow object | allow object |
-| unmatched | ask object | no decision |
+| Policy result | `decision` (default) | `automode` | Exit code |
+| --- | --- | --- | --- |
+| deny | deny | deny | 2 |
+| allow | allow | allow | 0 |
+| `ask` rule | ask | ask | 0 |
+| unmatched | ask | nothing; Claude Code's classifier decides | 0 |
 
-The binary represents a deliberate defer as the literal `defer`; `shizo.sh`
-converts it to empty stdout. This distinguishes defer from a crash inside the
-wrapper.
-
-## Exit status
-
-Claude Code blocks `PreToolUse` only on exit 2. Other failures, empty output,
-and invalid output can fail open, so `shizo` uses this contract:
-
-| Result | stdout | Exit |
-| --- | --- | --- |
-| deny | deny JSON | 2 |
-| allow or ask | decision JSON | 0 |
-| defer | `defer` | 0 |
-
-Exit 2 remains blocking even if Claude Code cannot parse the JSON body.
+`allow` skips Claude Code's prompt, `ask` shows it, and `deny` blocks the command and
+shows the reason to the agent. Claude Code blocks on exit code 2 even if it can't read
+the JSON.
 
 ## Wrapper
 
-`shizo.sh` reads stdin once, checks that `$HOME/.shizo/logs` is writable,
-runs `shizo hook pretooluse`, and accepts only these combinations:
+Claude Code only blocks on exit code 2 or a valid deny. Other failures would let the
+command through, so `shizo.sh` accepts exactly three results of `shizo hook pretooluse`:
 
-- exit 0 plus decision JSON: forward the JSON
-- exit 0 plus `defer`: emit nothing
-- exit 2 plus deny JSON: forward it and exit 2
-- anything else: emit a synthetic deny and exit 2
+| Result | Wrapper |
+| --- | --- |
+| exit 0 with JSON | passes it on |
+| exit 0 with the word `defer` | prints nothing, so Claude Code decides |
+| exit 2 with JSON | passes it on and exits 2 |
+| anything else | prints a deny and exits 2 |
 
-Stderr goes to `logs/shizo.log` for diagnosis. If logging is unavailable, the
-wrapper emits an actionable deny without running the policy. `SHIZO_DEBUG`
-additionally copies raw input to `logs/stdin.log`; it must remain disabled in
-normal use because command arguments may contain secrets.
+If `~/.shizo/logs` isn't writable, it denies without asking shizo. Error output goes to
+`logs/shizo.log`.
 
-The wrapper cannot intercept a Claude Code hook timeout, which therefore still
-fails open. Logs are writable by the sandboxed process and are not audit-grade.
-See [`ARCHITECTURE.md`](ARCHITECTURE.md#residual-risks).
+The wrapper can't stop Claude Code from dropping a hook that takes too long. The command
+then falls under Claude Code's own permissions; see [residual
+risks](ARCHITECTURE.md#residual-risks).

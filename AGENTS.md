@@ -17,9 +17,12 @@ verified is denied. When in doubt, deny — never widen behavior to make a case
 
 The `docs/` folder is the authoritative design reference — `ARCHITECTURE.md`
 (decisions, residual risks), `EVALUATION.md` (the ordered pipeline), `RULES.md`
-(the DSL), `CLAUDE_CODE_HOOKS.md` (the hook I/O contract), and per-harness
-notes in `CODEX.md`, `COPILOT.md`, `PI.md`, and `OPENCODE.md`. Update the
-relevant doc when you change the design. The original design plan is archived
+(the DSL), `ATTESTATION.md` (approving rules), `CLAUDE_CODE_HOOKS.md` (the hook
+I/O contract), and per-harness notes in `CODEX.md`, `COPILOT.md`, `PI.md`, and
+`OPENCODE.md`. For operators, `GETTING_STARTED.md`, `SANDBOX.md`, `CLI.md`, and
+`TROUBLESHOOTING.md` (denial reasons) sit beside them. `GLOSSARY.md` defines the
+terms; use them in docs, reasons, and issues. Update the relevant doc when you
+change the design, a command, or the text of a reason. The original design plan is archived
 under `plans/`.
 
 ## Build, test, install
@@ -150,6 +153,8 @@ agent skill.
   append "now mitigated" / "three historical vectors" / "as of v…" lists to
   existing prose; a reader who didn't see the diff should not be able to tell
   where old text ends and new text begins.
+- Every example in `README.md`, `docs/`, and `site/` shows what shizo really does. Run it
+  through `dist/shizo test --assume-sandboxed` before you write down its decision.
 - Write no comments by default, in tests too. If code needs one to be understood, rename
   or restructure it. A comment may stay if it states a fact about Bash, a harness, or a
   dependency that the code cannot show, cites the `docs/` section that explains a
