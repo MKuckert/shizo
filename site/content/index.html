@@ -34,30 +34,30 @@
             These are the results with the starter rules.
         </p>
         <div class="table-wrap">
-            <table>
-                <thead>
-                    <tr><th>Command</th><th>Decision</th><th>Why</th></tr>
+            <table role="table">
+                <thead role="rowgroup">
+                    <tr role="row"><th role="columnheader">Command</th><th role="columnheader">Decision</th><th role="columnheader">Why</th></tr>
                 </thead>
-                <tbody>
-                    <tr>
-                        <td><code>git status -sb</code></td>
-                        <td><span class="verdict allow">allow</span></td>
-                        <td>A rule allows <code>git status</code> with any arguments.</td>
+                <tbody role="rowgroup">
+                    <tr role="row">
+                        <td role="cell"><code>git status -sb</code></td>
+                        <td role="cell"><span class="verdict allow">allow</span></td>
+                        <td role="cell">A rule allows <code>git status</code> with any arguments.</td>
                     </tr>
-                    <tr>
-                        <td><code>git commit -m "fix"</code></td>
-                        <td><span class="verdict ask">ask</span></td>
-                        <td>No rule matches, so you are asked.</td>
+                    <tr role="row">
+                        <td role="cell"><code>git commit -m "fix"</code></td>
+                        <td role="cell"><span class="verdict ask">ask</span></td>
+                        <td role="cell">No rule matches, so you are asked.</td>
                     </tr>
-                    <tr>
-                        <td><code>git status &amp;&amp; git push</code></td>
-                        <td><span class="verdict deny">deny</span></td>
-                        <td>Each command in a chain is checked, and pushing is denied.</td>
+                    <tr role="row">
+                        <td role="cell"><code>git status &amp;&amp; git push</code></td>
+                        <td role="cell"><span class="verdict deny">deny</span></td>
+                        <td role="cell">Each command in a chain is checked, and pushing is denied.</td>
                     </tr>
-                    <tr>
-                        <td><code>eval "$CMD"</code></td>
-                        <td><span class="verdict deny">deny</span></td>
-                        <td>Nobody can tell in advance what it runs.</td>
+                    <tr role="row">
+                        <td role="cell"><code>eval "$CMD"</code></td>
+                        <td role="cell"><span class="verdict deny">deny</span></td>
+                        <td role="cell">Nobody can tell in advance what it runs.</td>
                     </tr>
                 </tbody>
             </table>

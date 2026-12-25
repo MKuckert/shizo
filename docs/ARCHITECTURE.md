@@ -135,7 +135,8 @@ through its parent directory. Unknown record versions deny.
   operator can remove one and accept the risk. Other wrappers, and tools that can start
   programs (`find -exec`, `ssh`, `docker`), are up to your rules. The Bash keyword
   `time` is syntax, and the command after it is checked.
-- **Unlisted flags.** `HAS` blocks only the flags you name.
+- **Unlisted flags.** `HAS` blocks only the flags you name, as you spell them. Many
+  programs also accept shortened long flags, such as `--recurs` for `--recursive`.
 - **Globs.** Rules match before Bash expands globs and `~`. `git reset --har[d]` becomes
   `--hard` once the agent has created a file of that name, and no `HAS` rule sees it.
   Globs stay allowed because ordinary commands need them. Only the safe builtins treat

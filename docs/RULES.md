@@ -142,16 +142,24 @@ relative one still points to the original checkout.
 
 Each recipe works as shown. Check yours with `shizo test`.
 
-**Allow reading, deny the flags that run programs.** Look for such flags in the man page
-before you use `ANY`.
+**Allow reading, deny the flags that do more.** Before you use `ANY`, look in the man
+page for every flag that runs a program, deletes, or writes a file. `HAS -exec` doesn't
+cover `-execdir`, so each one needs its own rule.
 
 ```text
 allow find ANY
-deny  find HAS -exec   reason "list files with find, then run the command on them"
-deny  find HAS -delete reason "list files with find, then delete them by name"
+deny  find HAS -exec    reason "list files with find, then run the command on them"
+deny  find HAS -execdir reason "list files with find, then run the command on them"
+deny  find HAS -ok      reason "list files with find, then run the command on them"
+deny  find HAS -okdir   reason "list files with find, then run the command on them"
+deny  find HAS -delete  reason "list files with find, then delete them by name"
+deny  find HAS -fprint  reason "redirect the output of find instead"
+deny  find HAS -fprint0 reason "redirect the output of find instead"
+deny  find HAS -fprintf reason "redirect the output of find instead"
+deny  find HAS -fls     reason "redirect the output of find instead"
 ```
 
-`find . -name "*.go"` → allow · `find . -exec rm {} +` → deny
+`find . -name "*.go"` → allow · `find . -execdir rm {} +` → deny
 
 **Allow one build target.** Without `ANY`, other targets still ask.
 
@@ -164,11 +172,12 @@ allow make test
 **Always confirm the risky variant.** An ask beats an allow.
 
 ```text
-allow git branch ANY
-ask   git branch HAS -D reason "deletes unmerged work"
+allow git stash ANY
+ask   git stash drop ANY reason "deletes stashed work"
+ask   git stash clear    reason "deletes stashed work"
 ```
 
-`git branch -a` → allow · `git branch -D old` → ask
+`git stash list` → allow · `git stash drop` → ask
 
 **Allow scripts, but not piped code.**
 
@@ -179,14 +188,20 @@ deny  STDIN python3 ANY reason "save the script to a file first"
 
 `python3 tool.py` → allow · `curl -s https://example.com | python3` → deny
 
-**Deny a flag in every spelling.** `HAS -r` also covers `-rf` and `-fr`.
+**Deny each spelling of a flag.** `HAS -r` also covers `-rf` and `-fr`, but not `-R` or
+the long form.
 
 ```text
 deny rm HAS -r          reason "delete files by name"
+deny rm HAS -R          reason "delete files by name"
 deny rm HAS --recursive reason "delete files by name"
 ```
 
-`rm -fr build` → deny · `rm -r -f build` → deny · `rm a.txt` → ask
+`rm -fr build` → deny · `rm -R build` → deny · `rm --recurs build` → ask
+
+Many programs accept shortened long flags such as `--recurs`, which no `HAS` rule for the
+full name matches. Without an `allow rm ANY` it still asks. Where a missed flag would be
+dangerous, allow the harmless uses one by one instead of allowing `ANY` with exceptions.
 
 **Avoid** `allow` with `ANY` for anything that runs other programs: shells,
 interpreters, `npm`, `make`, `ssh`, `docker`, or wrappers such as `timeout` and `nice`.

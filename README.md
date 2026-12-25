@@ -81,7 +81,7 @@ One rule per line, in `~/.shizo/global/rules` for all projects or in a project's
 ```text
 allow git log ANY                 # git log with any arguments
 allow make test                   # exactly this command
-ask   git branch HAS -D           # always confirm, even if a broader allow exists
+ask   git stash drop ANY          # always confirm, even if a broader allow exists
 deny  git push ANY reason "ask the operator to push"
 deny  STDIN python3 ANY           # python3 fed by a pipe or redirect
 ```
