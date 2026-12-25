@@ -80,6 +80,7 @@ Match which prefix?
 
 rule: allow git stash list ANY
 note: still denied: git HAS --ext-diff
+note: still denied: git HAS --output
 note: still denied: git HAS -c
 …
 after:
