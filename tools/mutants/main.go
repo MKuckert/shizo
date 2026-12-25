@@ -58,7 +58,7 @@ func run(dir string, only []string, w io.Writer) error {
 		return fmt.Errorf("compile: %w\n%s", err, out)
 	}
 
-	s := suite{bin: bin, dir: dir, tmp: tmp}
+	s := &suite{bin: bin, dir: dir, tmp: tmp, slow: map[string]bool{}}
 	if out, err := s.test("."); err != nil {
 		return fmt.Errorf("the tests must pass before bugs are planted: %w\n%s", err, out)
 	}
@@ -125,9 +125,12 @@ func plantPackage(dir, tmp string, only []string) (mutants []mutant, overlay str
 	return mutants, overlay, os.WriteFile(overlay, data, 0o600)
 }
 
-type suite struct{ bin, dir, tmp string }
+type suite struct {
+	bin, dir, tmp string
+	slow          map[string]bool
+}
 
-func (s suite) test(pattern string, env ...string) ([]byte, error) {
+func (s *suite) test(pattern string, env ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*testTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, s.bin, "-test.failfast", "-test.run", pattern, "-test.timeout", testTimeout.String())
@@ -137,9 +140,9 @@ func (s suite) test(pattern string, env ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-// coverage maps each mutant to the tests that reach it, the fast ones first. A
-// test may fail here, because recording costs memory.
-func (s suite) coverage() (map[int][]string, error) {
+// coverage maps each mutant to the tests that reach it, and notes the slow tests.
+// A test may fail here, because recording costs memory.
+func (s *suite) coverage() (map[int][]string, error) {
 	list := exec.Command(s.bin, "-test.list", "^Test")
 	list.Dir = s.dir
 	out, err := list.Output()
@@ -159,28 +162,31 @@ func (s suite) coverage() (map[int][]string, error) {
 		hits[i], errs[i] = strings.Fields(string(data)), err
 	})
 
-	order := make([]int, len(names))
-	for i := range order {
-		order[i] = i
-	}
-	slices.SortFunc(order, func(a, b int) int { return int(took[a] - took[b]) })
 	covering := map[int][]string{}
-	for _, i := range order {
+	for i, name := range names {
+		s.slow[name] = took[i] >= time.Second
 		for _, hit := range hits[i] {
 			id, err := strconv.Atoi(hit)
 			if err != nil {
 				return nil, err
 			}
-			covering[id] = append(covering[id], names[i])
+			covering[id] = append(covering[id], name)
 		}
 	}
 	return covering, errors.Join(errs...)
 }
 
-// survives runs the fast half of the tests first, since one failure is enough.
-func (s suite) survives(id int, tests []string) bool {
-	half := (len(tests) + 1) / 2
-	for _, group := range [][]string{tests[:half], tests[half:]} {
+// survives runs the slow tests last, since one failure is enough.
+func (s *suite) survives(id int, tests []string) bool {
+	var fast, slow []string
+	for _, t := range tests {
+		if s.slow[t] {
+			slow = append(slow, t)
+		} else {
+			fast = append(fast, t)
+		}
+	}
+	for _, group := range [][]string{fast, slow} {
 		if len(group) == 0 {
 			continue
 		}
