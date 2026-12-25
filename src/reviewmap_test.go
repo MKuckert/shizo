@@ -28,7 +28,6 @@ var unmarked = []string{
 	"/.opencode/skills",
 	"/cmd/ssg/main.go",
 	"/conf/editor/",
-	"/tools/pathaudit.sh",
 	"/tools/agentloop/links.go",
 	"/src/cli.go",
 	"/src/color.go",
