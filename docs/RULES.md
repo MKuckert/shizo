@@ -99,8 +99,9 @@ end of the rule. Inside double quotes, put a backslash before `"`, `$`, `` ` ``,
 
 ## Directives
 
-Directives stand before the first rule. These go into the global tier. In a project tier
-they are ignored and logged, apart from `trust` under `project-trust under-cwd`.
+Directives go into the global tier, before the first rule. Only
+[`default deny`](#unattended-projects) belongs in a project tier instead. All others are
+ignored and logged there, apart from `trust` under `project-trust under-cwd`.
 
 | Directive | Values | Effect |
 | --- | --- | --- |
@@ -110,8 +111,7 @@ they are ignored and logged, apart from `trust` under `project-trust under-cwd`.
 | `project-trust` | `off` (default), `under-cwd` | Whether projects may trust directories of their own |
 | `returntype` | `decision` (default), `automode` | `automode` leaves unmatched commands to the harness instead of asking |
 
-Every directive except `trust` may appear only once. The only directive of the project
-tier's own is [`default deny`](#unattended-projects).
+Every directive except `trust` may appear only once.
 
 ### Project tools
 

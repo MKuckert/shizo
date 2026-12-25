@@ -43,7 +43,8 @@ trust /usr/sbin
 # - Use HAS to match a command that has a specific argument anywhere in the argument list.
 # - End a deny or ask rule with reason "<text>" to tell the agent (or whoever confirms
 #   the prompt) why and what to do instead.
-# A deny rule takes precedence over an allow rule, and any unmatched command yields ask.
+# A deny rule takes precedence over an allow rule, and any unmatched command yields ask
+# (or deny, see above).
 
 # git runs commands named in the config of the repository it finds
 # (core.fsmonitor), and the agent can plant a repository in any directory it can

@@ -109,8 +109,10 @@ through its parent directory. Unknown record versions deny.
 
 - **Project trust.** The hash includes every `trust` line that takes effect, so adding
   one breaks it. An ignored line grants nothing and is left out.
-- **Default deny.** The hash includes the directive only where it is present: removing it
-  breaks the attestation, and tiers without it keep theirs.
+- **Default deny.** The hash includes the directive only where it is present: removing the
+  line breaks the attestation, and tiers without it keep theirs. A `.shizo` that is
+  deleted as a whole counts as no project tier, so its denies, this one included, rely on
+  the sandbox to keep the file in place.
 - **Merging drafts.** `edit --merge` writes rules that an agent may have drafted, so the
   confirmation must cover exactly what is written. It reads the draft and the tier once,
   shows the change with hidden characters spelled out, and records the approval from

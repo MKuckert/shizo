@@ -208,7 +208,7 @@ func (cl *cmdLog) applyRules(cfg *config, shown string) {
 		return
 	}
 	unmatched := segmentReason{text: "no rule matches: " + shown}
-	if cfg.unmatched == verbDeny {
+	if cfg.unmatchedVerb == verbDeny {
 		unmatched.reason = defaultDenyReason
 		cl.settle(kindDeny, unmatched)
 		return

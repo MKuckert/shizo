@@ -125,7 +125,6 @@ Details: `shizo docs sandbox`.
 A malformed line anywhere fails the **whole** tier → every command denied.
 A project tier can add denies and asks, and its allows can turn an unmatched
 command into `allow`, but nothing in it overrides a global `deny`.
-With `default deny` it denies every unmatched command.
 The project directory is where the session was started. Its tier applies for the
 whole session, whatever the command's `cwd`; a `.shizo` in a subdirectory,
 worktree, or additional directory is not read unless the session starts there.

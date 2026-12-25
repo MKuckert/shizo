@@ -45,8 +45,8 @@ One line that allows, asks for, or denies the commands it matches.
 _Avoid_: permission, pattern
 
 **Directive**:
-One line that configures shizo itself, such as `trust` or `sandbox`. They belong in the
-**global tier**, apart from a **project trust** and **default deny**.
+One line that configures shizo itself, such as `trust` or `sandbox`. It belongs in the
+**global tier**, unless it is a **project trust** or **default deny**.
 
 **Tier**:
 A file of **rules**, either global or project.
