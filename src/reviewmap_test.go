@@ -29,6 +29,7 @@ var unmarked = []string{
 	"/cmd/ssg/main.go",
 	"/conf/editor/",
 	"/tools/agentloop/links.go",
+	"/tools/mutants/",
 	"/src/cli.go",
 	"/src/color.go",
 	"/src/docs.go",

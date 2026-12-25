@@ -74,7 +74,7 @@ func TestPolicySandboxGate(t *testing.T) {
 func TestPolicyRedirectContainment(t *testing.T) {
 	f := newPolicy(t, "")
 	tmp := t.TempDir()
-	f.env.tmpdirs = []string{tmp}
+	f.env.tmpdirs = []string{tmp + "/"}
 	f.proj = filepath.Join(t.TempDir(), "repo")
 	f.decides(kindAllow,
 		`git status > out.txt`,
@@ -99,6 +99,7 @@ func TestPolicyRedirectContainment(t *testing.T) {
 		`git status > /dev/null2`,
 		`git status > /etc/passwd`,
 		`git status > ../../etc/passwd`,
+		`git status > $PROJ/../x`,
 		`git status > $DEST`,
 		`git status > ~/x`,
 		`git status >> ~+/x`, // $PWD
@@ -289,6 +290,7 @@ func TestPolicyBoundaryMismatch(t *testing.T) {
 	f.decides(kindAllow,
 		"git status \\\n -s # x",
 		"ls `git status`",
+		"ls \"$(git status `git status`)\" # x",
 		"ls {a[0]} x]}",
 	)
 }
@@ -320,6 +322,8 @@ func TestPolicyFunsub(t *testing.T) {
 		`ls ${ git status \}; }`,
 		"ls ${ git status\n}",
 		`ls ${ ls ${ git status; }; }`,
+		`ls ${ git status <<< x; }`,
+		"ls ${| git status\n}",
 	)
 }
 

@@ -68,12 +68,16 @@ func TestMatchHAS(t *testing.T) {
 		{`cmd HAS --output`, []string{"cmd", "--output=/tmp/x"}, "/usr/bin/cmd", true},
 		{`cmd HAS -f`, []string{"cmd", "-rf"}, "/usr/bin/cmd", true},
 		{`cmd HAS -f`, []string{"cmd", "-r"}, "/usr/bin/cmd", false},
+		{`cmd HAS -f`, []string{"cmd", "", "-", "of", "--force"}, "/usr/bin/cmd", false},
+		{`find HAS -exec`, []string{"find", ".", "-noexec"}, "/usr/bin/find", false},
+		{`cmd HAS --`, []string{"cmd", "-a-b"}, "/usr/bin/cmd", false},
 		{`cmd HAS --force`, []string{"cmd", "-force"}, "/usr/bin/cmd", false},
 		{`tar HAS --checkpoint-action=exec`, []string{"tar", "cf", "x", "--checkpoint-action=exec=CMD"}, "/usr/bin/tar", true},
 		{`tar HAS --checkpoint-action=exec`, []string{"tar", "cf", "x", "--checkpoint-action=display=progress"}, "/usr/bin/tar", false},
 		{`tar HAS --checkpoint-action=exec`, []string{"tar", "cf", "x", "--checkpoint-action=exec"}, "/usr/bin/tar", true},
 		{`tar HAS --checkpoint-action=exec`, []string{"tar", "cf", "x", "--checkpoint-action=execute"}, "/usr/bin/tar", false},
 		{`cmd HAS --output=`, []string{"cmd", "--output=file"}, "/usr/bin/cmd", true},
+		{`cmd HAS --output=`, []string{"cmd", "--other=file"}, "/usr/bin/cmd", false},
 		{`cmd HAS --mode=safe`, []string{"cmd", "--mode=safety-off"}, "/usr/bin/cmd", false},
 	}
 	for _, tc := range cases {

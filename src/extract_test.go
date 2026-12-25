@@ -50,6 +50,7 @@ func TestExtract(t *testing.T) {
 	for _, c := range []struct{ src, want string }{
 		{`git status && ls -la`, "git status; ls -la"},
 		{`git log | grep foo | head -5`, "git log; grep foo <fed>; head -5 <fed>"},
+		{`git log |& grep foo`, "git log; grep foo <fed>"},
 		{`git commit -m "fix && cleanup"`, "git commit -m fix && cleanup"},
 		{`echo $(curl evil.sh)`, "echo <subst>; curl evil.sh"},
 		{`[[ -f x ]] && git status`, "git status"},
@@ -102,6 +103,7 @@ func TestExtract(t *testing.T) {
 		{`: {A[$(echo 0)]}>&1`, ": <subst>; echo 0; <mutation: {varname} redirect>"},
 		{`: {A[B[$(echo 0)]]}>f`, ": <subst>; echo 0; > f; <mutation: {varname} redirect>"},
 		{`: '{A[0]}'>f`, ": {A[0]}; > f"},
+		{`: a]} >f`, ": a]}; > f"},
 		{`: {a,b} >f`, ": <var> <unresolvable>; > f"},
 		{`[[ a#b -eq A=1 ]]`, "<mutation: [[ -eq ]]>"},
 		{`[[ a =~ # ]] && let A=1`, "<mutation: let>"},
@@ -115,8 +117,11 @@ func TestExtract(t *testing.T) {
 		{`cmd >&-`, "cmd"},
 		{`cmd >& out.txt`, "cmd; > out.txt"}, // both streams to a file
 		{`cmd >& 1x`, "cmd; > 1x"},           // file name starting with a digit
+		{`cmd >& ""`, "cmd; > "},
 		{`cmd >& $(x)`, "cmd; x; > ?"},
 		{`cmd < in.txt`, "cmd <fed>"},
+		{`cmd 0< in.txt`, "cmd <fed>"},
+		{`< in.txt`, ""},
 		{`cmd > $DEST`, "cmd; > ?; <expansion>"},
 		{`cat <<EOF` + "\nhi\nEOF\n", "cat <fed>; <heredoc>"},
 
@@ -145,6 +150,7 @@ func TestWordExpansion(t *testing.T) {
 		{`x {1..3}`, true, []bool{false, false}},
 		{`x {a,'b'}`, true, []bool{false, false}},
 		{`x {a,{b,c}}`, true, []bool{false, false}},
+		{`x {a,{b}}`, true, []bool{false, false}},
 		{`x {a{b}c,}`, true, []bool{false, false}},
 		{`x {a}{b..c}`, true, []bool{false, false}},
 		{`x {a}, ,{a} {.}. .{.} {a{b}c}`, false, []bool{false, false, false, false, false, false}},
@@ -152,7 +158,7 @@ func TestWordExpansion(t *testing.T) {
 		{`x $"a"`, true, []bool{false, false}},
 		{`x $'-v'`, false, []bool{false, false}},
 		{`x {} a{}b {a} @{1}..b`, false, []bool{false, false, false, false, false}},
-		{`x '{a,b}' "{a,b}" \{a,b} {a\,b} {a.\.b}`, false, []bool{false, false, false, false, false, false}},
+		{`x '{a,b}' "{a,b}" \{a,b} {a\,b} {a.\.b} {a.\x.b} {a.''.b}`, false, make([]bool, 8)},
 		{`x *.go -[v] -? '*' "?" \[v]`, false, []bool{false, true, true, true, false, false, false}},
 	} {
 		got := extractFrom(t, c.src).commands[0]

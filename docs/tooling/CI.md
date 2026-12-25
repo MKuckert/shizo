@@ -1,7 +1,32 @@
 # Continuous Integration
 
-CI runs on GitHub Actions (`.github/workflows/ci.yml`): `make test` on every
-push and pull request, the site deploy on `main`, and a release on `v*` tags.
+CI runs on GitHub Actions (`.github/workflows/ci.yml`): `make test` and
+`make complexity` on every pull request and push to `main`, the site deploy on
+`main`, and a release on `v*` tags. Mutation testing runs weekly.
+
+## Complexity limit
+
+`make complexity` fails when a function outside the tests has a cognitive
+complexity above the limit in the `Makefile`, measured by
+[gocognit](https://github.com/uudashr/gocognit). The number grows with every
+branch, and faster when branches are nested. The limit is that of the worst
+function today, so new code cannot get worse. Lower it when that function gets
+simpler, and split a function rather than raise it.
+
+## Mutation testing
+
+`make mutants` shows what the tests would not notice. It plants small bugs in
+`src/`, one at a time: a condition that is always true or always false, or a
+statement that is missing. Then it runs the tests that reach the spot. The list it
+prints names every bug that no test failed on. The sources stay as they are, because
+the bugs exist only in the compiled test binary (`tools/mutants`).
+
+`.github/workflows/mutants.yml` runs it every week and on demand, and puts the list
+in the job summary. It never fails because of a missed bug: some change nothing that
+matters, such as a shortcut that only saves time. Read the list for the files marked
+`critical` in `.reviewmap.json` first, and add a test case where a missed bug could
+loosen the gate. After a change to a gate file, `make mutants FILES="policy.go
+match.go"` checks only those files. Like the tests, it needs a non-root user.
 
 ## Review Map
 
