@@ -82,6 +82,7 @@ func plant(file string, src []byte, first int) ([]byte, []mutant, error) {
 		}
 	}
 
+	slices.SortStableFunc(p.mutants, func(a, b mutant) int { return cmp.Compare(a.line, b.line) })
 	slices.SortStableFunc(p.insertions, func(a, b insertion) int { return cmp.Compare(a.at, b.at) })
 	var out []byte
 	last := 0
