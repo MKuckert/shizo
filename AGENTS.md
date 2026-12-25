@@ -26,6 +26,8 @@ under `plans/`.
 
 ```sh
 make test         # go test -count=1 ./... from the repo root  — run before every commit
+make complexity   # fails on a function that is too complex; also runs in CI
+make mutants FILES=match.go   # bugs in match.go that the tests would miss
 make build        # -> dist/shizo
 make install      # installs to $HOME/.shizo (never clobbers rules)
 make install PREFIX=/tmp/x   # install elsewhere for verification
@@ -118,6 +120,7 @@ agent skill.
 | `pi-shizo.ts`    | pi extension source; embedded in the binary for `shizo install pi-extension` |
 | `opencode-shizo.js` | OpenCode plugin source (dual 1.x/2.x); embedded in the binary for `shizo install opencode-plugin` |
 | `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
+| `tools/mutants/` | plants small bugs in `src/` and lists those the tests miss; `make mutants` (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
 | `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; keep gate code apart from CLI and display code (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |

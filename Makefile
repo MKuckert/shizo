@@ -15,7 +15,7 @@ PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64
 
 SSG_SRC := cmd/ssg
 
-.PHONY: build release test install clean site
+.PHONY: build release test complexity mutants install clean site
 
 build:
 	mkdir -p "$(DIST)"
@@ -36,6 +36,14 @@ release: clean
 # -count=1: the review map test reads the git index, which the test cache ignores.
 test:
 	go test -count=1 ./...
+
+# Lower the limit when the worst function gets simpler (docs/tooling/CI.md).
+complexity:
+	go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 25 -test=false src tools cmd
+
+# FILES="policy.go match.go" tests only those files.
+mutants:
+	@go run ./tools/mutants src $(FILES)
 
 install: build
 	mkdir -p "$(ENGINE)" "$(GLOBAL)" "$(PREFIX)/logs" "$(PREFIX)/attestations"
