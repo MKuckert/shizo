@@ -128,9 +128,9 @@ func TestRunAttestDiff(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		change  func(f *fixture)
-		args    string // in place of the project tier
+		args    string
 		rc      int
-		out     string // its end
+		out     string
 		errPart string
 	}{
 		{name: "unchanged"},

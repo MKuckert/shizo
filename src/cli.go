@@ -86,7 +86,6 @@ func runCommand(args []string, c cli) int {
 	return cmd.run(&c, args)
 }
 
-// A cli is one run of an operator command.
 type cli struct {
 	name, usage    string
 	stdin          io.Reader
@@ -105,21 +104,18 @@ func (c *cli) fail(err error) int {
 
 var errInSandbox = errors.New("this command must be run outside the sandbox")
 
-// A flagFunc handles its flag and returns how many of the arguments after it it took.
 type flagFunc func(rest []string) (int, error)
 
 func on(b *bool) flagFunc {
 	return func([]string) (int, error) { *b = true; return 0, nil }
 }
 
-// argSpec describes a command line. noun is what an error calls an unknown flag.
 type argSpec struct {
 	flags map[string]flagFunc
 	max   int
 	noun  string
 }
 
-// parse returns the arguments that are no flags. With done, the command ends with rc.
 func (c *cli) parse(args []string, spec argSpec) (rest []string, rc int, done bool) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -147,7 +143,6 @@ func (c *cli) parse(args []string, spec argSpec) (rest []string, rc int, done bo
 
 func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }
 
-// flagSet is for the commands that take Go's flag syntax, such as -cwd=DIR.
 func (c *cli) flagSet() *flag.FlagSet {
 	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	fs.SetOutput(c.stderr)

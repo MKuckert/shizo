@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-// The fixture's stdin panics when read.
 func TestRunHelp(t *testing.T) {
 	f := newFixture(t)
 	const overview = "usage: shizo [command]"

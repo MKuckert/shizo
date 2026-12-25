@@ -16,7 +16,6 @@ func (f *fixture) record(global bool) attestRecord {
 	return rec
 }
 
-// tamper changes a field of the record, or its rules.
 func (f *fixture) tamper(global bool, field, value string) {
 	f.Helper()
 	rec := f.record(global)
@@ -62,7 +61,7 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 	for _, c := range []struct {
 		name   string
 		change func(f *fixture)
-		want   string // "" loads
+		want   string
 	}{
 		{"attested", func(f *fixture) {}, ""},
 		{"global not attested", func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, "run `shizo attest --global`"},

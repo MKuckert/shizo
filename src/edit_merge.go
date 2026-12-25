@@ -34,7 +34,6 @@ func confirm(in io.Reader, stdout io.Writer, question string) bool {
 	return false
 }
 
-// mergeIntoTier reports errors as those of `shizo edit`, also when `shizo add` runs it.
 func (c *cli) mergeIntoTier(tier tierFile, draft string) int {
 	tier.path = tier.abs
 	if err := c.confirmMerge(tier, draft); err != nil {

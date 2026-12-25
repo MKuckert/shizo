@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// editor writes a script and returns its path.
 func (f *fixture) editor(body string) string {
 	f.Helper()
 	mkExe(f.T, f.root, "editor.sh")

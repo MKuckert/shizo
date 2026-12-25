@@ -222,7 +222,7 @@ func TestRunAddNoTerminal(t *testing.T) {
 func TestRunAddUnattested(t *testing.T) {
 	for global, warn := range map[string]bool{
 		"sandbox nono\ntrust $BIN\nallow git log\n": true,
-		"sandbox dangerously-none\ntrust $BIN\n":    false, // needs no record
+		"sandbox dangerously-none\ntrust $BIN\n":    false,
 	} {
 		f := newAdd(t, "", "deny git log\n")
 		f.write(true, global)

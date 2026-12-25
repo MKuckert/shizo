@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// A tokKind is the keyword's spelling in a rule.
 type tokKind string
 
 const (
@@ -31,7 +30,6 @@ const (
 	verbDeny  = "deny"
 )
 
-// A deny wins over an ask, and an ask over an allow.
 var verbsByPrecedence = []string{verbDeny, verbAsk, verbAllow}
 
 type rule struct {
@@ -43,7 +41,6 @@ type rule struct {
 	stdinOnly bool
 }
 
-// format spells the rule's matcher, without verb and reason.
 func (r rule) format(quote func(string) string) string {
 	var parts []string
 	if r.stdinOnly {
@@ -59,7 +56,6 @@ func (r rule) format(quote func(string) string) string {
 	return strings.Join(parts, " ")
 }
 
-// split cuts the tokens at the rule's ANY or HAS; rest starts with it.
 func (r rule) split() (head, rest []ruleToken) {
 	i := slices.IndexFunc(r.tokens, func(t ruleToken) bool { return t.kind != tokLiteral })
 	if i < 0 {

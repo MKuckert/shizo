@@ -15,7 +15,6 @@ func newTest(t *testing.T, global, project string) *fixture {
 	return f
 }
 
-// logged is the JSON output of the last run.
 func (f *fixture) logged() logLine {
 	f.Helper()
 	var line logLine

@@ -21,7 +21,7 @@ func TestValidateFile(t *testing.T) {
 	for _, c := range []struct {
 		name, body string
 		sc         tierScope
-		want       []string // "line level: part of the message", all findings in order
+		want       []string
 	}{
 		{"clean", "returntype decision\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY\nask rm HAS -rf\n", global, nil},
 		{"no sandbox", "trust $BIN\nallow ls ANY\n", global, []string{"0 error: global tier must declare a sandbox directive"}},
@@ -90,7 +90,7 @@ func TestRunValidate(t *testing.T) {
 	f.run(1, "unreadable", "", "validate")
 	f.run(2, "", "", "validate", "--bogus")
 	good := writeFile(t, f.root, "good", "sandbox nono\nallow ls ANY\n")
-	f.run(0, "", "", "validate", good) // only the named file, not the missing global tier
+	f.run(0, "", "", "validate", good)
 
 	f.write(true, "sandbox nono\nallow ls ANY\n")
 	f.run(0, "$PROJ/.shizo: not present, skipped\n0 error(s), 0 warning(s)\n", "", "validate")

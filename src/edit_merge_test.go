@@ -35,7 +35,6 @@ func newMergeFixture(t *testing.T) *fixture {
 	return f
 }
 
-// merge runs edit --merge; before runs while it waits for the answer.
 func (f *fixture) merge(rc int, out, err, draft, answer string, before func(), args ...string) {
 	f.Helper()
 	writeFile(f.T, f.root, "draft", draft)
@@ -45,7 +44,6 @@ func (f *fixture) merge(rc int, out, err, draft, answer string, before func(), a
 	f.run(rc, out, err, append([]string{"edit", "--merge", f.root + "/draft"}, args...)...)
 }
 
-// holds checks a tier; "" is a missing or empty one.
 func (f *fixture) holds(global bool, want string) {
 	f.Helper()
 	got, err := os.ReadFile(f.tier(global).path)

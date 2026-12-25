@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// project is nil without a project tier.
 func verifyAttestation(global, project *config, projectPath, root string) error {
 	if isSandbox() {
 		if ok, detail := probeStoreReadOnly(attestDirIn(root)); !ok {
@@ -83,9 +82,8 @@ func tryCreate(path string, flag int) error {
 	return err
 }
 
-// A tierFile is the rule file an operator command works on.
 type tierFile struct {
-	path   string // as given
+	path   string
 	abs    string
 	global bool
 }
@@ -95,7 +93,6 @@ func newTierFile(path string, global bool) (tierFile, error) {
 	return tierFile{path, abs, global}, err
 }
 
-// operatorTier is the global tier, or the project tier of the current directory.
 func operatorTier(global bool) (tierFile, error) {
 	if global {
 		return newTierFile(globalRulesPath(), true)

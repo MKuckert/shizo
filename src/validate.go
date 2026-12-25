@@ -76,7 +76,7 @@ func validateFile(file, content string, sc tierScope) []finding {
 	var out []finding
 	add := func(line int, lvl level, msg string) { out = append(out, finding{file, line, lvl, msg}) }
 
-	ruleLine := map[string]int{} // by text, the last line that has it
+	ruleLine := map[string]int{}
 	trustLine := map[string]int{}
 	seen := map[string]int{}
 	for i, line := range strings.Split(content, "\n") {
@@ -122,7 +122,6 @@ func validateFile(file, content string, sc tierScope) []finding {
 	return out
 }
 
-// lintRule lists why the rule has no effect.
 func lintRule(r rule, cfg *config) []string {
 	var out []string
 	if r.tokens[0].kind == tokLiteral {

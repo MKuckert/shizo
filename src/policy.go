@@ -72,7 +72,6 @@ func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	return Outcome{kind, cmp.Or(reason, "all commands allowed")}, logs
 }
 
-// analyze returns a reason if no rule can make the command safe.
 func analyze(command string) (ex extraction, deny string) {
 	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
 	if err != nil {

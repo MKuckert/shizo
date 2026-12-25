@@ -11,7 +11,6 @@ import (
 	"testing"
 )
 
-// newHook is an attested install as the hook sees it: sandboxed, the store read-only.
 func newHook(t *testing.T, global, project string) *fixture {
 	t.Helper()
 	// Root bypasses file permissions, so chmod can't simulate a read-only
@@ -194,7 +193,7 @@ func TestHookEndToEnd(t *testing.T) {
 		h                Harness
 		in               string
 		rc               int
-		decision, reason string // the end of the reason
+		decision, reason string
 	}{
 		{claudeHarness{}, bash("git status"), 0, "allow", ""},
 		{claudeHarness{}, bash("git reset --hard"), 2, "deny", deny},
@@ -229,7 +228,6 @@ func TestHookAutomode(t *testing.T) {
 	}
 }
 
-// Codex reads the decision only on exit 0 (docs/CODEX.md "Decisions").
 func TestHookPreflightDenies(t *testing.T) {
 	for name, breakIt := range map[string]func(f *fixture){
 		"no home directory": func(f *fixture) { swap(f.T, &hookRootFn, func() string { return "" }) },

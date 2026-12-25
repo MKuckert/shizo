@@ -84,8 +84,6 @@ func extract(f *syntax.File) extraction {
 	return ex
 }
 
-// stdinFedCalls finds the commands that a pipe or a redirect feeds, directly or
-// as a part of a compound command.
 func stdinFedCalls(f *syntax.File) (direct, inCompound map[*syntax.CallExpr]bool) {
 	direct, inCompound = map[*syntax.CallExpr]bool{}, map[*syntax.CallExpr]bool{}
 	feed := func(cmd syntax.Command) {
@@ -116,8 +114,6 @@ func stdinFedCalls(f *syntax.File) (direct, inCompound map[*syntax.CallExpr]bool
 	return direct, inCompound
 }
 
-// envMutation names the construct if n itself may set a variable. Expansions,
-// which may assign too, have their own check.
 func envMutation(n syntax.Node) string {
 	switch x := n.(type) {
 	case *syntax.DeclClause:
