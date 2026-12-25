@@ -147,7 +147,7 @@ func (s *suite) test(pattern string, env ...string) ([]byte, error) {
 }
 
 func (s *suite) coverage() (map[int][]string, error) {
-	list := exec.Command(s.bin, "-test.list", "^Test")
+	list := exec.Command(s.bin, "-test.list", "^(Test|Fuzz|Example)")
 	list.Dir = s.dir
 	out, err := list.Output()
 	if err != nil {
@@ -160,11 +160,17 @@ func (s *suite) coverage() (map[int][]string, error) {
 	parallelFor(len(names), func(i int) {
 		file := filepath.Join(s.tmp, "hits-"+names[i])
 		start := time.Now()
-		s.test("^"+names[i]+"$", envHits+"="+file)
+		_, err := s.test("^"+names[i]+"$", envHits+"="+file)
 		took[i] = time.Since(start)
+		if err != nil {
+			errs[i] = s.passesAlone(names[i])
+		}
 		data, err := os.ReadFile(file)
-		hits[i], errs[i] = strings.Fields(string(data)), err
+		hits[i], errs[i] = strings.Fields(string(data)), errors.Join(errs[i], err)
 	})
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
 
 	covering := map[int][]string{}
 	for i, name := range names {
@@ -177,7 +183,14 @@ func (s *suite) coverage() (map[int][]string, error) {
 			covering[id] = append(covering[id], name)
 		}
 	}
-	return covering, errors.Join(errs...)
+	return covering, nil
+}
+
+func (s *suite) passesAlone(name string) error {
+	if out, err := s.test("^" + name + "$"); err != nil {
+		return fmt.Errorf("%s must also pass on its own: %w\n%s", name, err, out)
+	}
+	return nil
 }
 
 func (s *suite) survives(id int, tests []string) (bool, error) {

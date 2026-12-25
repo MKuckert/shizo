@@ -42,11 +42,6 @@ func planted(id int) bool {
 	}
 	return id == plantedID
 }
-
-func plantedIf(forceTrue, forceFalse int, v bool) bool {
-	t, f := planted(forceTrue), planted(forceFalse)
-	return t || !f && v
-}
 `
 
 type insertion struct {
@@ -131,7 +126,7 @@ func (p *planter) condition(e ast.Expr) {
 			return
 		}
 	}
-	p.wrap(e, fmt.Sprintf("plantedIf(%d, %d, ", p.add(e, "true"), p.add(e, "false")), ")")
+	p.wrap(e, fmt.Sprintf("(planted(%d) || !planted(%d) && (", p.add(e, "true"), p.add(e, "false")), "))")
 }
 
 func (p *planter) statements(list []ast.Stmt) {

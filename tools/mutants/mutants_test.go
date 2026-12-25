@@ -48,17 +48,12 @@ func TestPlant(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	dir := t.TempDir()
-	write := func(name, content string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	const source = "package p\n\nfunc small(n int) bool {\n\tif n < 10 {\n\t\treturn true\n\t}\n\treturn false\n}\n"
-	write("go.mod", "module p\n\ngo 1.27\n")
-	write("p.go", source)
-	write("q.go", "package p\n\nfunc unused(a bool) bool { return a || a }\n")
-	write("p_test.go", "package p\n\nimport \"testing\"\n\nfunc TestSmall(t *testing.T) {\n\tif !small(1) {\n\t\tt.Fail()\n\t}\n}\n")
+	writeModule(t, dir, map[string]string{
+		"p.go":      source,
+		"q.go":      "package p\n\nfunc unused(a bool) bool { return a || a }\n",
+		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestSmall(t *testing.T) {\n\tif !small(1) {\n\t\tt.Fail()\n\t}\n}\n",
+	})
 
 	check := func(want string, only ...string) {
 		t.Helper()
@@ -78,7 +73,7 @@ func TestRun(t *testing.T) {
 	if err := run(dir, []string{"none.go"}, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "no file none.go") {
 		t.Errorf("unknown file: %v", err)
 	}
-	write("p.go", strings.Replace(source, "10", "0", 1))
+	writeModule(t, dir, map[string]string{"p.go": strings.Replace(source, "10", "0", 1)})
 	if err := run(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "must pass") {
 		t.Errorf("failing tests: %v", err)
 	}
@@ -88,5 +83,53 @@ func TestSurvivesNeedsARun(t *testing.T) {
 	s := &suite{bin: "/no/such/tests", dir: t.TempDir()}
 	if _, err := s.survives(1, []string{"TestSmall"}); !errors.Is(err, errNotStarted) {
 		t.Errorf("tests that cannot start must not count as noticing a bug: %v", err)
+	}
+}
+
+func TestRunUsesFuzzSeedsAndExamples(t *testing.T) {
+	dir := t.TempDir()
+	writeModule(t, dir, map[string]string{
+		"p.go": "package p\n\nimport \"fmt\"\n\nfunc small(n int) bool { return n < 10 }\n\nfunc hello() {\n\tfmt.Println(\"hi\")\n}\n",
+		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc FuzzSmall(f *testing.F) {\n\tf.Add(1, true)\n\tf.Add(20, false)\n" +
+			"\tf.Fuzz(func(t *testing.T, n int, want bool) {\n\t\tif small(n) != want {\n\t\t\tt.Fail()\n\t\t}\n\t})\n}\n\n" +
+			"func Example_hello() {\n\thello()\n\t// Output: hi\n}\n",
+	})
+	var out strings.Builder
+	if err := run(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 3 of 3 ") {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+}
+
+func TestRunForcesConditionsWithoutEvaluating(t *testing.T) {
+	dir := t.TempDir()
+	writeModule(t, dir, map[string]string{
+		"p.go":      "package p\n\nvar calls int\n\nfunc called() bool { calls++; return true }\n\nfunc f() {\n\tif called() {\n\t\treturn\n\t}\n}\n",
+		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif f(); calls != 1 {\n\t\tt.Fail()\n\t}\n}\n",
+	})
+	var out strings.Builder
+	if err := run(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 2 of 2 ") {
+		t.Errorf("%v\n%s", err, out.String())
+	}
+}
+
+func TestRunRejectsTestsThatDependOnEachOther(t *testing.T) {
+	dir := t.TempDir()
+	writeModule(t, dir, map[string]string{
+		"p.go": "package p\n\nvar ready bool\n\nfunc prepare() {\n\tready = true\n}\n",
+		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { prepare() }\n\n" +
+			"func TestB(t *testing.T) {\n\tif !ready {\n\t\tt.Fail()\n\t}\n}\n",
+	})
+	if err := run(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "TestB must also pass on its own") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func writeModule(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	files["go.mod"] = "module p\n\ngo 1.27\n"
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
