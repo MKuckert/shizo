@@ -1,8 +1,12 @@
 package main
 
 import (
+	"cmp"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
+	"strings"
 )
 
 var version = "dev"
@@ -36,68 +40,114 @@ Rules live in $SHIZO_DIR (default ~/.shizo): the global
 tier under global/rules, an optional per-project tier at <project dir>/.shizo.
 See docs/RULES.md. Run "shizo help <command>" for per-command usage.`
 
-func runCommand(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) > 0 {
-		switch args[0] {
-		case "--version", "-v":
-			fmt.Fprintln(stdout, "shizo "+version)
-			return 0
-		case "help", "--help", "-h", "-?":
-			return runHelp(args[1:], stdout)
-		case "validate":
-			return runValidate(args[1:], stdout, stderr)
-		case "attest":
-			return runAttest(args[1:], stdout, stderr)
-		case "add":
-			return runAdd(args[1:], stdout, stderr)
-		case "edit":
-			return runEdit(args[1:], stdout, stderr)
-		case "test":
-			return runTest(args[1:], stdin, stdout, stderr)
-		case "selfcheck":
-			return runSelfcheck(args[1:], stdout, stderr)
-		case "install":
-			return runInstall(args[1:], stdout, stderr)
-		case "info":
-			return runInfo(args[1:], stdout, stderr)
-		case "docs":
-			return runDocs(args[1:], stdout, stderr)
-		default:
-			fmt.Fprintf(stderr, "shizo: unknown command %q\n\n%s\n", args[0], rootUsage)
-			return 2
-		}
-	}
-	return runHelp(nil, stdout)
+var commands = map[string]struct {
+	usage string
+	run   func(c *cli, args []string) int
+}{
+	"hook":      {usage: hookUsage},
+	"validate":  {validateUsage, runValidate},
+	"attest":    {attestUsage, runAttest},
+	"add":       {addUsage, runAdd},
+	"edit":      {editUsage, runEdit},
+	"test":      {testUsage, runTest},
+	"selfcheck": {selfcheckUsage, runSelfcheck},
+	"install":   {installUsage, runInstall},
+	"info":      {infoUsage, runInfo},
+	"docs":      {docsUsage, runDocs},
 }
 
-func runHelp(args []string, stdout io.Writer) int {
-	usage := rootUsage
-	if len(args) > 0 {
-		switch args[0] {
-		case "hook":
-			usage = hookUsage
-		case "validate":
-			usage = validateUsage
-		case "attest":
-			usage = attestUsage
-		case "add":
-			usage = addUsage
-		case "edit":
-			usage = editUsage
-		case "test":
-			usage = testUsage
-		case "selfcheck":
-			usage = selfcheckUsage
-		case "install":
-			usage = installUsage
-		case "info":
-			usage = infoUsage
-		case "docs":
-			usage = docsUsage
+func runCommand(args []string, c cli) int {
+	if len(args) == 0 {
+		args = []string{"help"}
+	}
+	c.name, args = args[0], args[1:]
+	switch c.name {
+	case "--version", "-v":
+		fmt.Fprintln(c.stdout, "shizo "+version)
+		return 0
+	case "help", "--help", "-h", "-?":
+		usage := rootUsage
+		if len(args) > 0 && commands[args[0]].usage != "" {
+			usage = commands[args[0]].usage
+		}
+		fmt.Fprintln(c.stdout, usage)
+		return 0
+	}
+	cmd := commands[c.name]
+	if cmd.run == nil {
+		fmt.Fprintf(c.stderr, "shizo: unknown command %q\n\n%s\n", c.name, rootUsage)
+		return 2
+	}
+	c.usage = cmd.usage
+	if len(args) > 0 && isHelp(args[0]) {
+		fmt.Fprintln(c.stdout, c.usage)
+		return 0
+	}
+	return cmd.run(&c, args)
+}
+
+type cli struct {
+	name, usage    string
+	stdin          io.Reader
+	stdout, stderr io.Writer
+}
+
+func (c *cli) misuse(format string, a ...any) int {
+	fmt.Fprintf(c.stderr, "%s: %s\n\n%s\n", c.name, fmt.Sprintf(format, a...), c.usage)
+	return 2
+}
+
+func (c *cli) fail(err error) int {
+	fmt.Fprintf(c.stderr, "%s: %s\n", c.name, err)
+	return 1
+}
+
+var errInSandbox = errors.New("this command must be run outside the sandbox")
+
+type flagFunc func(rest []string) (int, error)
+
+func on(b *bool) flagFunc {
+	return func([]string) (int, error) { *b = true; return 0, nil }
+}
+
+type argSpec struct {
+	flags map[string]flagFunc
+	max   int
+	noun  string
+}
+
+func (c *cli) parse(args []string, spec argSpec) (rest []string, rc int, done bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		take, known := spec.flags[a]
+		switch {
+		case isHelp(a):
+			fmt.Fprintln(c.stdout, c.usage)
+			return nil, 0, true
+		case known:
+			used, err := take(args[i+1:])
+			if err != nil {
+				return nil, c.misuse("%s", err), true
+			}
+			i += used
+		case strings.HasPrefix(a, "-"), spec.max == 0 && spec.noun != "":
+			return nil, c.misuse("unknown %s %q", cmp.Or(spec.noun, "flag"), a), true
+		case len(rest) == spec.max:
+			return nil, c.misuse("too many arguments"), true
+		default:
+			rest = append(rest, a)
 		}
 	}
-	fmt.Fprintln(stdout, usage)
-	return 0
+	return rest, 0, false
+}
+
+func isHelp(arg string) bool { return arg == "-h" || arg == "--help" }
+
+func (c *cli) flagSet() *flag.FlagSet {
+	fs := flag.NewFlagSet(c.name, flag.ContinueOnError)
+	fs.SetOutput(c.stderr)
+	fs.Usage = func() { fmt.Fprintln(c.stderr, c.usage) }
+	return fs
 }
 
 const hookUsage = `shizo hook <event> — the hook entrypoint.

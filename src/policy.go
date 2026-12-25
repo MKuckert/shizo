@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,26 +20,12 @@ const (
 )
 
 func (k OutcomeKind) String() string {
-	switch k {
-	case kindDeny:
-		return "deny"
-	case kindAsk, kindUndecided:
-		return "ask"
-	default:
-		return "allow"
-	}
+	return map[OutcomeKind]string{kindAllow: verbAllow, kindUndecided: verbAsk, kindAsk: verbAsk, kindDeny: verbDeny}[k]
 }
 
 type Outcome struct {
 	Kind   OutcomeKind
 	Reason string
-}
-
-func escalate(cur, cand Outcome) Outcome {
-	if cand.Kind > cur.Kind {
-		return cand
-	}
-	return cur
 }
 
 type environ struct {
@@ -51,93 +38,69 @@ type environ struct {
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
 
-const expansionReason = "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"
-
 func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
 	if cfg.denyAll {
 		return Outcome{kindDeny, cfg.denyReason}, nil
 	}
-
-	if cfg.sandboxMode != "dangerously-none" && !env.sandboxed {
+	if cfg.sandboxMode == "dangerously-none" {
+		env.probe = nil
+	} else if !env.sandboxed {
 		return Outcome{kindDeny, "sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset"}, nil
 	}
-
-	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
-	if err != nil {
-		return Outcome{kindDeny, "parse error: " + err.Error()}, nil
+	ex, reason := analyze(command)
+	if reason != "" {
+		return Outcome{kindDeny, reason}, nil
 	}
 
-	ex := extract(f)
-	if ex.hasFuncDecl {
-		return Outcome{kindDeny, "function declarations are not allowed (a function may shadow a trusted name)"}, nil
-	}
-	if ex.hasHeredoc {
-		return Outcome{kindDeny, heredocReason}, nil
-	}
-	if m := boundaryMismatch(command, f); m != "" {
-		return Outcome{kindDeny, m + " is not allowed (bash may end it earlier and run the rest)"}, nil
-	}
-	for _, x := range ex.funsubs {
-		if !plainFunsub(command, x) {
-			return Outcome{kindDeny, "'${ …; }' may only hold a single line without quotes, escapes, comments, heredocs, or '}' (shells disagree on where it ends)"}, nil
-		}
-	}
-	if ex.envMutation != "" {
-		return Outcome{kindDeny, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"}, nil
-	}
-
-	out := Outcome{kindAllow, "all commands allowed"}
-
+	kind := kindAllow
 	var logs []cmdLog
-
 	// A loop re-runs an earlier `./x` after a later `cd` (docs/EVALUATION.md step 10).
 	cdPresent := hasCd(ex.commands)
-
 	for _, cmd := range ex.commands {
-		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed}
-		disp := strings.Join(cl.Argv, " ")
+		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed, cmd: cmd}
+		cl.decide(cfg, cwd, env, cdPresent)
+		kind = max(kind, cl.kind)
+		logs = append(logs, cl)
+	}
 
-		switch {
-		case cmd.stdinCompound:
-			cl.deny(&out, "stdin feeds a compound command; the receiving command is not statically identifiable")
-		case cmd.unresolvable:
-			cl.deny(&out, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: "+disp)
-		case cmd.hasAssign:
-			cl.deny(&out, "assignment prefix or bare assignment is not allowed: "+disp)
-		case len(cmd.argv) == 0:
-		default:
-			decideCommand(cmd, cfg, cwd, env, &cl, cdPresent, &out)
-		}
-		if cl.Decision != "" || len(cmd.argv) > 0 {
-			logs = append(logs, cl)
+	reason = joinReasons(logs, kind)
+	if kind != kindDeny {
+		if denied := cmp.Or(ex.writeDenial(cwd, env.tmpdirs), ex.expansionDenial()); denied != "" {
+			kind, reason = kindDeny, denied
 		}
 	}
+	return Outcome{kind, cmp.Or(reason, "all commands allowed")}, logs
+}
 
-	if reason := writeDenial(ex.writes, cdPresent, cwd, env.tmpdirs); reason != "" {
-		out = escalate(out, Outcome{kindDeny, reason})
+func analyze(command string) (ex extraction, deny string) {
+	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
+	if err != nil {
+		return ex, "parse error: " + err.Error()
 	}
-
-	if ex.hasExpansion {
-		out = escalate(out, Outcome{kindDeny, expansionReason})
+	ex = extract(f)
+	mismatch := boundaryMismatch(command, f)
+	switch {
+	case ex.hasFuncDecl:
+		return ex, "function declarations are not allowed (a function may shadow a trusted name)"
+	case ex.hasHeredoc:
+		return ex, heredocReason
+	case mismatch != "":
+		return ex, mismatch + " is not allowed (bash may end it earlier and run the rest)"
+	case slices.ContainsFunc(ex.funsubs, func(x *syntax.CmdSubst) bool { return !plainFunsub(command, x) }):
+		return ex, "'${ …; }' may only hold a single line without quotes, escapes, comments, heredocs, or '}' (shells disagree on where it ends)"
+	case ex.envMutation != "":
+		return ex, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"
 	}
-
-	if reason := joinReasons(logs, out.Kind); reason != "" {
-		out.Reason = reason
-	}
-	return out, logs
+	return ex, ""
 }
 
 type segmentReason struct{ text, reason string }
 
-func (cl *cmdLog) settle(out *Outcome, kind OutcomeKind, reasons ...segmentReason) {
-	cl.Decision = kind.String()
-	cl.reasons = reasons
-	*out = escalate(*out, Outcome{kind, reasons[0].text})
+func (cl *cmdLog) settle(kind OutcomeKind, reasons ...segmentReason) {
+	cl.kind, cl.Decision, cl.reasons = kind, kind.String(), reasons
 }
 
-func (cl *cmdLog) deny(out *Outcome, text string) {
-	cl.settle(out, kindDeny, segmentReason{text: text})
-}
+func (cl *cmdLog) deny(text string) { cl.settle(kindDeny, segmentReason{text: text}) }
 
 func joinReasons(logs []cmdLog, kind OutcomeKind) string {
 	var parts []string
@@ -171,92 +134,87 @@ func ruleReasons(prefix string, matched []rule) []segmentReason {
 	return out
 }
 
-func decideCommand(cmd extractedCmd, cfg *config, cwd string, env environ,
-	cl *cmdLog, cdPresent bool, out *Outcome) {
+func (cl *cmdLog) decide(cfg *config, cwd string, env environ, cdPresent bool) {
+	cmd, shown := cl.cmd, strings.Join(cl.Argv, " ")
+	switch {
+	case cmd.stdinCompound:
+		cl.deny("stdin feeds a compound command; the receiving command is not statically identifiable")
+		return
+	case cmd.unresolvable:
+		cl.deny("unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: " + shown)
+		return
+	case cmd.hasAssign:
+		cl.deny("assignment prefix or bare assignment is not allowed: " + shown)
+		return
+	}
 
 	name := cmd.argv[0]
-	if name == substToken || name == varToken {
-		cl.deny(out, "command name is not statically resolvable")
-		return
-	}
 	base := filepath.Base(name)
-
-	if uncondDeny[base] {
-		cl.deny(out, "command '"+base+"' is unconditionally denied")
+	switch {
+	case name == substToken:
+		cl.deny("command name is not statically resolvable")
+		return
+	case uncondDeny[base]:
+		cl.deny("command '" + base + "' is unconditionally denied")
+		return
+	case cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name):
+		cl.deny("relative command path denied because 'cd' changes the resolution base: " + name)
 		return
 	}
 
-	if cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name) {
-		cl.deny(out, "relative command path denied because 'cd' changes the resolution base: "+name)
-		return
-	}
-
-	probe := env.probe
-	if cfg.sandboxMode == "dangerously-none" {
-		probe = nil
-	}
-	res := resolveCommand(name, cfg.trusted, cwd, env.path, probe)
-	if res.builtin {
-		if builtinAssigns(cmd.argv, cmd.globbed) {
-			cl.deny(out, "builtin may assign a variable later commands inherit: "+strings.Join(cl.Argv, " "))
-			return
-		}
-		cl.Decision = kindAllow.String()
+	res := resolveCommand(name, cfg.trusted, cwd, env.path, env.probe)
+	switch {
+	case res.builtin && builtinAssigns(cmd.argv, cmd.globbed):
+		cl.deny("builtin may assign a variable later commands inherit: " + shown)
+	case res.builtin:
 		cl.Resolved = "builtin"
-		return
+		cl.settle(kindAllow)
+	case res.err != "":
+		cl.deny(res.err)
+	default:
+		cl.Resolved = res.path
+		cl.applyRules(cfg, shown)
 	}
-	if res.err != "" {
-		cl.deny(out, res.err)
-		return
-	}
-	cl.Resolved = res.path
-
-	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.denyRules); len(rs) > 0 {
-		cl.Rule = rs[0].text
-		cl.settle(out, kindDeny, ruleReasons("denied by rule: ", rs)...)
-		return
-	}
-	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.askRules); len(rs) > 0 {
-		cl.Rule = rs[0].text
-		cl.settle(out, kindAsk, ruleReasons("ask rule: ", rs)...)
-		return
-	}
-	if rs := matchAll(cmd.argv, res.path, cmd.stdinFed, cfg.allowRules); len(rs) > 0 {
-		cl.Rule = rs[0].text
-		if cmd.stdinFed {
-			switch cfg.stdinDefault {
-			case verbDeny:
-				cl.deny(out, "stdin-fed command downgraded by stdin directive: "+strings.Join(cl.Argv, " "))
-				return
-			case verbAsk:
-				cl.settle(out, kindAsk, segmentReason{text: "stdin-fed command downgraded by stdin directive: " + strings.Join(cl.Argv, " ")})
-				return
-			}
-		}
-		cl.Decision = kindAllow.String()
-		return
-	}
-	cl.settle(out, kindUndecided, segmentReason{text: "no rule matches: " + strings.Join(cl.Argv, " ")})
 }
 
-func matchAll(argv []string, resolved string, stdinFed bool, rules []rule) []rule {
-	var out []rule
-	for _, r := range rules {
-		if matchRule(argv, resolved, stdinFed, r) {
-			out = append(out, r)
+func (cl *cmdLog) applyRules(cfg *config, shown string) {
+	for _, verb := range verbsByPrecedence {
+		var matched []rule
+		for _, r := range cfg.rules[verb] {
+			if matchRule(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed, r) {
+				matched = append(matched, r)
+			}
 		}
+		if len(matched) == 0 {
+			continue
+		}
+		cl.Rule = matched[0].text
+		downgrade := segmentReason{text: "stdin-fed command downgraded by stdin directive: " + shown}
+		switch {
+		case verb == verbDeny:
+			cl.settle(kindDeny, ruleReasons("denied by rule: ", matched)...)
+		case verb == verbAsk:
+			cl.settle(kindAsk, ruleReasons("ask rule: ", matched)...)
+		case cl.cmd.stdinFed && cfg.stdinDefault == verbDeny:
+			cl.settle(kindDeny, downgrade)
+		case cl.cmd.stdinFed && cfg.stdinDefault == verbAsk:
+			cl.settle(kindAsk, downgrade)
+		default:
+			cl.settle(kindAllow)
+		}
+		return
 	}
-	return out
+	cl.settle(kindUndecided, segmentReason{text: "no rule matches: " + shown})
 }
 
 func hasCd(cmds []extractedCmd) bool {
 	return slices.ContainsFunc(cmds, func(c extractedCmd) bool { return len(c.argv) > 0 && c.argv[0] == "cd" })
 }
 
-func writeDenial(writes []writeRedirect, cdPresent bool, cwd string, tmpdirs []string) string {
-	for _, w := range writes {
+func (ex extraction) writeDenial(cwd string, tmpdirs []string) string {
+	for _, w := range ex.writes {
 		switch {
-		case cdPresent:
+		case hasCd(ex.commands):
 			return "write redirect denied because 'cd' changes the containment base"
 		case w.unverifiable:
 			return "write redirect target is not statically resolvable"
@@ -267,22 +225,23 @@ func writeDenial(writes []writeRedirect, cdPresent bool, cwd string, tmpdirs []s
 	return ""
 }
 
+func (ex extraction) expansionDenial() string {
+	if ex.hasExpansion {
+		return "parameter or arithmetic expansion is not allowed in any word; `${X:=v}`/`$((X=v))` may assign"
+	}
+	return ""
+}
+
 func contained(target, cwd string, tmpdirs []string) bool {
 	switch target {
 	case "/dev/null", "/dev/stdout", "/dev/stderr":
 		return true
 	}
-	abs := target
-	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(cwd, abs)
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(cwd, target)
 	}
-	abs = filepath.Clean(abs)
-	for _, b := range append([]string{cwd}, tmpdirs...) {
-		if within(abs, b) {
-			return true
-		}
-	}
-	return false
+	target = filepath.Clean(target)
+	return within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return within(target, dir) })
 }
 
 func within(path, base string) bool {

@@ -14,6 +14,8 @@ type cmdLog struct {
 	Rule     string   `json:"rule,omitempty"`
 	StdinFed bool     `json:"stdin_fed,omitempty"`
 
+	cmd     extractedCmd
+	kind    OutcomeKind
 	reasons []segmentReason
 }
 
@@ -47,19 +49,20 @@ func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog,
 }
 
 func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
-	dir := logDir()
+	if b, err := json.Marshal(newLogLine(in, projectDir, outcome, cmds, ignored)); err == nil {
+		appendLog(logDir(), time.Now().Format("2006-01-02")+".jsonl", append(b, '\n'))
+	}
+}
+
+func appendLog(dir, name string, line []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
+		return err
 	}
-	b, err := json.Marshal(newLogLine(in, projectDir, outcome, cmds, ignored))
+	f, err := os.OpenFile(filepath.Join(dir, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return
-	}
-	path := filepath.Join(dir, time.Now().Format("2006-01-02")+".jsonl")
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
+		return err
 	}
 	defer f.Close()
-	f.Write(append(b, '\n'))
+	_, err = f.Write(line)
+	return err
 }

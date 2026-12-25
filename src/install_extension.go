@@ -2,10 +2,11 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 )
@@ -38,43 +39,29 @@ func renderExtension(src []byte, wrapperPath string) ([]byte, error) {
 
 func isExtensionRender(b []byte) bool { return hasMarker(b, extensionMarkerFmt) }
 
-func installExtension(project, global string, src []byte, kind string, useGlobal bool, stdout, stderr io.Writer) int {
-	target := project
-	if useGlobal {
-		target = global
-	}
-	wrapperPath, err := ensureWrapper()
-	if err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	}
-	rendered, err := renderExtension(src, wrapperPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	}
-	cur, err := os.ReadFile(target)
-	if !os.IsNotExist(err) {
+func extensionInstaller(kind string, src []byte) func(string) (string, error) {
+	return func(path string) (string, error) {
+		wrapperPath, err := ensureWrapper()
 		if err != nil {
-			fmt.Fprintf(stderr, "install: %s already exists — fix or move it first\n", target)
-			return 1
+			return "", err
 		}
-		upToDate, untouchedOlderRender := bytes.Equal(cur, rendered), isExtensionRender(cur)
-		switch {
-		case !upToDate && !untouchedOlderRender:
-			fmt.Fprintf(stderr, "install: %s already exists with different content — fix or move it first\n", target)
-			return 1
-		case upToDate && !isSymlink(target):
-			fmt.Fprintf(stdout, "already installed -> %s\n", target)
-			return 0
+		rendered, err := renderExtension(src, wrapperPath)
+		if err != nil {
+			return "", err
 		}
+		switch cur, err := os.ReadFile(path); {
+		case os.IsNotExist(err):
+		case err != nil:
+			return "", fmt.Errorf("%s already exists — fix or move it first", path)
+		case bytes.Equal(cur, rendered):
+			if !isSymlink(path) {
+				return alreadyInstalled, nil
+			}
+		case !isExtensionRender(cur):
+			return "", fmt.Errorf("%s already exists with different content — fix or move it first", path)
+		}
+		return "installed " + kind, atomicWrite(path, rendered, 0o644)
 	}
-	if err := atomicWrite(target, rendered, 0o644); err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "installed %s -> %s\n", kind, target)
-	return 0
 }
 
 func isSymlink(path string) bool {
@@ -82,26 +69,11 @@ func isSymlink(path string) bool {
 	return err == nil && fi.Mode()&os.ModeSymlink != 0
 }
 
-func installPiExtension(global bool, stdout, stderr io.Writer) int {
-	return installExtension(filepath.Join(".pi", "extensions", "shizo.ts"),
-		filepath.Join(os.Getenv("HOME"), ".pi", "agent", "extensions", "shizo.ts"),
-		embeddedPiExtension, "pi extension", global, stdout, stderr)
-}
-
 // opencodeConfigRoot mirrors OpenCode's global config root: $XDG_CONFIG_HOME
 // when set, else $HOME/.config (packages/util/src/global-roots.ts). A plugin
 // installed anywhere else is not discovered, so the gate would silently not run.
 func opencodeConfigRoot() string {
-	if xdg := os.Getenv("XDG_CONFIG_HOME"); xdg != "" {
-		return xdg
-	}
-	return filepath.Join(os.Getenv("HOME"), ".config")
-}
-
-func installOpencodePlugin(global bool, stdout, stderr io.Writer) int {
-	return installExtension(filepath.Join(".opencode", "plugins", "shizo.js"),
-		filepath.Join(opencodeConfigRoot(), "opencode", "plugins", "shizo.js"),
-		embeddedOpencodePlugin, "opencode plugin", global, stdout, stderr)
+	return cmp.Or(os.Getenv("XDG_CONFIG_HOME"), filepath.Join(os.Getenv("HOME"), ".config"))
 }
 
 // rename does not follow symlinks: a link at target is replaced.
@@ -119,11 +91,8 @@ func atomicReplace(target string, b []byte, mode os.FileMode, check func() error
 		return err
 	}
 	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
+	_, err = tmp.Write(b)
+	if err := errors.Join(err, tmp.Close()); err != nil {
 		return err
 	}
 	if err := os.Chmod(tmp.Name(), mode); err != nil {

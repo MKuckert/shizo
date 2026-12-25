@@ -2,9 +2,7 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"os"
-	"strings"
+	"slices"
 )
 
 const attestUsage = `shizo attest — record operator approval of a rule tier.
@@ -30,67 +28,48 @@ normalized form, plus changes to the global tier's trusted PATH. Exit 0 = the
 tier matches its record, 1 = it doesn't (changed, unattested, stale record,
 PATH drift, or — for a project tier — an unattested global tier), 2 = error.`
 
-func runAttest(args []string, stdout, stderr io.Writer) int {
+func runAttest(c *cli, args []string) int {
 	global, diff := false, false
-	var file string
-	for _, a := range args {
-		switch {
-		case a == "--global":
-			global = true
-		case a == "--diff":
-			diff = true
-		case a == "-h" || a == "--help":
-			fmt.Fprintln(stdout, attestUsage)
-			return 0
-		case strings.HasPrefix(a, "-"):
-			fmt.Fprintf(stderr, "attest: unknown flag %q\n\n%s\n", a, attestUsage)
-			return 2
-		case file == "":
-			file = a
-		default:
-			fmt.Fprintf(stderr, "attest: too many arguments\n\n%s\n", attestUsage)
-			return 2
-		}
+	files, rc, done := c.parse(args, argSpec{max: 1, flags: map[string]flagFunc{"--global": on(&global), "--diff": on(&diff)}})
+	if done {
+		return rc
 	}
-	if global && file != "" {
-		fmt.Fprintf(stderr, "attest: FILE is not allowed with --global\n\n%s\n", attestUsage)
-		return 2
+	files = slices.DeleteFunc(files, func(f string) bool { return f == "" })
+	if global && len(files) > 0 {
+		return c.misuse("FILE is not allowed with --global")
 	}
-
 	if !diff && isSandbox() {
-		fmt.Fprintln(stderr, "attest: this command must be run outside the sandbox")
-		return 1
+		return c.fail(errInSandbox)
 	}
 
-	path := file
-	if global {
-		path = globalRulesPath()
-	} else if path == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			fmt.Fprintf(stderr, "attest: %s\n", err)
-			if diff {
-				return 2
-			}
-			return 1
-		}
-		path = projectRulesPathFor(cwd)
+	tier, err := operatorTier(global)
+	if len(files) > 0 {
+		tier, err = newTierFile(files[0], false)
 	}
-
 	if diff {
-		return attestDiff(path, global, stdout, stderr)
+		return c.attestDiff(tier, err)
 	}
-
-	tier, recordPath, err := attestPath(path, global)
+	if err == nil {
+		err = c.attest(tier)
+	}
 	if err != nil {
-		fmt.Fprintf(stderr, "attest: %s\n", err)
-		return 1
+		return c.fail(err)
 	}
-	printAttested(stdout, tier, path, recordPath)
 	return 0
 }
 
-func printAttested(stdout io.Writer, tier, path, recordPath string) {
-	col := newColorer(stdout)
-	fmt.Fprintln(stdout, col.success(fmt.Sprintf("attested %s tier %s -> %s", tier, path, recordPath)))
+func (c *cli) attest(tier tierFile) error {
+	cfg, err := tier.read()
+	if err != nil {
+		return err
+	}
+	return c.attestParsed(tier, cfg)
+}
+
+func (c *cli) attestParsed(tier tierFile, cfg *config) error {
+	if err := tier.attest(cfg); err != nil {
+		return err
+	}
+	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.tier(), tier.path, tier.recordPath())))
+	return nil
 }

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -51,58 +50,28 @@ func TestBuiltinAssigns(t *testing.T) {
 	}
 }
 
-func mkExe(t *testing.T, dir, name string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+func TestResolve(t *testing.T) {
+	dir, shadow, cwd := t.TempDir(), t.TempDir(), t.TempDir()
+	mkExe(t, dir, "git")
+	mkExe(t, shadow, "git")
+	mkExe(t, cwd, "script.sh")
+	for _, c := range []struct{ name, trusted, path, want, err string }{
+		{"git", dir, dir, dir + "/git", ""},
+		{"git", "/some/other/dir", dir, "", "outside trusted directories"},
+		{"git", dir, shadow + ":" + dir, "", "outside trusted directories: " + shadow},
+		{"nope", dir, dir, "", "command not found in PATH: nope"},
+		{"./script.sh", dir, "", "", "outside trusted directories"},
+		{"./script.sh", cwd, "", cwd + "/script.sh", ""},
+	} {
+		got := resolveCommand(c.name, []string{c.trusted}, cwd, c.path, nil)
+		if got.path != c.want && c.err == "" || (got.err == "") != (c.err == "") || !strings.Contains(got.err, c.err) {
+			t.Errorf("%s in %q trusting %s: %+v, want %q %q", c.name, c.path, c.trusted, got, c.want, c.err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestResolveSafeBuiltin(t *testing.T) {
 	for _, b := range []string{"cd", "echo", "printf", "test", "["} {
 		if res := resolveCommand(b, nil, "/", "", nil); !res.builtin {
 			t.Errorf("%q should be a safe builtin", b)
 		}
-	}
-}
-
-func TestResolveTrusted(t *testing.T) {
-	trusted := t.TempDir()
-	mkExe(t, trusted, "git")
-	res := resolveCommand("git", []string{trusted}, "/", trusted, nil)
-	if res.err != "" || res.path != filepath.Join(trusted, "git") {
-		t.Errorf("expected resolve in trusted dir, got %+v", res)
-	}
-}
-
-func TestResolveUntrusted(t *testing.T) {
-	dir := t.TempDir()
-	mkExe(t, dir, "git")
-	res := resolveCommand("git", []string{"/some/other/dir"}, "/", dir, nil)
-	if res.err == "" {
-		t.Error("binary in untrusted dir should be denied")
-	}
-}
-
-func TestResolveShadow(t *testing.T) {
-	shadow := t.TempDir()
-	real := t.TempDir()
-	mkExe(t, shadow, "git")
-	mkExe(t, real, "git")
-	path := shadow + string(os.PathListSeparator) + real
-	res := resolveCommand("git", []string{real}, "/", path, nil)
-	if res.err == "" {
-		t.Errorf("shadowed git should deny, got %+v", res)
-	}
-}
-
-func TestResolveNotFound(t *testing.T) {
-	res := resolveCommand("definitely-not-a-real-binary-xyz", nil, "/", t.TempDir(), nil)
-	if res.err == "" {
-		t.Error("missing binary should deny")
 	}
 }
 
@@ -203,19 +172,6 @@ func TestResolveUnresolvablePathEntry(t *testing.T) {
 		if res := resolveCommand("cd", nil, root, ":"+link, nil); !res.builtin {
 			t.Errorf("cd in %s: got %+v, want a safe builtin", dir, res)
 		}
-	}
-}
-
-func TestResolveSlashRelative(t *testing.T) {
-	cwd := t.TempDir()
-	mkExe(t, cwd, "script.sh")
-	res := resolveCommand("./script.sh", nil, cwd, "", nil)
-	if res.err == "" {
-		t.Error("./script.sh in untrusted cwd should deny")
-	}
-	res = resolveCommand("./script.sh", []string{cwd}, cwd, "", nil)
-	if res.err != "" {
-		t.Errorf("./script.sh in trusted cwd should resolve, got %+v", res)
 	}
 }
 

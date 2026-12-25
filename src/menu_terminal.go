@@ -13,7 +13,7 @@ import (
 )
 
 func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed error) {
-	size := func() (width, height int) { return 80, 24 }
+	draw := frameDrawer(in, out)
 	if f, isFile := in.(*os.File); isFile {
 		restore, err := rawMode(f)
 		if err != nil {
@@ -23,29 +23,8 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 		if err := flushInput(f); err != nil {
 			return 0, false, err
 		}
-		size = func() (int, int) {
-			if w, h, err := term.GetSize(int(f.Fd())); err == nil && w > 0 && h > 0 {
-				return w, h
-			}
-			return 80, 24
-		}
 	}
-
-	drawn := 0
-	draw := func() error {
-		var b strings.Builder
-		if drawn > 0 {
-			fmt.Fprintf(&b, "\x1b[%dA\x1b[J", drawn)
-		}
-		lines := m.frame(size())
-		for _, l := range lines {
-			b.WriteString(l + "\r\n")
-		}
-		drawn = len(lines)
-		_, err := io.WriteString(out, b.String())
-		return err
-	}
-	if err := draw(); err != nil {
+	if err := draw(&m); err != nil {
 		return 0, false, err
 	}
 	buf := make([]byte, 256)
@@ -53,7 +32,7 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 		n, err := in.Read(buf)
 		for _, k := range decodeKeys(buf[:n]) {
 			if done, ok := m.press(k); done {
-				return m.cursor, ok, draw()
+				return m.cursor, ok, draw(&m)
 			}
 		}
 		if err == io.EOF {
@@ -62,10 +41,36 @@ func choose(in io.Reader, out io.Writer, m menu) (index int, ok bool, failed err
 		if err != nil {
 			return 0, false, err
 		}
-		if err := draw(); err != nil {
+		if err := draw(&m); err != nil {
 			return 0, false, err
 		}
 	}
+}
+
+func frameDrawer(in io.Reader, out io.Writer) func(*menu) error {
+	drawn := 0
+	return func(m *menu) error {
+		var b strings.Builder
+		if drawn > 0 {
+			fmt.Fprintf(&b, "\x1b[%dA\x1b[J", drawn)
+		}
+		lines := m.frame(terminalSize(in))
+		for _, l := range lines {
+			b.WriteString(l + "\r\n")
+		}
+		drawn = len(lines)
+		_, err := io.WriteString(out, b.String())
+		return err
+	}
+}
+
+func terminalSize(in io.Reader) (width, height int) {
+	if f, ok := in.(*os.File); ok {
+		if w, h, err := term.GetSize(int(f.Fd())); err == nil && w > 0 && h > 0 {
+			return w, h
+		}
+	}
+	return 80, 24
 }
 
 func rawMode(f *os.File) (restore func() error, err error) {

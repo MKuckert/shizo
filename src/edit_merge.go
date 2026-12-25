@@ -2,13 +2,11 @@ package main
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
@@ -36,137 +34,117 @@ func confirm(in io.Reader, stdout io.Writer, question string) bool {
 	return false
 }
 
-func mergeIntoTier(path string, global bool, draft string, stdout, stderr io.Writer) int {
-	fail := func(err error) int {
-		fmt.Fprintf(stderr, "edit: %s\n", escapeHidden(err.Error()))
-		return 1
+func (c *cli) mergeIntoTier(tier tierFile, draft string) int {
+	tier.path = tier.abs
+	if err := c.confirmMerge(tier, draft); err != nil {
+		edit := *c
+		edit.name = "edit"
+		return edit.fail(printableError(err))
 	}
-	in, ok := confirmTerminal(stdout)
-	if !ok {
-		return fail(errors.New("no terminal to confirm on: --merge needs stdin and stdout to be one"))
-	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return fail(err)
-	}
-	before, err := readTierFile(abs)
-	if err != nil {
-		return fail(err)
-	}
-	if global && !before.exists {
-		return fail(errors.New("no global tier at " + abs))
-	}
-	merged, err := mergeRules(string(before.data), draft)
-	if err != nil {
-		return fail(err)
-	}
-
-	sc := operatorScope(abs, global)
-	if report(stdout, validateFile(abs+" (merged)", merged, sc)) != 0 {
-		return fail(errors.New("the merged tier has errors; nothing written"))
-	}
-	norm, reason, ok := normalizeTier(merged, sc)
-	if !ok {
-		return fail(errors.New(reason))
-	}
-	header, lines, err := changesSinceAttested(abs, global, norm)
-	if err != nil {
-		return fail(err)
-	}
-	if len(lines) == 0 && merged == string(before.data) {
-		fmt.Fprintln(stdout, "nothing to merge: the tier already has these rules and is attested")
-		return 0
-	}
-	fmt.Fprintf(stdout, "\n%s", header)
-	printDiffLines(stdout, newColorer(stdout), lines)
-	if len(lines) == 0 {
-		fmt.Fprintln(stdout, "(no change: the merge restores the attested rules)")
-	}
-	if !confirm(in, stdout, "\nWrite and attest this tier?") {
-		fmt.Fprintln(stdout, "declined — nothing written")
-		return 0
-	}
-
-	err = atomicReplace(abs, []byte(merged), before.mode, func() error {
-		now, err := readTierFile(abs)
-		if err != nil {
-			return err
-		}
-		if now.exists != before.exists || now.mode != before.mode || !bytes.Equal(now.data, before.data) {
-			return errors.New("the tier changed on disk in the meantime; nothing written, run the command again")
-		}
-		return nil
-	})
-	if err != nil {
-		return fail(err)
-	}
-	tier, recordPath, err := attestNorm(norm, abs, global)
-	if err != nil {
-		flag := ""
-		if global {
-			flag = " --global"
-		}
-		return fail(fmt.Errorf("the tier is written but not attested (%w); check `shizo attest --diff%s`, then run `shizo attest%s`", err, flag, flag))
-	}
-	printAttested(stdout, tier, abs, recordPath)
 	return 0
 }
 
-type tierFile struct {
+func (c *cli) confirmMerge(tier tierFile, draft string) error {
+	in, ok := confirmTerminal(c.stdout)
+	if !ok {
+		return errors.New("no terminal to confirm on: --merge needs stdin and stdout to be one")
+	}
+	before, err := readSnapshot(tier.path)
+	if err != nil {
+		return err
+	}
+	if tier.global && !before.exists {
+		return errors.New("no global tier at " + tier.path)
+	}
+	merged, err := mergeRules(before.data, draft)
+	if err != nil {
+		return err
+	}
+	if report(c.stdout, validateFile(tier.path+" (merged)", merged, tier.scope())) != 0 {
+		return errors.New("the merged tier has errors; nothing written")
+	}
+	cfg, err := parseTier(merged, tier.scope())
+	if err != nil {
+		return err
+	}
+	from, lines, err := changesSinceAttested(tier, cfg)
+	if err != nil {
+		return err
+	}
+	if len(lines) == 0 && merged == before.data {
+		fmt.Fprintln(c.stdout, "nothing to merge: the tier already has these rules and is attested")
+		return nil
+	}
+	fmt.Fprintf(c.stdout, "\n--- %s\n+++ merged %s tier %s\n", escapeHidden(from), cfg.tier(), escapeHidden(tier.path))
+	printDiffLines(c.stdout, newColorer(c.stdout), lines)
+	if len(lines) == 0 {
+		fmt.Fprintln(c.stdout, "(no change: the merge restores the attested rules)")
+	}
+	if !confirm(in, c.stdout, "\nWrite and attest this tier?") {
+		fmt.Fprintln(c.stdout, "declined — nothing written")
+		return nil
+	}
+
+	err = atomicReplace(tier.path, []byte(merged), before.mode, func() error {
+		now, err := readSnapshot(tier.path)
+		if err == nil && now != before {
+			err = errors.New("the tier changed on disk in the meantime; nothing written, run the command again")
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if err := c.attestParsed(tier, cfg); err != nil {
+		flag := ""
+		if tier.global {
+			flag = " --global"
+		}
+		return fmt.Errorf("the tier is written but not attested (%w); check `shizo attest --diff%s`, then run `shizo attest%s`", err, flag, flag)
+	}
+	return nil
+}
+
+type snapshot struct {
 	exists bool
 	mode   fs.FileMode
-	data   []byte
+	data   string
 }
 
-func readTierFile(path string) (tierFile, error) {
+func readSnapshot(path string) (snapshot, error) {
 	fi, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return tierFile{mode: 0o644}, nil
+		return snapshot{mode: 0o644}, nil
 	}
 	if err != nil {
-		return tierFile{}, err
+		return snapshot{}, err
 	}
 	if !fi.Mode().IsRegular() {
-		return tierFile{}, errors.New("not a regular file, change it with plain `shizo edit`: " + path)
+		return snapshot{}, errors.New("not a regular file, change it with plain `shizo edit`: " + path)
 	}
 	data, err := os.ReadFile(path)
-	if err != nil {
-		return tierFile{}, err
-	}
-	return tierFile{exists: true, mode: fi.Mode().Perm(), data: data}, nil
+	return snapshot{true, fi.Mode().Perm(), string(data)}, err
 }
 
-func changesSinceAttested(abs string, global bool, norm tierNorm) (header string, lines []string, err error) {
-	var tier, recordPath string
-	if global {
-		tier, recordPath = "global", globalAttestPath(operatorRoot())
-	} else {
-		tier, recordPath = "project", projectAttestPath(operatorRoot(), abs)
-	}
-	data, err := os.ReadFile(recordPath)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", nil, err
-	}
-	record, attested := parseAttestFields(string(data)), parseAttestRules(string(data))
-	from := fmt.Sprintf("attested %s tier (%s by %s)", tier, record["attested-at"], record["attested-by"])
+func changesSinceAttested(tier tierFile, cfg *config) (from string, lines []string, err error) {
+	rec, err := readAttestRecord(tier.recordPath())
 	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		rec, from = attestRecord{}, "no attestation record for "+cfg.tier()+" tier"
 	case err != nil:
-		record, attested, from = nil, nil, "no attestation record for "+tier+" tier"
-	case record["schema"] != attestSchema || record["norm-version"] != normVersion ||
-		record["rules-hash"] != hashCanonical(strings.Join(attested, "\n")):
-		record, attested, from = nil, nil, "no usable attestation record for "+tier+" tier"
+		return "", nil, err
+	case !rec.current() || !rec.intact():
+		rec, from = attestRecord{}, "no usable attestation record for "+cfg.tier()+" tier"
+	default:
+		from = fmt.Sprintf("attested %s tier (%s by %s)", cfg.tier(), rec.fields["attested-at"], rec.fields["attested-by"])
 	}
-	var current []string
-	if norm.canonical != "" {
-		current = strings.Split(norm.canonical, "\n")
-	}
-	lines = pairLines(diffLines(attested, current))
-	if global {
-		drift := pathDriftLines(norm, record, os.Getenv("PATH"))
-		if record == nil && len(drift) > 0 {
+	lines = pairLines(diffLines(rec.rules, cfg.canonical()))
+	if tier.global {
+		drift := pathDriftLines(cfg, rec)
+		if rec.fields == nil && len(drift) > 0 {
 			drift = drift[1:]
 		}
 		lines = append(lines, drift...)
 	}
-	return fmt.Sprintf("--- %s\n+++ merged %s tier %s\n", escapeHidden(from), tier, escapeHidden(abs)), lines, nil
+	return from, lines, nil
 }

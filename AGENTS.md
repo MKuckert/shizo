@@ -66,7 +66,8 @@ directives). Exit 0 = no errors (warnings allowed), 1 = errors, 2 = usage.
   as described in `docs/agents/testing-as-root.md`; never accept the failures or
   skips that root causes.
 - Tests are table-driven `_test.go` files next to each source file. Add cases
-  there; every behavior change needs a test.
+  there; every behavior change needs a test. A test that needs an install builds
+  on `newFixture` (`src/fixture_test.go`).
 
 ## Layout
 
@@ -80,7 +81,7 @@ agent skill.
 | `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
 | `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
 | `main.go`       | process entry; `shizo hook <event>` and the environment the hook trusts |
-| `cli.go`        | operator side: help text and subcommand routing            |
+| `cli.go`        | operator side: help text, subcommand routing, and the flag parser all subcommands share |
 | `paths.go`      | install layout: rules, attestation store, engine, logs     |
 | `log.go`        | decision log records; written after the decision           |
 | `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
@@ -97,12 +98,12 @@ agent skill.
 | `validate.go`   | `shizo validate` — operator-only rule linter (all errors + semantic warnings) |
 | `info.go`       | `shizo info` — operator-only; prints the install's resolved paths |
 | `test.go`       | `shizo test` — operator dry-run of the evaluation pipeline |
-| `install.go`    | `shizo install` — usage and target routing                 |
+| `install.go`    | `shizo install` — usage and the table of targets with their paths |
 | `install_hook.go` | writes shizo.sh and registers it in Claude Code settings |
 | `install_extension.go` | renders and installs the embedded pi/OpenCode extensions; never-clobber file helpers |
 | `install_skill.go` | installs the embedded agent skill                       |
 | `attest_verify.go` | pure normalize/hash/compare helpers for rule attestation (no I/O) |
-| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records |
+| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records; the tier file `attest`, `add`, and `edit` work on |
 | `attest.go`     | `shizo attest` — operator-only CLI                         |
 | `attest_diff.go` | `shizo attest --diff` — display of changes since attestation |
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |
@@ -146,7 +147,11 @@ agent skill.
   append "now mitigated" / "three historical vectors" / "as of v…" lists to
   existing prose; a reader who didn't see the diff should not be able to tell
   where old text ends and new text begins.
-- Match the existing terse comment style; comments cite the relevant `docs/` section.
+- Write no comments by default, in tests too. If code needs one to be understood, rename
+  or restructure it. A comment may stay if it states a fact about Bash, a harness, or a
+  dependency that the code cannot show, cites the `docs/` section that explains a
+  constraint, or is read by a tool (`//go:embed`). `.claude/agents/comment-sicko.md`
+  has the full list; comments in `conf/` are documentation for operators.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
   testable. I/O lives in `main.go`, `harness.go`, `rules.go`, `attest_record.go`,
   `resolve.go`, `path_probe.go`, `log.go`.

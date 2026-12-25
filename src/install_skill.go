@@ -3,9 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 
 	shizo "shizo"
 )
@@ -17,46 +15,26 @@ func renderSkill(src []byte) []byte { return withMarker(src, skillMarkerFmt) }
 
 func isSkillRender(b []byte) bool { return hasMarker(b, skillMarkerFmt) }
 
-func skillTarget(root string, global bool) string {
-	p := filepath.Join(root, "skills", "shizo", "SKILL.md")
-	if global {
-		return filepath.Join(os.Getenv("HOME"), p)
-	}
-	return p
-}
-
-func installSkill(target string, stdout, stderr io.Writer) int {
+func installSkill(path string) (string, error) {
 	rendered := renderSkill(shizo.Skill)
 	verb := "installed"
-	fi, err := os.Lstat(target)
-	switch {
-	case os.IsNotExist(err):
-	case err != nil:
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	case !fi.Mode().IsRegular():
-		fmt.Fprintf(stderr, "install: %s already exists and is not a regular file — remove or move it first\n", target)
-		return 1
-	default:
-		cur, err := os.ReadFile(target)
-		if err != nil {
-			fmt.Fprintf(stderr, "install: %v\n", err)
-			return 1
+	fi, err := os.Lstat(path)
+	if err == nil {
+		if !fi.Mode().IsRegular() {
+			return "", fmt.Errorf("%s already exists and is not a regular file — remove or move it first", path)
 		}
-		if bytes.Equal(cur, rendered) {
-			fmt.Fprintf(stdout, "already installed -> %s\n", target)
-			return 0
-		}
-		if !isSkillRender(cur) {
-			fmt.Fprintf(stderr, "install: %s already exists with different content — remove or move it first\n", target)
-			return 1
+		cur, err := os.ReadFile(path)
+		switch {
+		case err != nil:
+			return "", err
+		case bytes.Equal(cur, rendered):
+			return alreadyInstalled, nil
+		case !isSkillRender(cur):
+			return "", fmt.Errorf("%s already exists with different content — remove or move it first", path)
 		}
 		verb = "updated"
+	} else if !os.IsNotExist(err) {
+		return "", err
 	}
-	if err := atomicWrite(target, rendered, 0o644); err != nil {
-		fmt.Fprintf(stderr, "install: %v\n", err)
-		return 1
-	}
-	fmt.Fprintf(stdout, "%s skill -> %s\n", verb, target)
-	return 0
+	return verb + " skill", atomicWrite(path, rendered, 0o644)
 }

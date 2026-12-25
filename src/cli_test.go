@@ -1,69 +1,28 @@
 package main
 
 import (
-	"bytes"
 	"strings"
 	"testing"
 )
 
 func TestRunHelp(t *testing.T) {
-	cases := []struct {
-		args []string
-		want string
-	}{
-		{nil, "usage: shizo [command]"},
-		{[]string{"hook"}, "usage: shizo hook <event>"},
-		{[]string{"validate"}, "usage: shizo validate"},
-		{[]string{"attest"}, "usage: shizo attest"},
-		{[]string{"add"}, "usage: shizo add"},
-		{[]string{"edit"}, "usage: shizo edit"},
-		{[]string{"test"}, "usage: shizo test"},
-		{[]string{"selfcheck"}, "usage: shizo selfcheck"},
-		{[]string{"bogus"}, "usage: shizo [command]"},
+	f := newFixture(t)
+	const overview = "usage: shizo [command]"
+	f.run(0, overview, "")
+	for _, alias := range []string{"help", "--help", "-h", "-?"} {
+		f.run(0, overview, "", alias)
 	}
-	for _, c := range cases {
-		var out bytes.Buffer
-		rc := runHelp(c.args, &out)
-		if rc != 0 {
-			t.Errorf("help %v: rc=%d, want 0", c.args, rc)
-		}
-		if !strings.Contains(out.String(), c.want) {
-			t.Errorf("help %v: output %q missing %q", c.args, out.String(), c.want)
-		}
-		if strings.Contains(out.String(), "permissionDecision") {
-			t.Errorf("help %v leaked a hook decision: %q", c.args, out.String())
-		}
+	f.run(0, overview, "", "help", "bogus")
+	f.run(0, "usage: shizo hook <event>", "", "help", "hook")
+	f.run(0, "shizo "+version, "", "--version")
+	for _, cmd := range strings.Fields("validate attest add edit test selfcheck install info docs") {
+		usage := "usage: shizo " + cmd
+		f.run(0, usage, "", "help", cmd)
+		f.run(0, usage, "", cmd, "-h")
+		f.run(0, usage, "", cmd, "--help")
 	}
-}
-
-func TestDispatchUnknownCommand(t *testing.T) {
-	var out, errb bytes.Buffer
-	stdin := strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"git status"}}`)
-	rc := dispatch([]string{"halp"}, stdin, &out, &errb)
-	if rc != 2 || !strings.Contains(errb.String(), "unknown command") {
-		t.Errorf("unknown command: rc=%d err=%q out=%q", rc, errb.String(), out.String())
-	}
-	if strings.Contains(out.String(), "permissionDecision") {
-		t.Errorf("unknown command leaked a hook decision: %q", out.String())
-	}
-}
-
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) {
-	panic("stdin was read")
-}
-
-func TestDispatchArglessNeverReadsStdin(t *testing.T) {
-	var out, errb bytes.Buffer
-	rc := dispatch(nil, failingReader{}, &out, &errb)
-	if rc != 0 {
-		t.Errorf("arg-less: rc=%d, want 0", rc)
-	}
-	if !strings.Contains(out.String(), "usage: shizo [command]") {
-		t.Errorf("arg-less: output %q missing usage", out.String())
-	}
-	if strings.Contains(out.String(), "permissionDecision") {
-		t.Errorf("arg-less leaked a hook decision: %q", out.String())
+	f.run(2, "", "unknown command", "halp")
+	if f.out != "" {
+		t.Errorf("unknown command wrote %q", f.out)
 	}
 }

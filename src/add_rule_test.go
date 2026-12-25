@@ -41,7 +41,7 @@ func TestRuleOptions(t *testing.T) {
 			for _, o := range ruleOptions(c.action, c.cmd, c.argv) {
 				got = append(got, strings.TrimSpace(o.mode+" "+o.flag)+": "+o.line())
 				l, err := parseRuleLine(o.line())
-				if err != nil || l.key() != (ruleLine{rule: o.rule}).key() || l.rule.action != c.action {
+				if err != nil || l.rule.key() != o.rule.key() || l.rule.action != c.action {
 					t.Errorf("%s does not read back as itself: %v", o.line(), err)
 				}
 				resolved := c.cmd

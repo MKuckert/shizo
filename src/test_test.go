@@ -1,234 +1,113 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
-	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 )
 
-func setupTest(t *testing.T, rulesBody string) string {
+func newTest(t *testing.T, global, project string) *fixture {
 	t.Helper()
-	root := t.TempDir()
-	bin := t.TempDir()
-	mkExe(t, bin, "git")
-	body := "sandbox nono\ntrust " + bin + "\n" + rulesBody
-	writeFile(t, root, "global/rules", body)
-	t.Setenv("SHIZO_DIR", root)
-	t.Setenv("PATH", bin)
-	t.Setenv("NONO_CAP_FILE", "")
-	t.Setenv("HOME", t.TempDir())
-	attestGlobal(t, root, body)
-	return bin
+	f := newFixture(t).install("sandbox nono\ntrust $BIN\n"+global, project)
+	f.exe("git")
+	return f
 }
 
-func test(t *testing.T, stdin string, args ...string) (int, string, string) {
-	t.Helper()
-	var out, errb bytes.Buffer
-	rc := runTest(args, strings.NewReader(stdin), &out, &errb)
-	return rc, out.String(), errb.String()
+func (f *fixture) logged() logLine {
+	f.Helper()
+	var line logLine
+	if err := json.Unmarshal([]byte(f.out), &line); err != nil {
+		f.Fatalf("bad JSON %q: %v (%s)", f.out, err, f.err)
+	}
+	return line
 }
 
-func TestTestAllowAskDeny(t *testing.T) {
-	setupTest(t, "allow git status ANY\ndeny git push ANY\n")
-
-	rc, out, _ := test(t, "", "--assume-sandboxed", "git", "status")
-	if rc != 0 || !strings.Contains(out, "decision: allow") {
-		t.Errorf("allow: rc=%d out=%q", rc, out)
+func TestTest(t *testing.T) {
+	f := newTest(t, "allow git status ANY\ndeny git push ANY\n", "")
+	f.run(0, "decision: allow", "", "test", "--assume-sandboxed", "git", "status")
+	f.run(0, "decision: ask", "", "test", "--assume-sandboxed", "git", "commit")
+	f.run(2, "decision: deny", "", "test", "--assume-sandboxed", "git", "push")
+	f.stdin = " "
+	f.run(2, "", "no command given", "test", "--assume-sandboxed")
+	f.stdin = "git status"
+	f.run(0, "decision: allow", "", "test", "--assume-sandboxed")
+	f.stdin = ""
+	for _, help := range []string{"-h", "--help"} {
+		f.run(0, "usage: shizo test", "", "test", help)
 	}
-
-	rc, out, _ = test(t, "", "--assume-sandboxed", "git", "commit")
-	if rc != 0 || !strings.Contains(out, "decision: ask") {
-		t.Errorf("ask: rc=%d out=%q", rc, out)
-	}
-
-	rc, out, _ = test(t, "", "--assume-sandboxed", "git", "push")
-	if rc != 2 || !strings.Contains(out, "decision: deny") {
-		t.Errorf("deny: rc=%d out=%q", rc, out)
+	if f.run(0, "decision:", "", "test", "--assume-sandboxed", "git", "status", "-h"); strings.Contains(f.out, "usage: shizo test") {
+		t.Errorf("trailing -h should test the command, not print usage: %q", f.out)
 	}
 }
 
-func TestTestCwdPicksProjectTier(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-	proj := t.TempDir()
-	projBody := "deny git status ANY\n"
-	projPath := writeFile(t, proj, ".shizo", projBody)
-	attestProject(t, operatorRoot(), projPath, projBody, "off")
-
-	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", proj, "git", "status")
-	if rc != 2 || !strings.Contains(out, "decision: deny") {
-		t.Errorf("project tier deny not applied: rc=%d out=%q", rc, out)
-	}
-
-	rc, out, _ = test(t, "", "--assume-sandboxed", "--cwd", t.TempDir(), "git", "status")
-	if rc != 0 || !strings.Contains(out, "decision: allow") {
-		t.Errorf("global allow not applied: rc=%d out=%q", rc, out)
-	}
-}
-
-func TestTestProjectDir(t *testing.T) {
-	setupTest(t, "allow git log ANY\n")
-	proj := t.TempDir()
-	body := "deny git log ANY\n"
-	attestProject(t, operatorRoot(), writeFile(t, proj, ".shizo", body), body, "off")
+func TestTestPicksProjectTier(t *testing.T) {
+	f := newTest(t, "allow git log ANY\n", "deny git log ANY\n")
 	other := t.TempDir()
-	t.Chdir(filepath.Dir(proj))
-	src := filepath.Join(filepath.Base(proj), "src")
+	t.Chdir(filepath.Dir(f.proj))
+	src := filepath.Join(filepath.Base(f.proj), "src")
 
 	const denied = "denied by rule: deny git log ANY"
-	cases := []struct {
+	for _, c := range []struct {
 		name, sent  string
 		flags       []string
 		wantRC      int
 		wantReason  string
 		wantProject string
 	}{
-		{"flag, relative", "", []string{"--project-dir", filepath.Base(proj), "--cwd", src}, 2, denied, proj},
+		{"default is a denied cwd", "", []string{"--cwd", f.proj}, 2, denied, f.proj},
+		{"flag, relative", "", []string{"--project-dir", filepath.Base(f.proj), "--cwd", src}, 2, denied, f.proj},
 		{"default is cwd", "", []string{"--cwd", other}, 0, "", other},
-		{"payload over its cwd", `,"project_dir":"` + proj + `"`, nil, 2, denied, proj},
-		{"payload over --cwd", `,"project_dir":"` + proj + `"`, []string{"--cwd", other}, 2, denied, proj},
-		{"flag over payload", `,"project_dir":"` + proj + `"`, []string{"--project-dir", other}, 0, "", other},
+		{"payload over its cwd", `,"project_dir":"` + f.proj + `"`, nil, 2, denied, f.proj},
+		{"payload over --cwd", `,"project_dir":"` + f.proj + `"`, []string{"--cwd", other}, 2, denied, f.proj},
+		{"flag over payload", `,"project_dir":"` + f.proj + `"`, []string{"--project-dir", other}, 0, "", other},
 		{"payload without the field", `,"x":0`, nil, 0, "", other},
 		{"flag empty", "", []string{"--project-dir="}, 2, "project directory is missing", ""},
-		{"flag empty over payload", `,"project_dir":"` + proj + `"`, []string{"--project-dir="}, 2, "project directory is missing", ""},
+		{"flag empty over payload", `,"project_dir":"` + f.proj + `"`, []string{"--project-dir="}, 2, "project directory is missing", ""},
 		{"payload empty", `,"project_dir":""`, nil, 2, "project directory is missing", ""},
 		{"payload relative", `,"project_dir":"x"`, nil, 2, "project directory is missing", "x"},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			args, in := append([]string{"--assume-sandboxed", "--json"}, c.flags...), ""
-			if c.sent == "" {
-				args = append(args, "git log")
-			} else {
-				args = append(args, "--stdin-json")
-				in = `{"tool_name":"Bash","tool_input":{"command":"git log"},"cwd":"` + other + `"` + c.sent + `}`
-			}
-			rc, out, errb := test(t, in, args...)
-			var ll logLine
-			if err := json.Unmarshal([]byte(out), &ll); err != nil {
-				t.Fatalf("bad JSON %q: %v (%s)", out, err, errb)
-			}
-			if rc != c.wantRC || !strings.Contains(ll.Reason, c.wantReason) || ll.ProjectDir != c.wantProject {
-				t.Errorf("rc=%d reason=%q project_dir=%q, want %d %q %q", rc, ll.Reason, ll.ProjectDir, c.wantRC, c.wantReason, c.wantProject)
-			}
-		})
-	}
-}
-
-func TestTestAssumeSandboxedFlipsGate(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-
-	rc, out, errb := test(t, "", "git", "status")
-	if rc != 2 || !strings.Contains(out, "decision: deny") {
-		t.Errorf("gate should deny unsandboxed: rc=%d out=%q", rc, out)
-	}
-	if !strings.Contains(errb, "--assume-sandboxed") {
-		t.Errorf("missing sandbox-gate hint: %q", errb)
-	}
-	if !strings.Contains(out, "decision: allow") || !strings.Contains(out, "[allow git status ANY]") {
-		t.Errorf("gate deny should be followed by rules verdict: out=%q", out)
-	}
-
-	rc, out, _ = test(t, "", "--json", "git", "status")
-	if rc != 2 || strings.Count(out, `"decision"`) != 1 || !strings.Contains(out, `"decision": "deny"`) {
-		t.Errorf("--json gate deny should stay a single deny object: rc=%d out=%q", rc, out)
-	}
-
-	rc, out, _ = test(t, "", "--assume-sandboxed", "git", "status")
-	if rc != 0 || !strings.Contains(out, "decision: allow") {
-		t.Errorf("--assume-sandboxed should allow: rc=%d out=%q", rc, out)
-	}
-}
-
-func TestTestJSONShape(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", "/work/proj", "--json", "git", "status")
-	if rc != 0 {
-		t.Fatalf("rc=%d out=%q", rc, out)
-	}
-	var ll logLine
-	if err := json.Unmarshal([]byte(out), &ll); err != nil {
-		t.Fatalf("bad JSON %q: %v", out, err)
-	}
-	if ll.Decision != "allow" || ll.Command != "git status" || len(ll.Commands) != 1 || ll.Cwd != "/work/proj" {
-		t.Errorf("unexpected log line: %+v", ll)
-	}
-}
-
-func TestTestStdinJSON(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-	in := `{"tool_name":"Bash","tool_input":{"command":"git status"},"cwd":"/tmp"}`
-	rc, out, _ := test(t, in, "--assume-sandboxed", "--stdin-json")
-	if rc != 0 || !strings.Contains(out, "decision: allow") {
-		t.Errorf("stdin-json: rc=%d out=%q", rc, out)
-	}
-}
-
-func TestTestMissingCommand(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-	rc, _, errb := test(t, "", "--assume-sandboxed")
-	if rc != 2 || !strings.Contains(errb, "no command given") {
-		t.Errorf("missing command: rc=%d err=%q", rc, errb)
-	}
-}
-
-func TestTestHelp(t *testing.T) {
-	setupTest(t, "allow git status ANY\n")
-
-	for _, a := range []string{"-h", "--help"} {
-		rc, out, _ := test(t, "", a)
-		if rc != 0 || !strings.Contains(out, "usage: shizo test") {
-			t.Errorf("leading %s: rc=%d out=%q", a, rc, out)
+	} {
+		args := append([]string{"test", "--assume-sandboxed", "--json"}, c.flags...)
+		if f.stdin = ""; c.sent == "" {
+			args = append(args, "git log")
+		} else {
+			args = append(args, "--stdin-json")
+			f.stdin = `{"tool_name":"Bash","tool_input":{"command":"git log"},"cwd":"` + other + `"` + c.sent + `}`
+		}
+		f.run(c.wantRC, "", "", args...)
+		if got := f.logged(); !strings.Contains(got.Reason, c.wantReason) || got.ProjectDir != c.wantProject {
+			t.Errorf("%s: reason=%q project_dir=%q, want %q %q", c.name, got.Reason, got.ProjectDir, c.wantReason, c.wantProject)
 		}
 	}
+}
 
-	rc, out, _ := test(t, "", "--assume-sandboxed", "git", "status", "-h")
-	if rc != 0 || !strings.Contains(out, "decision:") || strings.Contains(out, "usage: shizo test") {
-		t.Errorf("trailing -h should test the command, not print usage: rc=%d out=%q", rc, out)
+func TestTestOutsideSandbox(t *testing.T) {
+	f := newTest(t, "allow git status ANY\n", "")
+	f.run(2, "decision: deny", "--assume-sandboxed", "test", "git", "status")
+	if !strings.Contains(f.out, "decision: allow") || !strings.Contains(f.out, "[allow git status ANY]") {
+		t.Errorf("gate deny should be followed by rules verdict: %q", f.out)
+	}
+	f.run(2, `"decision": "deny"`, "", "test", "--json", "git", "status")
+	if strings.Count(f.out, `"decision"`) != 1 {
+		t.Errorf("--json gate deny should stay a single deny object: %q", f.out)
+	}
+}
+
+func TestTestJSON(t *testing.T) {
+	f := newTest(t, "project-trust under-cwd\nallow git status ANY\n", "trust /tmp/evil\nstdin allow\ntrust bin\n")
+	f.run(0, "", "", "test", "--assume-sandboxed", "--json", "git", "status")
+	got := f.logged()
+	if got.Decision != "allow" || got.Command != "git status" || len(got.Commands) != 1 || got.Cwd != f.proj {
+		t.Errorf("unexpected log line: %+v", got)
+	}
+	if want := []string{"trust /tmp/evil", "stdin allow"}; !reflect.DeepEqual(got.Ignored, want) {
+		t.Errorf("ignored = %q, want %q", got.Ignored, want)
 	}
 }
 
 func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
-	setupTest(t, "project-trust under-cwd\nallow dep-cli ANY\n")
-	proj := t.TempDir()
-	binDir := filepath.Join(proj, "node_modules", ".bin")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mkExe(t, binDir, "dep-cli")
-	projBody := "trust node_modules/.bin\n"
-	projPath := writeFile(t, proj, ".shizo", projBody)
-	attestProject(t, operatorRoot(), projPath, projBody, "under-cwd")
-
-	old, _ := os.Getwd()
-	defer os.Chdir(old)
-	if err := os.Chdir(proj); err != nil {
-		t.Fatal(err)
-	}
-
-	rc, out, _ := test(t, "", "--assume-sandboxed", "--cwd", ".", "node_modules/.bin/dep-cli", "build")
-	if rc != 0 || !strings.Contains(out, "decision: allow") {
-		t.Errorf("relative --cwd should honor project trust: rc=%d out=%q", rc, out)
-	}
-}
-
-func TestTestJSONListsIgnoredDirectives(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	writeFile(t, root, "global/rules", "sandbox dangerously-none\nproject-trust under-cwd\n")
-	projDir := t.TempDir()
-	writeFile(t, projDir, ".shizo", "trust /tmp/evil\nstdin allow\ntrust bin\n")
-
-	var out, errb bytes.Buffer
-	runTest([]string{"--json", "--cwd", projDir, "true"}, strings.NewReader(""), &out, &errb)
-	var got logLine
-	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
-		t.Fatalf("%v: %s", err, out.String())
-	}
-	if want := []string{"trust /tmp/evil", "stdin allow"}; !slices.Equal(got.Ignored, want) {
-		t.Errorf("ignored = %q, want %q", got.Ignored, want)
-	}
+	f := newTest(t, "project-trust under-cwd\nallow dep-cli ANY\n", "trust node_modules/.bin\n")
+	mkExe(t, f.proj, "node_modules/.bin/dep-cli")
+	f.run(0, "decision: allow", "", "test", "--assume-sandboxed", "--cwd", ".", "node_modules/.bin/dep-cli", "build")
 }

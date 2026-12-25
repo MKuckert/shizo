@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,17 +19,17 @@ type config struct {
 	returnMode   string
 	sandboxMode  string
 	stdinDefault string
-	projectTrust trustGate
-	allowRules   []rule
-	denyRules    []rule
-	askRules     []rule
+	projectTrust string
+	rules        map[string][]rule
 	ignored      []ignoredLine
+	project      bool
+	seen         map[string]bool
 	denyAll      bool
 	denyReason   string
 }
 
 func newConfig() *config {
-	return &config{returnMode: "decision", projectTrust: gateOff}
+	return &config{returnMode: "decision", projectTrust: gateOff, rules: map[string][]rule{}, seen: map[string]bool{}}
 }
 
 func denyAllConfig(reason string) *config {
@@ -37,11 +38,13 @@ func denyAllConfig(reason string) *config {
 	return cfg
 }
 
-const globalOnlyReason = "directive ignored in project tier (global-tier only)"
-
 type ignoredLine struct {
 	text   string
 	reason string
+}
+
+func (c *config) ignore(text, reason string) {
+	c.ignored = append(c.ignored, ignoredLine{text, reason})
 }
 
 func (c *config) ignoredTexts() []string {
@@ -52,20 +55,18 @@ func (c *config) ignoredTexts() []string {
 	return out
 }
 
-type trustGate string
-
 const (
-	gateOff      trustGate = "off"
-	gateUnderCwd trustGate = "under-cwd"
+	gateOff      = "off"
+	gateUnderCwd = "under-cwd"
 )
 
 type tierScope struct {
 	project bool
-	gate    trustGate
+	gate    string
 	baseDir string
 }
 
-func projectScope(gate trustGate, rulesPath string) tierScope {
+func projectScope(gate, rulesPath string) tierScope {
 	sc := tierScope{project: true, gate: gate}
 	if abs, err := filepath.Abs(rulesPath); err == nil {
 		sc.baseDir = filepath.Dir(abs)
@@ -75,11 +76,11 @@ func projectScope(gate trustGate, rulesPath string) tierScope {
 
 var euidFn = syscall.Geteuid
 
-func rootBlocksNono(euid int, mode string) string {
+func rootBlocksNono(euid int, mode string) error {
 	if mode == "nono" && euid == 0 {
-		return "sandbox nono requires a non-root user (euid=0); use 'sandbox dangerously-none' for root environments"
+		return errors.New("sandbox nono requires a non-root user (euid=0); use 'sandbox dangerously-none' for root environments")
 	}
-	return ""
+	return nil
 }
 
 func loadPolicy(root, projectDir string) *config {
@@ -91,308 +92,234 @@ func loadPolicy(root, projectDir string) *config {
 }
 
 func loadConfig(globalPath, projectPath, root string) *config {
-	cfg := newConfig()
-
-	globalData, err := os.ReadFile(globalPath)
+	cfg, err := loadTiers(globalPath, projectPath, root)
 	if err != nil {
-		return denyAllConfig("global rules unreadable (" + globalPath + "): " + err.Error())
+		return denyAllConfig(err.Error())
 	}
-	if reason, ok := parseTier(cfg, string(globalData), tierScope{}); !ok {
-		return denyAllConfig(reason)
-	}
-	if cfg.sandboxMode == "" {
-		return denyAllConfig("global tier must declare a sandbox directive (nono or dangerously-none)")
-	}
-	if reason := rootBlocksNono(euidFn(), cfg.sandboxMode); reason != "" {
-		return denyAllConfig(reason)
-	}
-
-	var projectData []byte
-	projectPresent := false
-	if projectPath != "" {
-		data, err := os.ReadFile(projectPath)
-		if err == nil {
-			projectPresent = true
-			projectData = data
-			if reason, ok := parseTier(cfg, string(data), projectScope(cfg.projectTrust, projectPath)); !ok {
-				return denyAllConfig(reason)
-			}
-		} else if !os.IsNotExist(err) {
-			return denyAllConfig("project rules unreadable (" + projectPath + "): " + err.Error())
-		}
-	}
-
-	if cfg.stdinDefault == "" {
-		cfg.stdinDefault = verbAllow
-	}
-
-	if cfg.sandboxMode != "dangerously-none" {
-		if reason := verifyAttestation(cfg, globalData, projectPath, projectData, projectPresent, root); reason != "" {
-			return denyAllConfig(reason)
-		}
-	}
-
 	return cfg
 }
 
-func projectTrustDir(toks []ruleToken, sc tierScope) (dir, reason string) {
-	if len(toks) != 2 || toks[1].kind != tokLiteral || toks[1].text == "" {
-		return "", "malformed line (expected `trust <dir>`; a dir with spaces must be quoted)"
+func loadTiers(globalPath, projectPath, root string) (*config, error) {
+	data, err := os.ReadFile(globalPath)
+	if err != nil {
+		return nil, fmt.Errorf("global rules unreadable (%s): %w", globalPath, err)
 	}
-	if sc.gate != gateUnderCwd {
-		return "", "the global project-trust gate is off"
+	global, err := parseTier(string(data), tierScope{})
+	if err != nil {
+		return nil, err
 	}
-	dir = toks[1].text
-	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(sc.baseDir, dir)
+	if err := rootBlocksNono(euidFn(), global.sandboxMode); err != nil {
+		return nil, err
 	}
-	dir = filepath.Clean(dir)
-	if !insideFence(dir, sc.baseDir) {
-		return "", "the directory must be inside the project directory (under-cwd fence)"
+
+	var project *config
+	if projectPath != "" {
+		data, err := os.ReadFile(projectPath)
+		switch {
+		case os.IsNotExist(err):
+		case err != nil:
+			return nil, fmt.Errorf("project rules unreadable (%s): %w", projectPath, err)
+		default:
+			if project, err = parseTier(string(data), projectScope(global.projectTrust, projectPath)); err != nil {
+				return nil, err
+			}
+		}
 	}
-	return dir, ""
+
+	if global.sandboxMode != "dangerously-none" {
+		if err := verifyAttestation(global, project, projectPath, root); err != nil {
+			return nil, err
+		}
+	}
+	if project != nil {
+		global.merge(project)
+	}
+	return global, nil
+}
+
+func (c *config) merge(project *config) {
+	c.trusted = append(c.trusted, project.trusted...)
+	c.ignored = append(c.ignored, project.ignored...)
+	for verb, rules := range project.rules {
+		c.rules[verb] = append(c.rules[verb], rules...)
+	}
 }
 
 func insideFence(dir, baseDir string) bool {
 	return within(dir, baseDir) || baseDir == string(os.PathSeparator)
 }
 
-type tierState struct {
-	sawRule         bool
-	sawReturntype   bool
-	sawSandbox      bool
-	sawStdin        bool
-	sawProjectTrust bool
-}
+var errNoSandbox = errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 
-func parseTier(cfg *config, content string, sc tierScope) (string, bool) {
-	var st tierState
+func parseTier(content string, sc tierScope) (*config, error) {
+	cfg := newConfig()
+	cfg.project = sc.project
 	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if skipLine(line) {
 			continue
 		}
-		if reason, ok := parseLine(cfg, trimmed, sc, &st); !ok {
-			return reason, false
+		if err := parseLine(cfg, strings.TrimSpace(line), sc); err != nil {
+			return nil, err
 		}
 	}
-	return "", true
+	if !sc.project && cfg.sandboxMode == "" {
+		return cfg, errNoSandbox
+	}
+	return cfg, nil
 }
 
-func parseLine(cfg *config, trimmed string, sc tierScope, st *tierState) (string, bool) {
-	toks, err := parseRuleWords(trimmed)
-	if err != nil {
-		return "malformed rule line: " + trimmed + " (" + err.Error() + ")", false
-	}
-	if len(toks) == 0 {
-		return "", true
+func skipLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return trimmed == "" || strings.HasPrefix(trimmed, "#")
+}
+
+type directive struct {
+	values []string
+	expect string
+	field  func(*config) *string
+}
+
+var directives = map[string]directive{
+	"project-trust": {[]string{gateOff, gateUnderCwd}, "must be off or under-cwd", func(c *config) *string { return &c.projectTrust }},
+	"returntype":    {[]string{"decision", "automode"}, "must be decision or automode", func(c *config) *string { return &c.returnMode }},
+	"sandbox":       {[]string{"nono", "dangerously-none"}, "must be nono or dangerously-none", func(c *config) *string { return &c.sandboxMode }},
+	"stdin":         {[]string{verbAllow, verbAsk, verbDeny}, "must be allow, ask, or deny", func(c *config) *string { return &c.stdinDefault }},
+}
+
+func parseLine(cfg *config, line string, sc tierScope) error {
+	toks, err := parseRuleWords(line)
+	switch {
+	case err != nil:
+		return fmt.Errorf("malformed rule line: %s (%w)", line, err)
+	case len(toks) == 0:
+		return nil
+	case toks[0].kind != tokLiteral:
+		return errors.New("malformed rule line: " + line)
+	case startsRule(toks):
+		r, err := buildRule(toks[0].text, toks[1:], line)
+		if err == nil {
+			cfg.rules[r.action] = append(cfg.rules[r.action], r)
+		}
+		return err
 	}
 
-	head := toks[0]
-	if head.kind != tokLiteral {
-		return "malformed rule line: " + trimmed, false
+	name := toks[0].text
+	d, known := directives[name]
+	arg := ""
+	if len(toks) == 2 && toks[1].kind == tokLiteral {
+		arg = toks[1].text
 	}
-
-	switch head.text {
-	case "trust":
-		if sc.project {
-			dir, reason := projectTrustDir(toks, sc)
-			if reason != "" {
-				cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, "project trust is ignored: " + reason})
-				return "", true
-			}
+	switch {
+	case !known && name != "trust":
+		return errors.New("unknown directive: " + line)
+	case sc.project && known:
+		cfg.ignore(line, "directive ignored in project tier (global-tier only)")
+	case sc.project:
+		if dir, err := projectTrustDir(arg, sc); err != nil {
+			cfg.ignore(line, "project trust is ignored: "+err.Error())
+		} else {
 			cfg.trusted = append(cfg.trusted, dir)
-			return "", true
 		}
-		if st.sawRule {
-			return "directive after rules: " + trimmed, false
-		}
-		if len(toks) != 2 || toks[1].kind != tokLiteral || !filepath.IsAbs(toks[1].text) {
-			return "trust needs one absolute directory: " + trimmed, false
-		}
-		cfg.trusted = append(cfg.trusted, toks[1].text)
-
-	case "project-trust":
-		if sc.project {
-			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
-			return "", true
-		}
-		if st.sawRule {
-			return "directive after rules: " + trimmed, false
-		}
-		if st.sawProjectTrust {
-			return "duplicate project-trust: " + trimmed, false
-		}
-		if len(toks) != 2 || toks[1].kind != tokLiteral ||
-			(toks[1].text != string(gateOff) && toks[1].text != string(gateUnderCwd)) {
-			return "project-trust must be off or under-cwd: " + trimmed, false
-		}
-		cfg.projectTrust = trustGate(toks[1].text)
-		st.sawProjectTrust = true
-
-	case "returntype":
-		if sc.project {
-			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
-			return "", true
-		}
-		if st.sawRule {
-			return "directive after rules: " + trimmed, false
-		}
-		if st.sawReturntype {
-			return "duplicate returntype: " + trimmed, false
-		}
-		if len(toks) != 2 || (toks[1].text != "decision" && toks[1].text != "automode") {
-			return "returntype must be decision or automode: " + trimmed, false
-		}
-		cfg.returnMode = toks[1].text
-		st.sawReturntype = true
-
-	case "sandbox":
-		if sc.project {
-			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
-			return "", true
-		}
-		if st.sawRule {
-			return "directive after rules: " + trimmed, false
-		}
-		if st.sawSandbox {
-			return "duplicate sandbox: " + trimmed, false
-		}
-		if len(toks) != 2 || toks[1].kind != tokLiteral ||
-			(toks[1].text != "nono" && toks[1].text != "dangerously-none") {
-			return "sandbox must be nono or dangerously-none: " + trimmed, false
-		}
-		cfg.sandboxMode = toks[1].text
-		st.sawSandbox = true
-
-	case "stdin":
-		if sc.project {
-			cfg.ignored = append(cfg.ignored, ignoredLine{trimmed, globalOnlyReason})
-			return "", true
-		}
-		if st.sawRule {
-			return "directive after rules: " + trimmed, false
-		}
-		if st.sawStdin {
-			return "duplicate stdin: " + trimmed, false
-		}
-		if len(toks) != 2 || toks[1].kind != tokLiteral ||
-			(toks[1].text != verbAllow && toks[1].text != verbAsk && toks[1].text != verbDeny) {
-			return "stdin must be allow, ask, or deny: " + trimmed, false
-		}
-		cfg.stdinDefault = toks[1].text
-		st.sawStdin = true
-
-	case verbAllow:
-		r, reason, ok := buildRule(verbAllow, toks[1:], trimmed)
-		if !ok {
-			return reason, false
-		}
-		cfg.allowRules = append(cfg.allowRules, r)
-		st.sawRule = true
-
-	case verbDeny:
-		r, reason, ok := buildRule(verbDeny, toks[1:], trimmed)
-		if !ok {
-			return reason, false
-		}
-		cfg.denyRules = append(cfg.denyRules, r)
-		st.sawRule = true
-
-	case verbAsk:
-		r, reason, ok := buildRule(verbAsk, toks[1:], trimmed)
-		if !ok {
-			return reason, false
-		}
-		cfg.askRules = append(cfg.askRules, r)
-		st.sawRule = true
-
+	case len(cfg.rules) > 0:
+		return errors.New("directive after rules: " + line)
+	case cfg.seen[name]:
+		return fmt.Errorf("duplicate %s: %s", name, line)
+	case !known && !filepath.IsAbs(arg):
+		return errors.New("trust needs one absolute directory: " + line)
+	case !known:
+		cfg.trusted = append(cfg.trusted, arg)
+	case !slices.Contains(d.values, arg):
+		return fmt.Errorf("%s %s: %s", name, d.expect, line)
 	default:
-		return "unknown directive: " + trimmed, false
+		*d.field(cfg), cfg.seen[name] = arg, true
 	}
-
-	return "", true
+	return nil
 }
 
-func buildRule(action string, toks []ruleToken, raw string) (rule, string, bool) {
-	toks, text, reason, msg := cutReason(action, toks, raw)
-	if msg != "" {
-		return rule{}, msg, false
+func projectTrustDir(arg string, sc tierScope) (string, error) {
+	if arg == "" {
+		return "", errors.New("malformed line (expected `trust <dir>`; a dir with spaces must be quoted)")
+	}
+	if sc.gate != gateUnderCwd {
+		return "", errors.New("the global project-trust gate is off")
+	}
+	dir := arg
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(sc.baseDir, dir)
+	}
+	dir = filepath.Clean(dir)
+	if !insideFence(dir, sc.baseDir) {
+		return "", errors.New("the directory must be inside the project directory (under-cwd fence)")
+	}
+	return dir, nil
+}
+
+func buildRule(action string, toks []ruleToken, raw string) (rule, error) {
+	r := rule{action: action, raw: raw}
+	bad := func(msg string) (rule, error) { return rule{}, errors.New(msg + ": " + raw) }
+
+	toks, err := r.cutReason(toks)
+	if err != nil {
+		return rule{}, err
 	}
 	if len(toks) == 0 {
-		return rule{}, "rule needs at least one token: " + raw, false
+		return bad("rule needs at least one token")
 	}
-
-	stdinOnly := false
 	if toks[0].kind == tokSTDIN {
-		stdinOnly = true
-		toks = toks[1:]
-		if len(toks) == 0 {
-			return rule{}, "STDIN needs a command after it: " + raw, false
+		r.stdinOnly = true
+		if toks = toks[1:]; len(toks) == 0 {
+			return bad("STDIN needs a command after it")
 		}
 	}
 
-	anyCount, hasCount, hasIdx := 0, 0, -1
-	for i, t := range toks {
-		switch t.kind {
-		case tokANY:
-			anyCount++
-		case tokHAS:
-			hasCount++
-			hasIdx = i
-		case tokSTDIN:
-			return rule{}, "STDIN must be the first token: " + raw, false
-		}
+	count := map[tokKind]int{}
+	for _, t := range toks {
+		count[t.kind]++
 	}
-
-	if toks[0].kind == tokLiteral && strings.ContainsRune(toks[0].text, '/') && !filepath.IsAbs(toks[0].text) {
-		return rule{}, "rule command path must be absolute or a bare name: " + raw, false
+	has := slices.IndexFunc(toks, func(t ruleToken) bool { return t.kind == tokHAS })
+	switch cmd := toks[0].text; {
+	case count[tokSTDIN] > 0:
+		return bad("STDIN must be the first token")
+	case strings.ContainsRune(cmd, '/') && !filepath.IsAbs(cmd):
+		return bad("rule command path must be absolute or a bare name")
+	case count[tokANY] > 0 && count[tokHAS] > 0:
+		return bad("ANY and HAS may not appear in the same rule")
+	case count[tokANY] > 1:
+		return bad("at most one ANY per rule")
+	case count[tokHAS] > 1:
+		return bad("at most one HAS per rule")
+	case has == 0:
+		return bad("HAS needs a command before it")
+	case has > 0 && has != len(toks)-2:
+		return bad("HAS must be followed by exactly one token")
 	}
-
-	if anyCount > 0 && hasCount > 0 {
-		return rule{}, "ANY and HAS may not appear in the same rule: " + raw, false
-	}
-	if anyCount > 1 {
-		return rule{}, "at most one ANY per rule: " + raw, false
-	}
-	if hasCount > 1 {
-		return rule{}, "at most one HAS per rule: " + raw, false
-	}
-	if hasCount == 1 {
-		if hasIdx == 0 {
-			return rule{}, "HAS needs a command before it: " + raw, false
-		}
-		if hasIdx != len(toks)-2 {
-			return rule{}, "HAS must be followed by exactly one token: " + raw, false
-		}
-		if toks[hasIdx+1].kind != tokLiteral {
-			return rule{}, "HAS token must be a literal: " + raw, false
-		}
-	}
-
-	return rule{action: action, tokens: toks, raw: raw, text: text, reason: reason, stdinOnly: stdinOnly}, "", true
+	r.tokens = toks
+	return r, nil
 }
 
-func cutReason(action string, toks []ruleToken, raw string) (rest []ruleToken, text, reason, msg string) {
+func (r *rule) cutReason(toks []ruleToken) ([]ruleToken, error) {
+	r.text = r.raw
 	idx := slices.IndexFunc(toks, func(t ruleToken) bool { return t.kind == tokREASON })
+	msg := ""
 	switch {
 	case idx < 0:
-		return toks, raw, "", ""
-	case action == verbAllow:
-		return nil, "", "", "only deny and ask rules take a reason (single-quote a literal 'reason'): " + raw
+		return toks, nil
+	case r.action == verbAllow:
+		msg = "only deny and ask rules take a reason (single-quote a literal 'reason'): " + r.raw
 	case idx == len(toks)-1 || !toks[idx+1].quoted:
-		return nil, "", "", "reason needs one quoted text after it (single-quote a literal 'reason'): " + raw
+		msg = "reason needs one quoted text after it (single-quote a literal 'reason'): " + r.raw
 	case idx != len(toks)-2:
-		return nil, "", "", "reason \"<text>\" must be the last part of a rule: " + raw
+		msg = "reason \"<text>\" must be the last part of a rule: " + r.raw
+	case strings.TrimSpace(toks[idx+1].text) == "":
+		msg = "reason must not be empty: " + r.raw
+	case !printable(toks[idx+1].text):
+		msg = "reason must not contain control or invisible characters: " + strconv.Quote(r.raw)
 	}
-	reason = toks[idx+1].text
-	if strings.TrimSpace(reason) == "" {
-		return nil, "", "", "reason must not be empty: " + raw
+	if msg != "" {
+		return nil, errors.New(msg)
 	}
-	if !printable(reason) {
-		return nil, "", "", "reason must not contain control or invisible characters: " + strconv.Quote(raw)
-	}
-	return toks[:idx], strings.TrimSpace(raw[:toks[idx].pos]), reason, ""
+	r.text, r.reason = strings.TrimSpace(r.raw[:toks[idx].pos]), toks[idx+1].text
+	return toks[:idx], nil
 }
 
 func printable(s string) bool {
@@ -400,38 +327,48 @@ func printable(s string) bool {
 }
 
 func parseRuleWords(line string) ([]ruleToken, error) {
-	p := syntax.NewParser()
 	var toks []ruleToken
-	for w, err := range p.WordsSeq(strings.NewReader(line)) {
+	for w, err := range syntax.NewParser().WordsSeq(strings.NewReader(line)) {
 		if err != nil {
 			return nil, err
 		}
-		pos, end := int(w.Pos().Offset()), int(w.End().Offset())
-		if kw, ok := keyword(w); ok && (kw != tokREASON || startsRule(toks)) {
-			toks = append(toks, ruleToken{kind: kw, pos: pos, end: end})
-			continue
+		tok := ruleToken{pos: int(w.Pos().Offset()), end: int(w.End().Offset())}
+		kind := keyword(w)
+		if kind == tokREASON && !startsRule(toks) {
+			kind = tokLiteral
 		}
-		if startsRule(toks) && gluedReason(w) {
-			return nil, fmt.Errorf("reason needs a space before its text (quote the whole word if it is an argument)")
+		if kind == tokLiteral {
+			if startsRule(toks) && gluedReason(w) {
+				return nil, errors.New("reason needs a space before its text (quote the whole word if it is an argument)")
+			}
+			text, resolved := resolveWord(w, true)
+			if resolved != kindLiteral {
+				return nil, errors.New("non-literal token in rule")
+			}
+			if len(w.Parts) == 1 {
+				quoted, dollar := isQuoted(w.Parts[0])
+				tok.quoted = quoted && !dollar
+			}
+			tok.text = text
 		}
-		text, kind := resolveWord(w, true)
-		if kind != kindLiteral {
-			return nil, fmt.Errorf("non-literal token in rule")
-		}
-		toks = append(toks, ruleToken{text: text, kind: tokLiteral, quoted: quotedWord(w), pos: pos, end: end})
+		tok.kind = kind
+		toks = append(toks, tok)
 	}
 	return toks, nil
 }
 
 func startsRule(toks []ruleToken) bool {
-	if len(toks) == 0 || toks[0].kind != tokLiteral {
-		return false
+	return len(toks) > 0 && toks[0].kind == tokLiteral && slices.Contains(verbsByPrecedence, toks[0].text)
+}
+
+func isQuoted(p syntax.WordPart) (quoted, dollar bool) {
+	switch x := p.(type) {
+	case *syntax.SglQuoted:
+		return true, x.Dollar
+	case *syntax.DblQuoted:
+		return true, x.Dollar
 	}
-	switch toks[0].text {
-	case verbAllow, verbAsk, verbDeny:
-		return true
-	}
-	return false
+	return false, false
 }
 
 func gluedReason(w *syntax.Word) bool {
@@ -439,46 +376,16 @@ func gluedReason(w *syntax.Word) bool {
 		return false
 	}
 	lit, ok := w.Parts[0].(*syntax.Lit)
-	if !ok || lit.Value != "reason" {
-		return false
-	}
-	switch w.Parts[1].(type) {
-	case *syntax.SglQuoted, *syntax.DblQuoted:
-		return true
-	}
-	return false
+	quoted, _ := isQuoted(w.Parts[1])
+	return ok && lit.Value == string(tokREASON) && quoted
 }
 
-func quotedWord(w *syntax.Word) bool {
-	if len(w.Parts) != 1 {
-		return false
+func keyword(w *syntax.Word) tokKind {
+	switch kind := tokKind(w.Lit()); kind {
+	case tokANY, tokHAS, tokSTDIN, tokREASON:
+		if len(w.Parts) == 1 {
+			return kind
+		}
 	}
-	switch x := w.Parts[0].(type) {
-	case *syntax.SglQuoted:
-		return !x.Dollar
-	case *syntax.DblQuoted:
-		return !x.Dollar
-	}
-	return false
-}
-
-func keyword(w *syntax.Word) (tokKind, bool) {
-	if len(w.Parts) != 1 {
-		return 0, false
-	}
-	lit, ok := w.Parts[0].(*syntax.Lit)
-	if !ok {
-		return 0, false
-	}
-	switch lit.Value {
-	case "ANY":
-		return tokANY, true
-	case "HAS":
-		return tokHAS, true
-	case "STDIN":
-		return tokSTDIN, true
-	case "reason":
-		return tokREASON, true
-	}
-	return 0, false
+	return tokLiteral
 }

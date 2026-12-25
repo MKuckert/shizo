@@ -10,10 +10,7 @@ type tierRule struct {
 var strictness = map[string]int{verbAllow: 0, verbAsk: 1, verbDeny: 2}
 
 func assess(o option, onFile []tierRule) option {
-	key := ruleLine{rule: o.rule}.key()
-	same := func(r tierRule) bool {
-		return r.tier == "project" && ruleLine{rule: r.rule}.key() == key
-	}
+	same := func(r tierRule) bool { return r.tier == "project" && r.key() == o.rule.key() }
 	var notes []string
 	replaces, need := false, strictness[o.rule.action]
 	for _, r := range onFile {
@@ -49,16 +46,14 @@ func assess(o option, onFile []tierRule) option {
 }
 
 func ruleShape(r rule) (words []string, open bool, flag string) {
-	for i, t := range r.tokens {
-		switch t.kind {
-		case tokANY:
-			return words, true, ""
-		case tokHAS:
-			return words, true, r.tokens[i+1].text
-		}
+	head, rest := r.split()
+	for _, t := range head {
 		words = append(words, t.text)
 	}
-	return words, false, ""
+	if len(rest) == 2 && rest[0].kind == tokHAS {
+		flag = rest[1].text
+	}
+	return words, len(rest) > 0, flag
 }
 
 func covers(have, opt rule) bool {

@@ -3,10 +3,11 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,134 +17,104 @@ const (
 	normVersion  = "3"
 )
 
-type tierNorm struct {
-	canonical string
-	trusted   []string
+func (c *config) tier() string {
+	if c.project {
+		return "project"
+	}
+	return "global"
 }
 
-func normalizeTier(content string, sc tierScope) (tierNorm, string, bool) {
-	cfg := newConfig()
-	if reason, ok := parseTier(cfg, content, sc); !ok {
-		return tierNorm{}, reason, false
-	}
-	if !sc.project && cfg.sandboxMode == "" {
-		return tierNorm{}, "global tier must declare a sandbox directive (nono or dangerously-none)", false
-	}
-	return tierNorm{canonical: canonicalizeTier(cfg, sc.project), trusted: cfg.trusted}, "", true
-}
-
-func canonicalizeTier(cfg *config, project bool) string {
+func (c *config) canonical() []string {
 	var lines []string
-	if !project {
-		lines = append(lines, "returntype "+cfg.returnMode)
-		lines = append(lines, "sandbox "+cfg.sandboxMode)
-		lines = append(lines, "stdin "+cfg.stdinDefault)
-		lines = append(lines, "project-trust "+string(cfg.projectTrust))
+	if !c.project {
+		lines = append(lines, "returntype "+c.returnMode, "sandbox "+c.sandboxMode,
+			"stdin "+c.stdinDefault, "project-trust "+c.projectTrust)
 	}
-	trusted := append([]string{}, cfg.trusted...)
-	sort.Strings(trusted)
-	dedup := trusted[:0:0]
-	for _, t := range trusted {
-		if len(dedup) == 0 || dedup[len(dedup)-1] != t {
-			dedup = append(dedup, t)
+	for _, dir := range slices.Compact(slices.Sorted(slices.Values(c.trusted))) {
+		if c.project {
+			dir = strconv.Quote(dir)
 		}
+		lines = append(lines, "trust "+dir)
 	}
-	for _, t := range dedup {
-		if project {
-			t = strconv.Quote(t)
+	for _, verb := range []string{verbAllow, verbAsk, verbDeny} {
+		var rules []string
+		for _, r := range c.rules[verb] {
+			rules = append(rules, r.canonical())
 		}
-		lines = append(lines, "trust "+t)
+		slices.Sort(rules)
+		lines = append(lines, rules...)
 	}
-	lines = append(lines, sortedRuleLines(cfg.allowRules)...)
-	lines = append(lines, sortedRuleLines(cfg.askRules)...)
-	lines = append(lines, sortedRuleLines(cfg.denyRules)...)
-	return strings.Join(lines, "\n")
-}
-
-func sortedRuleLines(rules []rule) []string {
-	lines := make([]string, len(rules))
-	for i, r := range rules {
-		lines[i] = serializeRule(r)
-	}
-	sort.Strings(lines)
 	return lines
 }
 
-func serializeRule(r rule) string {
-	parts := []string{r.action}
-	if r.stdinOnly {
-		parts = append(parts, "STDIN")
-	}
-	for _, t := range r.tokens {
-		switch t.kind {
-		case tokANY:
-			parts = append(parts, "ANY")
-		case tokHAS:
-			parts = append(parts, "HAS")
-		default:
-			parts = append(parts, strconv.Quote(t.text))
-		}
-	}
+func (r rule) canonical() string {
+	s := r.action + " " + r.key()
 	if r.reason != "" {
-		parts = append(parts, "reason", strconv.Quote(r.reason))
+		s += " reason " + strconv.Quote(r.reason)
 	}
-	return strings.Join(parts, " ")
+	return s
 }
 
-func hashCanonical(canonical string) string {
-	sum := sha256.Sum256([]byte(canonical))
+func (r rule) key() string { return r.format(strconv.Quote) }
+
+func hashCanonical(canonical []string) string {
+	sum := sha256.Sum256([]byte(strings.Join(canonical, "\n")))
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 func normalizedPath(pathEnv string, trusted []string) string {
-	trustSet := map[string]bool{}
-	for _, t := range trusted {
-		trustSet[filepath.Clean(t)] = true
-	}
 	var kept []string
 	for _, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
-		if clean := filepath.Clean(dir); dir != "" && trustSet[clean] {
-			kept = append(kept, clean)
+		if dir != "" && dirTrusted(dir, trusted) {
+			kept = append(kept, filepath.Clean(dir))
 		}
 	}
 	return strings.Join(kept, string(os.PathListSeparator))
 }
 
-func checkRecord(tier string, norm tierNorm, record map[string]string) string {
-	if record["schema"] != attestSchema || record["norm-version"] != normVersion {
-		return tier + " attestation schema/norm-version mismatch — re-attest"
-	}
-	if record["rules-hash"] != hashCanonical(norm.canonical) {
-		return tier + " rules changed since attestation — re-attest"
-	}
-	return ""
+type attestRecord struct {
+	fields map[string]string
+	rules  []string
 }
 
-func checkGlobalRecord(norm tierNorm, record map[string]string, pathEnv string) string {
-	if reason := checkRecord("global", norm, record); reason != "" {
-		return reason
-	}
-	if record["normalized-path"] != normalizedPath(pathEnv, norm.trusted) {
-		return "PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`"
-	}
-	return ""
+func (rec attestRecord) current() bool {
+	return rec.fields["schema"] == attestSchema && rec.fields["norm-version"] == normVersion
 }
 
-func parseAttestFields(content string) map[string]string {
-	fields := map[string]string{}
+func (rec attestRecord) intact() bool {
+	return hashCanonical(rec.rules) == rec.fields["rules-hash"]
+}
+
+func checkRecord(cfg *config, rec attestRecord, pathEnv string) error {
+	switch {
+	case !rec.current():
+		return errors.New(cfg.tier() + " attestation schema/norm-version mismatch — re-attest")
+	case rec.fields["rules-hash"] != hashCanonical(cfg.canonical()):
+		return errors.New(cfg.tier() + " rules changed since attestation — re-attest")
+	case !cfg.project && rec.fields["normalized-path"] != normalizedPath(pathEnv, cfg.trusted):
+		return errors.New("PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`")
+	}
+	return nil
+}
+
+func parseAttestRecord(content string) attestRecord {
+	rec := attestRecord{fields: map[string]string{}}
 	for _, line := range strings.Split(content, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+		if skipLine(line) {
 			continue
 		}
-		if trimmed == "rules" {
+		line = strings.TrimSpace(line)
+		if line == "rules" {
 			break
 		}
-		if k, v, ok := strings.Cut(trimmed, " "); ok {
-			fields[k] = v
+		if k, v, ok := strings.Cut(line, " "); ok {
+			rec.fields[k] = v
 		}
 	}
-	return fields
+	if _, block, _ := strings.Cut(content, "\nrules\n"); block != "" && block != "\n" {
+		rec.rules = strings.Split(strings.TrimSuffix(block, "\n"), "\n")
+	}
+	return rec
 }
 
 func globalAttestPath(root string) string {

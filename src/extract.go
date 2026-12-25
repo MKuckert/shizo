@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -12,21 +13,16 @@ const (
 	varToken   = "\x00var"
 )
 
-func displayToken(t string) string {
-	switch t {
-	case substToken:
-		return "<subst>"
-	case varToken:
-		return "<var>"
-	default:
-		return t
-	}
-}
-
 func displayArgv(argv []string) []string {
 	out := make([]string, len(argv))
 	for i, t := range argv {
-		out[i] = displayToken(t)
+		switch t {
+		case substToken:
+			t = "<subst>"
+		case varToken:
+			t = "<var>"
+		}
+		out[i] = t
 	}
 	return out
 }
@@ -57,73 +53,25 @@ type extraction struct {
 
 func extract(f *syntax.File) extraction {
 	var ex extraction
-	stdinSet := map[*syntax.CallExpr]bool{}
-	compoundSink := map[*syntax.CallExpr]bool{}
-
+	fed, fedCompound := stdinFedCalls(f)
 	syntax.Walk(f, func(n syntax.Node) bool {
-		switch x := n.(type) {
-		case *syntax.BinaryCmd:
-			if x.Op == syntax.Pipe || x.Op == syntax.PipeAll {
-				markStdinSink(x.Y, stdinSet, compoundSink)
-			}
-		case *syntax.Stmt:
-			for _, r := range x.Redirs {
-				if isStdinRedirect(r) && x.Cmd != nil {
-					markStdinSinkCmd(x.Cmd, stdinSet, compoundSink)
-				}
-			}
-		}
-		return true
-	})
-
-	mutation := func(label string) {
 		if ex.envMutation == "" {
-			ex.envMutation = label
+			ex.envMutation = envMutation(n)
 		}
-	}
-	syntax.Walk(f, func(n syntax.Node) bool {
 		switch x := n.(type) {
 		case *syntax.FuncDecl:
 			ex.hasFuncDecl = true
-		case *syntax.DeclClause:
-			mutation(x.Variant.Value)
-		case *syntax.LetClause:
-			mutation("let")
-		case *syntax.ArithmCmd:
-			mutation("((…))")
-		case *syntax.CoprocClause:
-			mutation("coproc")
-		case *syntax.ForClause:
-			if x.Select {
-				mutation("select")
-			} else {
-				mutation("for")
-			}
-		case *syntax.BinaryTest:
-			if isArithmTestOp(x.Op) {
-				mutation("[[ " + x.Op.String() + " ]]")
-			}
-		case *syntax.UnaryTest:
-			if isVarTestFlag(x.Op.String()) {
-				mutation("[[ " + x.Op.String() + " ]]")
-			}
 		case *syntax.ParamExp, *syntax.ArithmExp:
 			ex.hasExpansion = true
 		case *syntax.CmdSubst:
 			if x.TempFile || x.ReplyVar {
 				ex.funsubs = append(ex.funsubs, x)
 			}
-		case *syntax.Stmt:
-			if splitVarRedirect(x) {
-				mutation("{varname} redirect")
-			}
 		case *syntax.CallExpr:
-			ex.commands = append(ex.commands, buildCmd(x, stdinSet, compoundSink))
+			cmd := buildCmd(x)
+			cmd.stdinFed, cmd.stdinCompound = fed[x], fedCompound[x]
+			ex.commands = append(ex.commands, cmd)
 		case *syntax.Redirect:
-			if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
-				// `{NAME}>file` stores the allocated fd number in NAME.
-				mutation("{varname} redirect")
-			}
 			if x.Op == syntax.Hdoc || x.Op == syntax.DashHdoc {
 				ex.hasHeredoc = true
 			}
@@ -136,20 +84,82 @@ func extract(f *syntax.File) extraction {
 	return ex
 }
 
+func stdinFedCalls(f *syntax.File) (direct, inCompound map[*syntax.CallExpr]bool) {
+	direct, inCompound = map[*syntax.CallExpr]bool{}, map[*syntax.CallExpr]bool{}
+	feed := func(cmd syntax.Command) {
+		if call, ok := cmd.(*syntax.CallExpr); ok {
+			direct[call] = true
+		} else if cmd != nil {
+			syntax.Walk(cmd, func(n syntax.Node) bool {
+				if call, ok := n.(*syntax.CallExpr); ok {
+					inCompound[call] = true
+				}
+				return true
+			})
+		}
+	}
+	syntax.Walk(f, func(n syntax.Node) bool {
+		switch x := n.(type) {
+		case *syntax.BinaryCmd:
+			if (x.Op == syntax.Pipe || x.Op == syntax.PipeAll) && x.Y != nil {
+				feed(x.Y.Cmd)
+			}
+		case *syntax.Stmt:
+			if slices.ContainsFunc(x.Redirs, isStdinRedirect) {
+				feed(x.Cmd)
+			}
+		}
+		return true
+	})
+	return direct, inCompound
+}
+
+func envMutation(n syntax.Node) string {
+	switch x := n.(type) {
+	case *syntax.DeclClause:
+		return x.Variant.Value
+	case *syntax.LetClause:
+		return "let"
+	case *syntax.ArithmCmd:
+		return "((…))"
+	case *syntax.CoprocClause:
+		return "coproc"
+	case *syntax.ForClause:
+		if x.Select {
+			return "select"
+		}
+		return "for"
+	case *syntax.BinaryTest:
+		// Bash evaluates both operands as arithmetic, which may assign: `[[ X=1 -eq 1 ]]`.
+		switch x.Op {
+		case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
+			return "[[ " + x.Op.String() + " ]]"
+		}
+	case *syntax.UnaryTest:
+		if isVarTestFlag(x.Op.String()) {
+			return "[[ " + x.Op.String() + " ]]"
+		}
+	case *syntax.Stmt:
+		if splitVarRedirect(x) {
+			return "{varname} redirect"
+		}
+	case *syntax.Redirect:
+		// `{NAME}>file` stores the allocated fd number in NAME.
+		if x.N != nil && strings.HasPrefix(x.N.Value, "{") {
+			return "{varname} redirect"
+		}
+	}
+	return ""
+}
+
 // mvdan.cc/sh recognizes `{arr[0]}>file` only with a literal index and leaves
 // `{arr[$(…)]}` as an argument, which Bash still treats as part of the redirect.
 func splitVarRedirect(s *syntax.Stmt) bool {
 	c, ok := s.Cmd.(*syntax.CallExpr)
-	if !ok || len(s.Redirs) == 0 {
-		return false
-	}
-	for _, w := range c.Args {
+	return ok && len(s.Redirs) > 0 && slices.ContainsFunc(c.Args, func(w *syntax.Word) bool {
 		shape := unquotedShape(w)
-		if strings.HasPrefix(shape, "{") && strings.HasSuffix(shape, "]}") {
-			return true
-		}
-	}
-	return false
+		return strings.HasPrefix(shape, "{") && strings.HasSuffix(shape, "]}")
+	})
 }
 
 // Before Bash 5.3, `${ cmd; }` is a bad substitution that ends at the first
@@ -166,33 +176,19 @@ func plainFunsub(command string, x *syntax.CmdSubst) bool {
 // Bash evaluates an array subscript in `-v NAME` as arithmetic, which may assign.
 func isVarTestFlag(op string) bool { return op == "-v" || op == "-R" }
 
-// Bash evaluates both operands as arithmetic, which may assign: `[[ X=1 -eq 1 ]]`.
-func isArithmTestOp(op syntax.BinTestOperator) bool {
-	switch op {
-	case syntax.TsEql, syntax.TsNeq, syntax.TsLeq, syntax.TsGeq, syntax.TsLss, syntax.TsGtr:
-		return true
-	}
-	return false
-}
-
-func buildCmd(c *syntax.CallExpr, stdinSet, compoundSink map[*syntax.CallExpr]bool) extractedCmd {
-	cmd := extractedCmd{
-		hasAssign:     len(c.Assigns) > 0,
-		stdinFed:      stdinSet[c],
-		stdinCompound: compoundSink[c],
-	}
+func buildCmd(c *syntax.CallExpr) extractedCmd {
+	cmd := extractedCmd{hasAssign: len(c.Assigns) > 0}
 	for i, w := range c.Args {
 		text, kind := resolveWord(w, i > 0)
-		cmd.globbed = append(cmd.globbed, strings.ContainsAny(unquotedShape(w), "*?["))
 		switch kind {
 		case kindUnresolvable:
 			cmd.unresolvable = true
-			cmd.argv = append(cmd.argv, varToken)
+			text = varToken
 		case kindOpaque:
-			cmd.argv = append(cmd.argv, substToken)
-		default:
-			cmd.argv = append(cmd.argv, text)
+			text = substToken
 		}
+		cmd.argv = append(cmd.argv, text)
+		cmd.globbed = append(cmd.globbed, strings.ContainsAny(unquotedShape(w), "*?["))
 	}
 	return cmd
 }
@@ -203,26 +199,6 @@ func isStdinRedirect(r *syntax.Redirect) bool {
 		return r.N == nil || r.N.Value == "0"
 	}
 	return false
-}
-
-func markStdinSink(stmt *syntax.Stmt, stdinSet, compoundSink map[*syntax.CallExpr]bool) {
-	if stmt == nil || stmt.Cmd == nil {
-		return
-	}
-	markStdinSinkCmd(stmt.Cmd, stdinSet, compoundSink)
-}
-
-func markStdinSinkCmd(cmd syntax.Command, stdinSet, compoundSink map[*syntax.CallExpr]bool) {
-	if ce, ok := cmd.(*syntax.CallExpr); ok {
-		stdinSet[ce] = true
-		return
-	}
-	syntax.Walk(cmd, func(n syntax.Node) bool {
-		if ce, ok := n.(*syntax.CallExpr); ok {
-			compoundSink[ce] = true
-		}
-		return true
-	})
 }
 
 func classifyRedirect(r *syntax.Redirect) (writeRedirect, bool) {
@@ -265,23 +241,19 @@ const (
 	kindUnresolvable
 )
 
-func maxKind(a, b wordKind) wordKind {
-	if b > a {
-		return b
-	}
-	return a
-}
-
 func resolveWord(w *syntax.Word, unescape bool) (string, wordKind) {
-	var text string
-	kind := kindLiteral
-	for _, p := range w.Parts {
-		t, k := resolvePart(p, unescape, false)
-		text += t
-		kind = maxKind(kind, k)
-	}
+	text, kind := resolveParts(w.Parts, unescape, false)
 	if hasBraceExpansion(unquotedShape(w)) {
 		kind = kindUnresolvable
+	}
+	return text, kind
+}
+
+func resolveParts(parts []syntax.WordPart, unescape, inDquote bool) (text string, kind wordKind) {
+	for _, p := range parts {
+		t, k := resolvePart(p, unescape, inDquote)
+		text += t
+		kind = max(kind, k)
 	}
 	return text, kind
 }
@@ -341,23 +313,17 @@ func unescapeLit(s string, inDquote bool) string {
 		return s
 	}
 	var b strings.Builder
-	b.Grow(len(s))
 	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 >= len(s) {
-			b.WriteByte(s[i])
-			continue
+		if s[i] == '\\' && i+1 < len(s) {
+			switch next := s[i+1]; {
+			case next == '\n':
+				i++
+				continue
+			case !inDquote || strings.IndexByte("$`\"\\", next) >= 0:
+				i++
+			}
 		}
-		next := s[i+1]
-		if next == '\n' {
-			i++
-			continue
-		}
-		if inDquote && !strings.ContainsRune("$`\"\\", rune(next)) {
-			b.WriteByte(s[i])
-			continue
-		}
-		b.WriteByte(next)
-		i++
+		b.WriteByte(s[i])
 	}
 	return b.String()
 }
@@ -365,34 +331,23 @@ func unescapeLit(s string, inDquote bool) string {
 func resolvePart(p syntax.WordPart, unescape, inDquote bool) (string, wordKind) {
 	switch x := p.(type) {
 	case *syntax.Lit:
-		if !unescape {
-			return x.Value, kindLiteral
-		}
-		return unescapeLit(x.Value, inDquote), kindLiteral
-	case *syntax.SglQuoted:
-		if x.Dollar && strings.ContainsRune(x.Value, '\\') {
-			// Bash runs $'\x2dv' as -v.
-			return "", kindUnresolvable
+		if unescape {
+			return unescapeLit(x.Value, inDquote), kindLiteral
 		}
 		return x.Value, kindLiteral
+	case *syntax.SglQuoted:
+		// Bash runs $'\x2dv' as -v.
+		if !x.Dollar || !strings.ContainsRune(x.Value, '\\') {
+			return x.Value, kindLiteral
+		}
 	case *syntax.DblQuoted:
-		if x.Dollar {
-			// $"…" is locale-translated at runtime.
-			return "", kindUnresolvable
+		// $"…" is locale-translated at runtime.
+		if !x.Dollar {
+			return resolveParts(x.Parts, unescape, true)
 		}
-		var text string
-		kind := kindLiteral
-		for _, ip := range x.Parts {
-			t, k := resolvePart(ip, unescape, true)
-			text += t
-			kind = maxKind(kind, k)
-		}
-		return text, kind
 	case *syntax.ParamExp, *syntax.ArithmExp:
-		return "", kindUnresolvable
-	case *syntax.CmdSubst, *syntax.ProcSubst:
-		return "", kindOpaque
 	default:
 		return "", kindOpaque
 	}
+	return "", kindUnresolvable
 }

@@ -4,9 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand/v2"
-	"path/filepath"
+	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -124,196 +123,54 @@ func TestPrintDiffLinesColor(t *testing.T) {
 	}
 }
 
-func attestGlobalTier(t *testing.T, root, bin string) {
-	t.Helper()
-	t.Setenv("PATH", bin)
-	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
-	writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
-}
-
-func TestRunAttestDiffProject(t *testing.T) {
-	root := t.TempDir()
-	attestGlobalTier(t, root, t.TempDir())
-	projDir := t.TempDir()
-	body := "deny git push ANY\nallow git status ANY\n"
-	proj := writeFile(t, projDir, ".shizo", body)
-	attestProject(t, root, proj, body, "off")
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 0 {
-		t.Fatalf("unchanged tier: rc=%d out=%s err=%s", rc, out.String(), errb.String())
-	}
-
-	writeFile(t, projDir, ".shizo", "deny git push ANY\nallow rm ANY\n")
-	out.Reset()
-	errb.Reset()
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("changed tier: rc=%d, want 1; err=%s", rc, errb.String())
-	}
-	want := "- allow \"git\" \"status\" ANY\n+ allow \"rm\" ANY\n"
-	if !strings.HasSuffix(out.String(), want) {
-		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
-	}
-}
-
-func TestRunAttestDiffProjectPathDrift(t *testing.T) {
-	root := t.TempDir()
-	bin := t.TempDir()
-	attestGlobalTier(t, root, bin)
-	body := "deny git push ANY\n"
-	proj := writeFile(t, t.TempDir(), ".shizo", body)
-	attestProject(t, root, proj, body, "off")
-
-	t.Setenv("PATH", "")
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("PATH drift: rc=%d, want 1; err=%s", rc, errb.String())
-	}
-	if want := "- PATH " + bin + "\n+ PATH \n"; !strings.HasSuffix(out.String(), want) {
-		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
-	}
-}
-
-func TestRunAttestDiffProjectUnattestedGlobal(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	body := "deny git push ANY\n"
-	proj := writeFile(t, t.TempDir(), ".shizo", body)
-	attestProject(t, root, proj, body, "off")
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("unattested global: rc=%d, want 1", rc)
-	}
-	if !strings.Contains(errb.String(), "global") {
-		t.Errorf("missing global-tier reason: %q", errb.String())
-	}
-}
-
-func TestRunAttestDiffProjectTrust(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	global := "sandbox nono\nproject-trust under-cwd\n"
-	writeFile(t, root, "global/rules", global)
-	attestGlobal(t, root, global)
-	projDir := t.TempDir()
-	body := "deny git push ANY\n"
-	proj := writeFile(t, projDir, ".shizo", body)
-	attestProject(t, root, proj, body, "under-cwd")
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 0 {
-		t.Fatalf("unchanged tier: rc=%d out=%s err=%s", rc, out.String(), errb.String())
-	}
-
-	for _, dir := range []string{"node_modules/.bin", "bin\r\x1b[2K"} {
-		writeFile(t, projDir, ".shizo", body+"trust '"+dir+"'\n")
-		out.Reset()
-		errb.Reset()
-		if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-			t.Fatalf("%q: rc=%d, want 1; err=%s", dir, rc, errb.String())
-		}
-		if want := "+ trust " + strconv.Quote(filepath.Join(projDir, dir)) + "\n"; !strings.Contains(out.String(), want) {
-			t.Errorf("%q: diff output:\n%q\nwant line:\n%q", dir, out.String(), want)
-		}
-	}
-}
-
-func TestRunAttestDiffMissingRecord(t *testing.T) {
-	t.Setenv("SHIZO_DIR", t.TempDir())
-	proj := writeFile(t, t.TempDir(), ".shizo", "deny git push ANY\n")
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("unattested tier: rc=%d, want 1", rc)
-	}
-	if !strings.Contains(out.String(), "no attestation record") ||
-		!strings.HasSuffix(out.String(), "+ deny \"git\" \"push\" ANY\n") {
-		t.Errorf("unexpected output:\n%s", out.String())
-	}
-}
-
-func TestRunAttestDiffGlobalPathDrift(t *testing.T) {
-	root := t.TempDir()
-	bin := t.TempDir()
-	t.Setenv("PATH", bin)
-	body := "sandbox nono\ntrust " + bin + "\nallow git status ANY\n"
-	writeFile(t, root, "global/rules", body)
-	attestGlobal(t, root, body)
-	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", "--global"}, &out, &errb); rc != 0 {
-		t.Fatalf("freshly attested: rc=%d out=%s err=%s", rc, out.String(), errb.String())
-	}
-
-	t.Setenv("PATH", "")
-	out.Reset()
-	errb.Reset()
-	if rc := runAttest([]string{"--diff", "--global"}, &out, &errb); rc != 1 {
-		t.Fatalf("PATH drift: rc=%d, want 1", rc)
-	}
-	if want := "- PATH " + bin + "\n+ PATH \n"; !strings.HasSuffix(out.String(), want) {
-		t.Errorf("diff output:\n%s\nwant suffix:\n%s", out.String(), want)
-	}
-}
-
-func TestRunAttestDiffTamperedRecordBlock(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	projDir := t.TempDir()
-	body := "deny git push ANY\n"
-	proj := writeFile(t, projDir, ".shizo", body)
-	attestProject(t, root, proj, body, "off")
-	changed := "deny git push ANY\nallow rm ANY\n"
-	writeFile(t, projDir, ".shizo", changed)
-	abs, _ := filepath.Abs(proj)
-	rec, _ := readAttestRecord(projectAttestPath(root, abs))
-	norm, _, _ := normalizeTier(changed, tierScope{true, "off", projDir})
-	if err := writeAttestRecord(projectAttestPath(root, abs), rec, norm.canonical); err != nil {
-		t.Fatal(err)
-	}
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("hash mismatch hidden by edited block: rc=%d, want 1", rc)
-	}
-	if !strings.Contains(errb.String(), "does not match its hash") {
-		t.Errorf("missing tamper warning: %q", errb.String())
-	}
-}
-
-func TestRunAttestDiffStaleNormVersion(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("SHIZO_DIR", root)
-	body := "deny git push ANY\n"
-	proj := writeFile(t, t.TempDir(), ".shizo", body)
-	attestProject(t, root, proj, body, "off")
-	abs, _ := filepath.Abs(proj)
-	rec, _ := readAttestRecord(projectAttestPath(root, abs))
-	rec["norm-version"] = "1"
-	if err := writeAttestRecord(projectAttestPath(root, abs), rec, "deny git push ANY"); err != nil {
-		t.Fatal(err)
-	}
-
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", proj}, &out, &errb); rc != 1 {
-		t.Fatalf("stale norm-version: rc=%d, want 1", rc)
-	}
-	if !strings.Contains(errb.String(), "may differ only in format") {
-		t.Errorf("missing format-only warning: %q", errb.String())
-	}
-}
-
-func TestRunAttestDiffErrors(t *testing.T) {
-	t.Setenv("SHIZO_DIR", t.TempDir())
-	var out, errb bytes.Buffer
-	if rc := runAttest([]string{"--diff", filepath.Join(t.TempDir(), "missing")}, &out, &errb); rc != 2 {
-		t.Errorf("unreadable FILE: rc=%d, want 2", rc)
-	}
-	bad := writeFile(t, t.TempDir(), ".shizo", "wat is this\n")
-	if rc := runAttest([]string{"--diff", bad}, &out, &errb); rc != 2 {
-		t.Errorf("malformed FILE: rc=%d, want 2", rc)
+func TestRunAttestDiff(t *testing.T) {
+	const pathDrift = "- PATH $BIN\n+ PATH \n"
+	for _, c := range []struct {
+		name    string
+		change  func(f *fixture)
+		args    string
+		rc      int
+		out     string
+		errPart string
+	}{
+		{name: "unchanged"},
+		{name: "changed", rc: 1, change: func(f *fixture) { f.write(false, "deny git push ANY\nallow rm ANY\n") },
+			out: "- allow \"git\" \"status\" ANY\n+ allow \"rm\" ANY\n"},
+		{name: "PATH drift", rc: 1, change: func(f *fixture) { f.Setenv("PATH", "") }, out: pathDrift},
+		{name: "global unattested", rc: 1, change: func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, errPart: "global"},
+		{name: "trust", rc: 1, change: func(f *fixture) {
+			f.write(false, "trust node_modules/.bin\ntrust 'bin\r\x1b[2K'\ndeny git push ANY\nallow git status ANY\n")
+		}, out: "+ trust \"$PROJ/bin\\r\\x1b[2K\"\n+ trust \"$PROJ/node_modules/.bin\"\n"},
+		{name: "no record", rc: 1, change: func(f *fixture) {
+			f.write(false, "deny git push ANY\n")
+			os.Remove(f.tier(false).recordPath())
+		}, out: "+ deny \"git\" \"push\" ANY\n", errPart: ""},
+		{name: "global, in the sandbox", args: "--global", change: func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/tmp/cap") }},
+		{name: "global PATH drift", args: "--global", rc: 1, change: func(f *fixture) { f.Setenv("PATH", "") }, out: pathDrift},
+		{name: "tampered rules", rc: 1, change: func(f *fixture) {
+			f.write(false, "allow rm ANY\n")
+			f.tamper(false, "rules", `allow "rm" ANY`)
+		}, errPart: "does not match its hash"},
+		{name: "old format", rc: 1, change: func(f *fixture) { f.tamper(false, "norm-version", "1") }, errPart: "may differ only in format"},
+		{name: "unreadable", args: "/no/such/file", rc: 2},
+		{name: "malformed", rc: 2, change: func(f *fixture) { f.write(false, "wat is this\n") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t).install("sandbox nono\nproject-trust under-cwd\ntrust $BIN\n", "deny git push ANY\nallow git status ANY\n")
+			if c.change != nil {
+				c.change(f)
+			}
+			if c.args == "" {
+				c.args = f.tier(false).abs
+			}
+			f.run(c.rc, "", c.errPart, "attest", "--diff", c.args)
+			if !strings.HasSuffix(f.out, f.expand(c.out)) {
+				t.Errorf("output:\n%s\nwant suffix:\n%s", f.out, f.expand(c.out))
+			}
+			if c.name == "no record" && !strings.Contains(f.out, "no attestation record") {
+				t.Errorf("missing the hint: %s", f.out)
+			}
+		})
 	}
 }
 

@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
-	"sort"
+	"path"
+	"slices"
 	"strings"
 
 	"golang.org/x/term"
@@ -24,30 +26,17 @@ stdout is a terminal, raw otherwise. Exit 2 on an unknown slug.
 The docs are compiled into the binary (docs/*.md), so this works from a bare
 release install. Slugs are the doc filenames lowercased without .md.`
 
-type docEntry struct {
-	slug  string
-	file  string
-	title string
-}
+type docEntry struct{ slug, title, text string }
 
 func docsEntries() []docEntry {
-	entries, err := shizo.Docs.ReadDir("docs")
-	if err != nil {
-		return nil
-	}
+	files, _ := fs.Glob(shizo.Docs, "docs/*.md")
 	var out []docEntry
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
-			continue
-		}
-		data, err := shizo.Docs.ReadFile("docs/" + e.Name())
-		if err != nil {
-			continue
-		}
-		slug := strings.ToLower(strings.TrimSuffix(e.Name(), ".md"))
-		out = append(out, docEntry{slug: slug, file: e.Name(), title: firstHeading(string(data), slug)})
+	for _, file := range files {
+		data, _ := shizo.Docs.ReadFile(file)
+		slug := strings.ToLower(strings.TrimSuffix(path.Base(file), ".md"))
+		out = append(out, docEntry{slug, firstHeading(string(data), slug), string(data)})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].slug < out[j].slug })
+	slices.SortFunc(out, func(a, b docEntry) int { return strings.Compare(a.slug, b.slug) })
 	return out
 }
 
@@ -60,50 +49,30 @@ func firstHeading(doc, fallback string) string {
 	return fallback
 }
 
-func docsContent(slug string) (string, bool) {
-	for _, e := range docsEntries() {
-		if e.slug == slug {
-			data, err := shizo.Docs.ReadFile("docs/" + e.file)
-			if err != nil {
-				return "", false
-			}
-			return string(data), true
-		}
-	}
-	return "", false
-}
-
-func runDocs(args []string, stdout, stderr io.Writer) int {
-	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(stdout, docsUsage)
-		return 0
-	}
+func runDocs(c *cli, args []string) int {
 	if len(args) > 1 {
-		fmt.Fprintf(stderr, "shizo: docs takes at most one slug\n\n%s\n", docsUsage)
+		fmt.Fprintf(c.stderr, "shizo: docs takes at most one slug\n\n%s\n", docsUsage)
 		return 2
 	}
+	entries := docsEntries()
 	if len(args) == 0 {
-		entries := docsEntries()
-		max := 0
+		width := 0
 		for _, e := range entries {
-			if len(e.slug) > max {
-				max = len(e.slug)
-			}
+			width = max(width, len(e.slug))
 		}
 		for _, e := range entries {
-			fmt.Fprintf(stdout, "%-*s  %s\n", max, e.slug, e.title)
+			fmt.Fprintf(c.stdout, "%-*s  %s\n", width, e.slug, e.title)
 		}
 		return 0
 	}
-	doc, ok := docsContent(args[0])
-	if !ok {
-		fmt.Fprintf(stderr, "shizo: unknown doc %q — run `shizo docs` for slugs\n", args[0])
+	i := slices.IndexFunc(entries, func(e docEntry) bool { return e.slug == args[0] })
+	if i < 0 {
+		fmt.Fprintf(c.stderr, "shizo: unknown doc %q — run `shizo docs` for slugs\n", args[0])
 		return 2
 	}
-	if isTerminal(stdout) && runPager(doc, stdout, stderr) {
-		return 0
+	if !isTerminal(c.stdout) || !c.page(entries[i].text) {
+		fmt.Fprint(c.stdout, entries[i].text)
 	}
-	fmt.Fprint(stdout, doc)
 	return 0
 }
 
@@ -112,31 +81,17 @@ func isTerminal(w io.Writer) bool {
 	return ok && term.IsTerminal(int(f.Fd()))
 }
 
-func runPager(doc string, stdout, stderr io.Writer) bool {
-	var candidates [][]string
-	if p := os.Getenv("PAGER"); p != "" {
-		candidates = append(candidates, strings.Fields(p))
-	}
-	candidates = append(candidates, []string{"less"})
-	for _, argv := range candidates {
+func (c *cli) page(text string) bool {
+	for _, pager := range []string{os.Getenv("PAGER"), "less"} {
+		argv := strings.Fields(pager)
 		if len(argv) == 0 {
 			continue
 		}
-		bin, err := exec.LookPath(argv[0])
-		if err != nil {
-			continue
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(text), c.stdout, c.stderr
+		if cmd.Run() == nil {
+			return true
 		}
-		cmd := exec.Command(bin, argv[1:]...)
-		cmd.Stdin = strings.NewReader(doc)
-		cmd.Stdout = stdout
-		cmd.Stderr = stderr
-		if err := cmd.Start(); err != nil {
-			continue
-		}
-		if err := cmd.Wait(); err != nil {
-			continue
-		}
-		return true
 	}
 	return false
 }

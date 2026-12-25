@@ -104,10 +104,9 @@ func isMissing(err error) bool {
 
 func createProbeFile(dir string) error {
 	f, err := os.CreateTemp(dir, ".shizo-probe-*")
-	if err != nil {
-		return err
+	if err == nil {
+		f.Close()
+		os.Remove(f.Name())
 	}
-	f.Close()
-	os.Remove(f.Name())
-	return nil
+	return err
 }

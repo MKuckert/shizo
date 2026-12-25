@@ -2,8 +2,8 @@ package main
 
 import (
 	"fmt"
-	"io"
-	"strings"
+	"os"
+	"path/filepath"
 )
 
 const installUsage = `shizo install — wire shizo into a coding agent. Operator-only;
@@ -47,67 +47,66 @@ Flags:
 Exit 0 on success (or if already installed), 1 on an I/O or parse
 problem, 2 on a usage problem.`
 
-type installScope int
-
-const (
-	scopeProject installScope = iota
-	scopeLocal
-	scopeGlobal
-)
-
-var installScopes = map[string]installScope{
-	"--project": scopeProject, "--local": scopeLocal, "--global": scopeGlobal,
+type installTarget struct {
+	project, local, global string
+	install                func(path string) (done string, err error)
 }
 
-func runInstall(args []string, stdout, stderr io.Writer) int {
-	usageErr := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "install: "+format+"\n\n%s\n", append(a, installUsage)...)
-		return 2
-	}
-
-	targetFlag := ""
-	var positional []string
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch a {
-		case "-h", "--help":
-			fmt.Fprintln(stdout, installUsage)
-			return 0
-		case "--project", "--local", "--global":
-			if targetFlag != "" && targetFlag != a {
-				return usageErr("%s and %s are mutually exclusive", targetFlag, a)
-			}
-			targetFlag = a
-		default:
-			if strings.HasPrefix(a, "-") {
-				return usageErr("unknown argument %q", a)
-			}
-			positional = append(positional, a)
-		}
-	}
-	if len(positional) != 1 {
-		return usageErr("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
-	}
-	scope := installScopes[targetFlag]
-	global := scope == scopeGlobal
-	switch positional[0] {
-	case "claude-hook":
-		return installClaudeHook(scope, stdout, stderr)
-	case "pi-extension", "opencode-plugin", "claude-skill", "agents-skill":
-		if scope == scopeLocal {
-			return usageErr("%s has no --local scope", positional[0])
-		}
-		switch positional[0] {
-		case "pi-extension":
-			return installPiExtension(global, stdout, stderr)
-		case "opencode-plugin":
-			return installOpencodePlugin(global, stdout, stderr)
-		case "claude-skill":
-			return installSkill(skillTarget(".claude", global), stdout, stderr)
-		default:
-			return installSkill(skillTarget(".agents", global), stdout, stderr)
-		}
-	default:
-		return usageErr("expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill")
+func installTargets() map[string]installTarget {
+	home := os.Getenv("HOME")
+	skill := filepath.Join("skills", "shizo", "SKILL.md")
+	return map[string]installTarget{
+		"claude-hook": {filepath.Join(".claude", "settings.json"), filepath.Join(".claude", "settings.local.json"),
+			filepath.Join(home, ".claude", "settings.json"), installClaudeHook},
+		"pi-extension": {filepath.Join(".pi", "extensions", "shizo.ts"), "",
+			filepath.Join(home, ".pi", "agent", "extensions", "shizo.ts"), extensionInstaller("pi extension", embeddedPiExtension)},
+		"opencode-plugin": {filepath.Join(".opencode", "plugins", "shizo.js"), "",
+			filepath.Join(opencodeConfigRoot(), "opencode", "plugins", "shizo.js"), extensionInstaller("opencode plugin", embeddedOpencodePlugin)},
+		"claude-skill": {filepath.Join(".claude", skill), "", filepath.Join(home, ".claude", skill), installSkill},
+		"agents-skill": {filepath.Join(".agents", skill), "", filepath.Join(home, ".agents", skill), installSkill},
 	}
 }
+
+func runInstall(c *cli, args []string) int {
+	scope := ""
+	flags := map[string]flagFunc{}
+	for _, name := range []string{"--project", "--local", "--global"} {
+		flags[name] = func([]string) (int, error) {
+			if scope != "" && scope != name {
+				return 0, fmt.Errorf("%s and %s are mutually exclusive", scope, name)
+			}
+			scope = name
+			return 0, nil
+		}
+	}
+	names, rc, done := c.parse(args, argSpec{flags: flags, max: len(args), noun: "argument"})
+	if done {
+		return rc
+	}
+	const oneTarget = "expected exactly one target: claude-hook, pi-extension, opencode-plugin, claude-skill, or agents-skill"
+	if len(names) != 1 {
+		return c.misuse(oneTarget)
+	}
+	target, ok := installTargets()[names[0]]
+	if !ok {
+		return c.misuse(oneTarget)
+	}
+	path := target.project
+	switch scope {
+	case "--local":
+		path = target.local
+	case "--global":
+		path = target.global
+	}
+	if path == "" {
+		return c.misuse("%s has no --local scope", names[0])
+	}
+	result, err := target.install(path)
+	if err != nil {
+		return c.fail(err)
+	}
+	fmt.Fprintf(c.stdout, "%s -> %s\n", result, path)
+	return 0
+}
+
+const alreadyInstalled = "already installed"

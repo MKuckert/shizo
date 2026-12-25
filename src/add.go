@@ -1,14 +1,14 @@
 package main
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
-
-	"mvdan.cc/sh/v3/syntax"
 )
 
 const addUsage = `shizo add — build one project rule from a command.
@@ -32,73 +32,59 @@ change the command's result, this says why and exits 1.
 
 Run this in a terminal and outside the sandbox. Never touches the hook pipeline.`
 
-func runAdd(args []string, stdout, stderr io.Writer) int {
-	usage := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "add: "+format+"\n\n%s\n", append(a, addUsage)...)
-		return 2
-	}
-	var action, mode string
-	var commands []string
-	for _, a := range args {
-		group, value := &action, strings.TrimPrefix(a, "--")
-		switch a {
-		case "-h", "--help":
-			fmt.Fprintln(stdout, addUsage)
-			return 0
-		case "--allow", "--ask", "--deny":
-		case "--any", "--has":
-			group, value = &mode, strings.ToUpper(value)
-		case "--exact":
-			group = &mode
-		default:
-			if strings.HasPrefix(a, "-") {
-				return usage("unknown flag %q", a)
+func runAdd(c *cli, args []string) int {
+	action, mode := "", ""
+	pick := func(group *string, flag, value string) flagFunc {
+		return func([]string) (int, error) {
+			if *group != "" {
+				return 0, errors.New(flag + ": only one flag of its kind")
 			}
-			commands = append(commands, a)
-			continue
+			*group = value
+			return 0, nil
 		}
-		if *group != "" {
-			return usage("%s: only one flag of its kind", a)
-		}
-		*group = value
 	}
+	words, rc, done := c.parse(args, argSpec{max: len(args), flags: map[string]flagFunc{
+		"--allow": pick(&action, "--allow", verbAllow),
+		"--ask":   pick(&action, "--ask", verbAsk),
+		"--deny":  pick(&action, "--deny", verbDeny),
+		"--any":   pick(&mode, "--any", modeANY),
+		"--has":   pick(&mode, "--has", modeHAS),
+		"--exact": pick(&mode, "--exact", modeExact),
+	}})
 	switch {
+	case done:
+		return rc
 	case action == verbAllow && mode == modeHAS:
-		return usage("--allow --has would allow any other argument too")
-	case len(commands) != 1:
-		return usage("needs exactly one command, in quotes")
-	case strings.TrimSpace(commands[0]) == "":
-		return usage("no command given")
+		return c.misuse("--allow --has would allow any other argument too")
+	case len(words) != 1:
+		return c.misuse("needs exactly one command, in quotes")
+	case strings.TrimSpace(words[0]) == "":
+		return c.misuse("no command given")
+	case isSandbox():
+		return c.fail(errInSandbox)
 	}
 
-	fail := func(err error) int {
-		fmt.Fprintf(stderr, "add: %s\n", escapeHidden(err.Error()))
-		return 1
-	}
-	if isSandbox() {
-		return fail(errors.New("this command must be run outside the sandbox"))
-	}
-	in, ok := confirmTerminal(stdout)
+	in, ok := confirmTerminal(c.stdout)
 	if !ok {
-		fmt.Fprintln(stderr, "add: needs a terminal for its questions; run it in one, without redirecting stdin or stdout")
+		c.fail(errors.New("needs a terminal for its questions; run it in one, without redirecting stdin or stdout"))
 		return 2
 	}
-	cwd, err := os.Getwd()
+	tier, err := operatorTier(false)
 	if err != nil {
-		return fail(err)
+		return c.fail(printableError(err))
 	}
-	w := addWizard{command: commands[0], cwd: cwd, tier: projectRulesPathFor(cwd), in: in, stdout: stdout, stderr: stderr}
+	w := addWizard{cli: c, command: words[0], cwd: filepath.Dir(tier.abs), tier: tier, in: in}
 	draft, err := w.run(action, mode)
 	switch {
 	case errors.Is(err, errRefused):
 		return 1
 	case errors.Is(err, errCancelled):
-		fmt.Fprintln(stdout, "cancelled — nothing written")
+		fmt.Fprintln(c.stdout, "cancelled — nothing written")
 		return 0
 	case err != nil:
-		return fail(err)
+		return c.fail(printableError(err))
 	}
-	return mergeIntoTier(w.tier, false, draft, stdout, stderr)
+	return c.mergeIntoTier(tier, draft)
 }
 
 var (
@@ -107,37 +93,28 @@ var (
 )
 
 type addWizard struct {
-	command, cwd   string
-	tier           string
-	in             io.Reader
-	stdout, stderr io.Writer
+	*cli
+	command, cwd string
+	tier         tierFile
+	in           io.Reader
 }
 
 func (w addWizard) run(action, mode string) (line string, err error) {
-	global, err := os.ReadFile(globalRulesPath())
+	data, err := os.ReadFile(globalRulesPath())
 	if err != nil {
 		return "", fmt.Errorf("global tier: %w", err)
 	}
-	project, err := readTierFile(w.tier)
+	global := string(data)
+	project, err := readSnapshot(w.tier.path)
 	if err != nil {
 		return "", err
 	}
-	cfg, onFile, err := parseTiers(string(global), string(project.data), w.tier)
+	cfg, onFile, err := parseTiers(global, project.data, w.tier.path)
 	if err != nil {
 		return "", err
 	}
-	if cfg.sandboxMode == "nono" {
-		reason := rootBlocksNono(euidFn(), cfg.sandboxMode)
-		if reason == "" {
-			var norm tierNorm
-			var record map[string]string
-			if norm, record, reason = readGlobalAttestation(operatorRoot()); reason == "" {
-				reason = checkGlobalRecord(norm, record, os.Getenv("PATH"))
-			}
-		}
-		if reason != "" {
-			fmt.Fprintf(w.stderr, "add: warning: every command stays denied until this is fixed: %s\n", escapeHidden(reason))
-		}
+	if err := globalUsable(cfg.sandboxMode); err != nil {
+		fmt.Fprintf(w.stderr, "add: warning: every command stays denied until this is fixed: %s\n", printableError(err))
 	}
 
 	seg, err := w.pickSegment(cfg)
@@ -148,21 +125,22 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-
-	merged, err := mergeRules(string(project.data), o.line())
+	merged, err := mergeRules(project.data, o.line())
 	if err != nil {
 		return "", err
 	}
-	after, _, err := parseTiers(string(global), merged, w.tier)
+	after, _, err := parseTiers(global, merged, w.tier.path)
 	if err != nil {
 		return "", err
+	}
+
+	notes := o.notes
+	if cmd := o.rule.tokens[0].text; strings.Contains(cmd, "/") && within(cmd, w.cwd) {
+		notes = append(notes, "the command is inside this project, so the rule won't match in a checkout elsewhere")
 	}
 	fmt.Fprintf(w.stdout, "\nrule: %s\n", escapeHidden(o.line()))
-	for _, n := range o.notes {
+	for _, n := range notes {
 		fmt.Fprintf(w.stdout, "note: %s\n", escapeHidden(n))
-	}
-	if cmd := o.rule.tokens[0].text; strings.Contains(cmd, "/") && within(cmd, w.cwd) {
-		fmt.Fprintln(w.stdout, "note: the command is inside this project, so the rule won't match in a checkout elsewhere")
 	}
 	fmt.Fprintln(w.stdout, "\nbefore:")
 	w.preview(cfg)
@@ -170,6 +148,20 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	w.preview(after)
 	fmt.Fprintln(w.stdout)
 	return o.line(), nil
+}
+
+func globalUsable(sandboxMode string) error {
+	if sandboxMode != "nono" {
+		return nil
+	}
+	if err := rootBlocksNono(euidFn(), sandboxMode); err != nil {
+		return err
+	}
+	cfg, rec, err := readGlobalAttestation()
+	if err != nil {
+		return err
+	}
+	return checkRecord(cfg, rec, os.Getenv("PATH"))
 }
 
 func (w addWizard) preview(cfg *config) {
@@ -191,30 +183,26 @@ func addEnviron() environ {
 }
 
 func parseTiers(global, project, projectPath string) (*config, []tierRule, error) {
-	cfg := newConfig()
-	if reason, ok := parseTier(cfg, global, tierScope{}); !ok {
-		return nil, nil, errors.New("global tier: " + reason)
+	cfg, err := parseTier(global, tierScope{})
+	if errors.Is(err, errNoSandbox) {
+		return nil, nil, err
 	}
-	if cfg.sandboxMode == "" {
-		return nil, nil, errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
+	if err != nil {
+		return nil, nil, fmt.Errorf("global tier: %w", err)
 	}
-	if cfg.stdinDefault == "" {
-		cfg.stdinDefault = verbAllow
-	}
-	fromGlobal := []int{len(cfg.denyRules), len(cfg.askRules), len(cfg.allowRules)}
-	if reason, ok := parseTier(cfg, project, projectScope(cfg.projectTrust, projectPath)); !ok {
-		return nil, nil, errors.New("project tier: " + reason)
+	own, err := parseTier(project, projectScope(cfg.projectTrust, projectPath))
+	if err != nil {
+		return nil, nil, fmt.Errorf("project tier: %w", err)
 	}
 	var onFile []tierRule
-	for i, rules := range [][]rule{cfg.denyRules, cfg.askRules, cfg.allowRules} {
-		for j, r := range rules {
-			tier := "project"
-			if j < fromGlobal[i] {
-				tier = "global"
+	for _, verb := range verbsByPrecedence {
+		for _, tier := range []*config{cfg, own} {
+			for _, r := range tier.rules[verb] {
+				onFile = append(onFile, tierRule{r, tier.tier()})
 			}
-			onFile = append(onFile, tierRule{r, tier})
 		}
 	}
+	cfg.merge(own)
 	return cfg, onFile, nil
 }
 
@@ -229,44 +217,30 @@ type segment struct {
 
 func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, error) {
 	open := newConfig()
-	open.sandboxMode, open.trusted, open.stdinDefault = cfg.sandboxMode, cfg.trusted, verbAllow
-	open.allowRules = []rule{{action: verbAllow, tokens: []ruleToken{{kind: tokANY}}}}
+	open.sandboxMode, open.trusted = cfg.sandboxMode, cfg.trusted
+	open.rules[verbAllow] = []rule{{action: verbAllow, tokens: []ruleToken{{kind: tokANY}}}}
 	best, possible := decide(command, cwd, open, env)
-	denied := func(cl cmdLog) bool { return cl.Decision == kindDeny.String() }
-	if best.Kind == kindDeny && !slices.ContainsFunc(possible, denied) {
-		return nil, errors.New("no rule can change this: " + best.Reason)
-	}
 	_, now := decide(command, cwd, cfg, env)
 
-	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
-	if err != nil {
-		return nil, err
+	ex, _ := analyze(command)
+	hopeless := ex.writeDenial(cwd, env.tmpdirs)
+	if !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
+		hopeless = cmp.Or(hopeless, ex.expansionDenial())
 	}
-	ex := extract(f)
-	whole := writeDenial(ex.writes, hasCd(ex.commands), cwd, env.tmpdirs)
-	if whole == "" && ex.hasExpansion && !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
-		whole = expansionReason
+	if best.Kind == kindDeny && !slices.ContainsFunc(possible, func(cl cmdLog) bool { return cl.kind == kindDeny }) {
+		hopeless = best.Reason
 	}
-	if whole != "" {
-		return nil, errors.New("no rule can change this: " + whole)
+	if hopeless != "" {
+		return nil, errors.New("no rule can change this: " + hopeless)
 	}
-	cmds := slices.DeleteFunc(ex.commands, func(c extractedCmd) bool {
-		return len(c.argv) == 0 && !c.hasAssign && !c.stdinCompound
-	})
-	if len(cmds) != len(possible) || len(cmds) != len(now) {
-		return nil, errors.New("cannot tell the segments of this command apart")
-	}
+
 	var segs []segment
-	for i, c := range cmds {
-		s := segment{argv: c.argv, shown: strings.Join(possible[i].Argv, " "),
-			verdict: now[i].Decision, resolved: possible[i].Resolved, stdinFed: c.stdinFed}
-		if s.shown == "" {
-			s.shown = "<assignment>"
-		}
-		switch {
-		case denied(possible[i]):
-			s.blocked = possible[i].reasons[0].text
-		case s.resolved == "builtin":
+	for i, cl := range possible {
+		s := segment{argv: cl.cmd.argv, shown: cmp.Or(strings.Join(cl.Argv, " "), "<assignment>"),
+			verdict: now[i].Decision, resolved: cl.Resolved, stdinFed: cl.StdinFed}
+		if cl.kind == kindDeny {
+			s.blocked = cl.reasons[0].text
+		} else if s.resolved == "builtin" {
 			s.blocked = "safe builtin, always allowed without a rule"
 		}
 		segs = append(segs, s)
@@ -288,8 +262,7 @@ func (w addWizard) pickSegment(cfg *config) (segment, error) {
 		items[i].text = fmt.Sprintf("%-5s %s", s.verdict, s.shown)
 		if s.blocked != "" {
 			blocked = append(blocked, s.shown+": "+s.blocked)
-			items[i].disabled = true
-			items[i].text += "   (" + s.blocked + ")"
+			items[i] = menuItem{items[i].text + "   (" + s.blocked + ")", true}
 		}
 	}
 	if len(blocked) == len(segs) {
@@ -299,41 +272,34 @@ func (w addWizard) pickSegment(cfg *config) (segment, error) {
 		return segs[0], nil
 	}
 	i, err := w.ask("Add a rule for which command?", items)
-	if err != nil {
-		return segment{}, err
-	}
-	return segs[i], nil
+	return segs[i], err
 }
 
 func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFile []tierRule) (option, error) {
 	opts, err := w.usableOptions(s, action, mode, onFile)
-	if err != nil {
-		return option{}, err
+	narrow := func(title string, of, label func(option) string) {
+		if err == nil {
+			opts, err = w.narrow(title, opts, of, label)
+		}
 	}
 	if action == "" {
-		if opts, err = w.narrow("What should the rule do?", opts, func(o option) string { return o.rule.action }, verbLabel); err != nil {
-			return option{}, err
-		}
+		narrow("What should the rule do?", func(o option) string { return o.rule.action }, verbLabel)
 	}
-	if opts[0].rule.action == verbAllow && s.stdinFed && stdinDefault != verbAllow {
-		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n",
-			map[string]string{verbAsk: "asked", verbDeny: "denied"}[stdinDefault], stdinDefault)
+	still := map[string]string{verbAsk: "asked", verbDeny: "denied"}[stdinDefault]
+	if err == nil && opts[0].rule.action == verbAllow && s.stdinFed && still != "" {
+		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n", still, stdinDefault)
 	}
 	if mode == "" {
-		if opts, err = w.narrow("Match how?", opts, func(o option) string { return o.mode }, modeLabel); err != nil {
-			return option{}, err
-		}
+		narrow("Match how?", func(o option) string { return o.mode }, modeLabel)
 	}
-	if opts[0].mode == modeHAS {
-		label := func(o option) string { return flagLabel(o.flag, s.argv) }
-		if opts, err = w.narrow("Which flag?", opts, func(o option) string { return o.flag }, label); err != nil {
-			return option{}, err
-		}
+	if err == nil && opts[0].mode == modeHAS {
+		narrow("Which flag?", func(o option) string { return o.flag }, func(o option) string { return flagLabel(o.flag, s.argv) })
 	}
-	if opts[0].mode != modeExact {
-		if opts, err = w.narrow("Match which prefix?", opts, option.line, option.label); err != nil {
-			return option{}, err
-		}
+	if err == nil && opts[0].mode != modeExact {
+		narrow("Match which prefix?", option.line, option.label)
+	}
+	if err != nil {
+		return option{}, err
 	}
 	return opts[0], nil
 }
@@ -354,11 +320,8 @@ func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRu
 	var opts []option
 	var blockers []string
 	for _, verb := range []string{verbAllow, verbAsk, verbDeny} {
-		if action != "" && action != verb {
-			continue
-		}
 		for _, o := range ruleOptions(verb, cmd, s.argv) {
-			if mode != "" && mode != o.mode {
+			if action != "" && action != verb || mode != "" && mode != o.mode {
 				continue
 			}
 			if o = assess(o, onFile); o.covered == nil {
@@ -389,10 +352,7 @@ func (w addWizard) narrow(title string, opts []option, of, label func(option) st
 		}
 	}
 	i, err := w.ask(title, items)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(opts, func(o option) bool { return of(o) != values[i] }), nil
+	return slices.DeleteFunc(opts, func(o option) bool { return of(o) != values[i] }), err
 }
 
 func verbLabel(o option) string {

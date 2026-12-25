@@ -2,134 +2,55 @@ package main
 
 import (
 	"bytes"
-	"os"
+	"errors"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func runGate(t *testing.T, installStub bool, stubOut string, stubRC int) (int, string) {
-	return runGateEnv(t, t.TempDir(), installStub, stubOut, stubRC)
-}
-
-func runGateEnv(t *testing.T, home string, installStub bool, stubOut string, stubRC int) (int, string) {
-	t.Helper()
-	engine := t.TempDir()
-	src, err := os.ReadFile("shizo.sh")
-	if err != nil {
-		t.Fatal(err)
+func TestGate(t *testing.T) {
+	answer := func(decision string) string {
+		return `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"` + decision + `","permissionDecisionReason":"ok"}}`
 	}
-	gate := filepath.Join(engine, "shizo.sh")
-	if err := os.WriteFile(gate, src, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if installStub {
-		stub := "#!/bin/sh\nprintf '%s' " + shQuote(stubOut) + "\nexit " + itoa(stubRC) + "\n"
-		if err := os.WriteFile(filepath.Join(engine, "shizo"), []byte(stub), 0o755); err != nil {
+	const denied = `"permissionDecision":"deny"`
+	for _, c := range []struct {
+		name, stub string
+		home       string
+		rc         int
+		want       string
+		exact      bool
+	}{
+		{"missing binary", "", "", 2, denied, false},
+		{"empty stdout", "exit 0", "", 2, denied, false},
+		{"garbage", "echo hello world", "", 2, denied, false},
+		{"defer", "printf defer", "", 0, "", true},
+		{"allow", "printf '%s' '" + answer("allow") + "'", "", 0, answer("allow"), true},
+		{"deny", "printf '%s' '" + answer("deny") + "'; exit 2", "", 2, answer("deny"), true},
+		{"allow, but another exit code", "printf '%s' '" + answer("allow") + "'; exit 3", "", 2, denied, false},
+		{"unwritable log directory", "printf '%s' '" + answer("allow") + "'", ".shizo", 2, "not writable", false},
+	} {
+		engine, home := t.TempDir(), t.TempDir()
+		gate := writeFile(t, engine, "shizo.sh", string(embeddedWrapper))
+		if c.stub != "" {
+			mkExe(t, engine, "shizo")
+			writeFile(t, engine, "shizo", "#!/bin/sh\n"+c.stub+"\n")
+		}
+		if c.home != "" {
+			writeFile(t, home, c.home, "x")
+		}
+		cmd := exec.Command("/bin/sh", gate)
+		cmd.Env = []string{"HOME=" + home, "PATH=/bin:/usr/bin"}
+		cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"git status"}}`)
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		var exit *exec.ExitError
+		if err := cmd.Run(); err != nil && !errors.As(err, &exit) {
 			t.Fatal(err)
 		}
-	}
-
-	cmd := exec.Command("/bin/sh", gate)
-	cmd.Env = []string{"HOME=" + home, "PATH=/bin:/usr/bin"}
-	cmd.Stdin = strings.NewReader(`{"tool_input":{"command":"git status"}}`)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err = cmd.Run()
-	rc := 0
-	if ee, ok := err.(*exec.ExitError); ok {
-		rc = ee.ExitCode()
-	} else if err != nil {
-		t.Fatalf("run gate: %v", err)
-	}
-	return rc, out.String()
-}
-
-func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	if neg {
-		b = append([]byte{'-'}, b...)
-	}
-	return string(b)
-}
-
-func isDenyJSON(s string) bool {
-	return strings.Contains(s, `"permissionDecision":"deny"`)
-}
-
-func TestGateMissingBinary(t *testing.T) {
-	rc, out := runGate(t, false, "", 0)
-	if rc != 2 || !isDenyJSON(out) {
-		t.Errorf("missing binary: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateEmptyStdout(t *testing.T) {
-	rc, out := runGate(t, true, "", 0)
-	if rc != 2 || !isDenyJSON(out) {
-		t.Errorf("empty stdout: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateGarbageStdout(t *testing.T) {
-	rc, out := runGate(t, true, "hello world", 0)
-	if rc != 2 || !isDenyJSON(out) {
-		t.Errorf("garbage stdout: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateDeferSentinel(t *testing.T) {
-	rc, out := runGate(t, true, "defer", 0)
-	if rc != 0 || out != "" {
-		t.Errorf("defer: rc=%d out=%q", rc, out)
-	}
-}
-
-func TestGateAllowJSON(t *testing.T) {
-	j := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"ok"}}`
-	rc, out := runGate(t, true, j, 0)
-	if rc != 0 || out != j {
-		t.Errorf("allow: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateDenyJSONExit2(t *testing.T) {
-	j := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"nope"}}`
-	rc, out := runGate(t, true, j, 2)
-	if rc != 2 || out != j {
-		t.Errorf("deny propagate: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateUnwritableLogDirDenies(t *testing.T) {
-	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, ".shizo"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	allow := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"ok"}}`
-	rc, out := runGateEnv(t, home, true, allow, 0)
-	if rc != 2 || !isDenyJSON(out) || !strings.Contains(out, "not writable") {
-		t.Errorf("unwritable log dir should deny with a specific reason: rc=%d out=%s", rc, out)
-	}
-}
-
-func TestGateNonTwoCrashForcedDeny(t *testing.T) {
-	j := `{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","permissionDecisionReason":"x"}}`
-	rc, out := runGate(t, true, j, 3)
-	if rc != 2 || !isDenyJSON(out) {
-		t.Errorf("non-2 crash: rc=%d out=%s", rc, out)
+		got := out.String()
+		if rc := cmd.ProcessState.ExitCode(); rc != c.rc || !strings.Contains(got, c.want) || c.exact && got != c.want ||
+			rc == 2 && !strings.Contains(got, denied) {
+			t.Errorf("%s: rc=%d, want %d; out=%q, want %q", c.name, rc, c.rc, got, c.want)
+		}
 	}
 }
