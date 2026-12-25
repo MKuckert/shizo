@@ -670,6 +670,30 @@ func TestStarterRules(t *testing.T) {
 	if got, _ := decide("time git status", cwd, cfg, env); got.Kind != kindAllow {
 		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
 	}
+
+	mkExe(t, bin, "rg")
+	for cmd, want := range map[string]OutcomeKind{
+		"git fetch":                               kindAllow,
+		"git fetch origin":                        kindAllow,
+		"git fetch --all":                         kindAllow,
+		"git fetch --prune":                       kindAllow,
+		"git fetch --upload-pack=./payload .":     kindDeny,
+		"git fetch --upload-pack ./payload .":     kindDeny,
+		"git fetch --all --upload-pack=./payload": kindDeny,
+		"git fetch --upl=./payload .":             kindUndecided,
+		"git fetch ./planted":                     kindUndecided,
+		"git log --oneline -5":                    kindAllow,
+		"git log --output=.git/hooks/x":           kindDeny,
+		"git diff --output .git/hooks/x":          kindDeny,
+		"git show HEAD --output=x":                kindDeny,
+		"rg x .":                                  kindAllow,
+		"rg --hostname-bin=./payload x .":         kindDeny,
+		"rg --pre ./payload x .":                  kindDeny,
+	} {
+		if got, _ := decide(cmd, cwd, cfg, env); got.Kind != want {
+			t.Errorf("%s: got %s (%s), want %s", cmd, got.Kind, got.Reason, want)
+		}
+	}
 }
 
 func TestPolicyProbesPathOnlyUnderNono(t *testing.T) {

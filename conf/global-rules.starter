@@ -53,12 +53,17 @@ allow git log ANY
 allow git diff ANY
 allow git show ANY
 allow git branch ANY
-allow git fetch ANY
 allow git rev-parse ANY
 # allow config reads and let setting configs fall-through to the operator
 allow git config --get ANY
 allow git config --get-regexp ANY
 allow git config --list ANY
+# only these forms: --upload-pack starts any program, and git also accepts it
+# shortened (--upl), which a deny can't cover. Don't allow `git fetch ANY`.
+allow git fetch
+allow git fetch origin
+allow git fetch --all
+allow git fetch --prune
 
 allow ls ANY
 allow cat ANY
@@ -86,6 +91,12 @@ deny git reset HAS --hard reason "use 'git stash' or 'git restore <file>' instea
 # no execution of external diff commands (could circumvent this gate)
 deny git HAS --ext-diff reason "run git without --ext-diff; the built-in diff is allowed"
 
+# no execution of a program in place of git-upload-pack
+deny git fetch HAS --upload-pack reason "run git fetch without --upload-pack, which starts another program"
+
+# no writing to files past the checks on redirects
+deny git HAS --output reason "redirect the output with > instead"
+
 # no git config changes on-the-fly
 deny git HAS -c reason "run git without -c; ask the operator if a config change is needed"
 
@@ -106,6 +117,7 @@ deny find HAS -execdir reason "run find without -execdir to list the files, then
 deny find HAS -ok reason "run find without -ok to list the files, then run the command on them directly"
 deny find HAS -okdir reason "run find without -okdir to list the files, then run the command on them directly"
 deny rg HAS --pre reason "run rg without --pre"
+deny rg HAS --hostname-bin reason "run rg without --hostname-bin, which starts another program"
 deny tar HAS --checkpoint-action reason "run tar without --checkpoint-action, which starts another program"
 deny tar HAS --to-command reason "run tar without --to-command, which starts another program"
 deny tar HAS --use-compress-program reason "run tar without --use-compress-program, which starts another program"
