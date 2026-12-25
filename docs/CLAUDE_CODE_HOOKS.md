@@ -96,6 +96,7 @@ unmatched commands:
 | allow | allow | allow | 0 |
 | `ask` rule | ask | ask | 0 |
 | unmatched | ask | nothing; Claude Code's classifier decides | 0 |
+| unmatched, in a project with [`default deny`](RULES.md#unattended-projects) | deny | deny | 2 |
 
 `allow` skips Claude Code's prompt, `ask` shows it, and `deny` blocks the command and
 shows the reason to the agent. Claude Code blocks on exit code 2 even if it can't read

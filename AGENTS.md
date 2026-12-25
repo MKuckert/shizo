@@ -13,7 +13,8 @@ that share the same decision pipeline.
 
 **Fail-closed is the core invariant:** anything that cannot be statically
 verified is denied. When in doubt, deny — never widen behavior to make a case
-"work." A deny always wins over an allow; an unmatched command yields `ask`.
+"work." A deny always wins over an allow; an unmatched command yields `ask`,
+or `deny` if the project says `default deny`.
 
 The `docs/` folder is the authoritative design reference — `ARCHITECTURE.md`
 (decisions, residual risks), `EVALUATION.md` (the ordered pipeline), `RULES.md`
@@ -133,6 +134,8 @@ agent skill.
 - Directives (`returntype`, `trust`, `sandbox`, `project-trust`) are **global-tier only** and
   must precede any `allow`/`deny`. In a project file they are ignored and logged — except
   `trust`, which the global `project-trust under-cwd` gate honors, fenced to the project directory.
+- `default deny` is **project-tier only** and must precede any rule. It turns the project's
+  unmatched commands from `ask` into `deny`. In the global tier it is a load error.
 - Project tier can never **widen a global `deny`**. It may add `deny` rules, and its `allow`
   rules can turn an otherwise-unmatched (`ask`) command into `allow` — but a global `deny`
   always wins. Loosening directives (`trust`/`sandbox`/`returntype`/`project-trust`) are global-only.

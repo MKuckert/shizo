@@ -86,6 +86,11 @@ func TestRunAdd(t *testing.T) {
 			[]string{down + enter, enter, enter, "y\n"}, 0, "allow tee out ANY\n",
 			[]string{"note: this command reads stdin, so it is still asked because of the global `stdin ask`\n",
 				"stdin-fed command downgraded by stdin directive: tee out"}},
+		{"default deny", "", "default deny\n", []string{"--allow", "--exact", "git log | tee out"},
+			[]string{enter, "y\n"}, 0, "default deny\nallow git log\n",
+			[]string{"  > deny  git log\r\n    deny  tee out\r\n",
+				"before:\ndecision: deny\nreason:   no rule matches: git log — this project denies unmatched commands; ",
+				"after:\ndecision: deny\nreason:   no rule matches: tee out — this project denies unmatched commands; "}},
 		{"unselectable segments are skipped", "", "", []string{"--allow", "--exact", "cd x && sudo a && git status"},
 			[]string{enter, "y\n"}, 0, "allow git status\n",
 			[]string{"command?\r\n    allow cd x   (safe builtin, always allowed without a rule)\r\n" +

@@ -53,6 +53,7 @@ func TestMergeRules(t *testing.T) {
 		{"draft's reason replaces both", "deny ls reason \"a\"\ndeny ls reason \"b\"\n", "deny ls reason \"c\"\n", "deny ls reason \"c\"\n"},
 		{"allow drops both reasons", "deny ls reason \"a\"\nask ls reason \"b\"\n", "allow ls\n", "allow ls\n"},
 
+		{"project directive", "default deny\nallow ls\n", "deny ls\nask q\n", "default deny\ndeny ls\nask q\n"},
 		{"unrelated lines", "sandbox nono\ntrust /bin\nbogus line\nallow 'x\n\tallow  y # z\n", "ask q\n", "sandbox nono\ntrust /bin\nbogus line\nallow 'x\n\tallow  y # z\nask q\n"},
 	} {
 		got, err := mergeRules(c.tier, c.draft)
@@ -72,6 +73,7 @@ func TestMergeRulesRejectsDraft(t *testing.T) {
 		{"allow ls\nsandbox dangerously-none", "draft line 2"},
 		{"stdin allow", "not an allow"},
 		{"returntype automode", "not an allow"},
+		{"default deny", "not an allow"},
 		{"project-trust under-cwd", "not an allow"},
 		{"alow ls", "not an allow"},
 		{"allow ls\n\nallow 'x", "draft line 3: malformed"},

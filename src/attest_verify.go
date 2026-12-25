@@ -30,6 +30,9 @@ func (c *config) canonical() []string {
 		lines = append(lines, "returntype "+c.returnMode, "sandbox "+c.sandboxMode,
 			"stdin "+c.stdinDefault, "project-trust "+c.projectTrust)
 	}
+	if c.unmatchedVerb != "" {
+		lines = append(lines, "default "+c.unmatchedVerb)
+	}
 	for _, dir := range slices.Compact(slices.Sorted(slices.Values(c.trusted))) {
 		if c.project {
 			dir = strconv.Quote(dir)

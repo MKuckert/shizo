@@ -52,6 +52,8 @@ silently drop the project's denies.
 | Deny whatever can't be verified, including parse, rule, attestation, and wrapper failures | A gate that opens on errors can be opened by causing one |
 | Three outcomes: `allow`, `ask`, `deny`; unmatched commands ask | Known-safe commands run without a prompt, and unknown ones still reach a human |
 | Deny beats ask, ask beats allow, across both tiers | The result doesn't depend on the order of rules, and a project can't loosen a global deny |
+| A project can deny unmatched commands with `default deny` | In an unattended session, an ask waits until someone returns, while a deny lets the agent go on |
+| `deny` is the only value of `default` | `default allow` would allow every trusted program with any arguments, and `default ask` would say nothing new |
 | Under `automode`, only unmatched commands defer | Explicit rules stay authoritative |
 | One adapter per harness around a common `decide()` | Quirks such as an auto-approved ask stay out of the policy |
 | Rules can carry a reason | The agent learns what to do instead of trying variants |
@@ -74,6 +76,7 @@ silently drop the project's denies.
 | --- | --- |
 | One required global tier and at most one project tier, without searching parent directories | Projects can add rules. Moving to a subdirectory or worktree neither drops nor swaps them |
 | Loosening directives are global only. `trust` in a project needs `project-trust under-cwd` and stays inside the project directory | A project can't change the execution boundary |
+| `default deny` is project only | Whether work runs unattended depends on the project. The directive only tightens, as a project's `deny` rules do, so it needs no global opt-in |
 | Hash the normalized tiers and check them on each command | Edits in the workspace have no effect until the operator approves them |
 | Everything below `~/.shizo`, read-only in the sandbox | The agent can't replace the gate |
 | A writable log directory is required | Every decision has a place to be recorded, although the agent could alter it |
@@ -106,6 +109,10 @@ through its parent directory. Unknown record versions deny.
 
 - **Project trust.** The hash includes every `trust` line that takes effect, so adding
   one breaks it. An ignored line grants nothing and is left out.
+- **Default deny.** The hash includes the directive only where it is present: removing the
+  line breaks the attestation, and tiers without it keep theirs. A `.shizo` that is
+  deleted as a whole counts as no project tier, so its denies, this one included, rely on
+  the sandbox to keep the file in place.
 - **Merging drafts.** `edit --merge` writes rules that an agent may have drafted, so the
   confirmation must cover exactly what is written. It reads the draft and the tier once,
   shows the change with hidden characters spelled out, and records the approval from
@@ -211,7 +218,8 @@ through its parent directory. Unknown record versions deny.
 
 - **Automode** leaves unmatched commands to the harness. Claude Code's classifier then
   decides instead of you. OpenCode allows most things by default, so there an unmatched
-  command usually runs without a prompt. Deny rules still block.
+  command usually runs without a prompt. Deny rules still block, and so does a project's
+  `default deny`.
 - **Timeouts.** Claude Code and Copilot CLI drop a hook that takes too long and continue
   with their own permissions.
 

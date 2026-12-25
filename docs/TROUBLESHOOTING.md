@@ -14,7 +14,7 @@ shizo test --assume-sandboxed 'git push'
 | `sandbox gate: … NONO_CAP_FILE is unset` | Start the harness inside `nono` ([Sandbox](SANDBOX.md)). |
 | `sandbox nono requires a non-root user` | Run the harness as a normal user. |
 | `… rules unreadable` | Create the file, or grant read access in the sandbox. |
-| `malformed rule line`, `directive after rules`, `duplicate …`, `unknown directive` | Run `shizo validate`, fix the line, and attest again. |
+| `malformed rule line`, `directive after rules`, `duplicate …`, `unknown directive`, `default must be deny`, `default belongs in the project's .shizo` | Run `shizo validate`, fix the line, and attest again. |
 | `… rules not attested`, `… rules changed since attestation` | Review `shizo attest --diff`, then run `shizo attest`. Add `--global` to both for the global rules. |
 | `… attestation schema/norm-version mismatch` | shizo's format has changed. Attest again. |
 | `PATH (trust-dir subset) changed` | The harness starts with other trusted `PATH` entries than you approved. Review `shizo attest --diff --global`, then run `shizo attest --global` with the same `PATH`. |
@@ -28,6 +28,7 @@ shizo test --assume-sandboxed 'git push'
 | Reason | What to do |
 | --- | --- |
 | `no rule matches: …` | Allow it with `shizo add "<command>"`, or leave it at ask. |
+| `no rule matches: … — this project denies unmatched commands; …` | The project's `.shizo` says [`default deny`](RULES.md#unattended-projects). Allow the command with `shizo add "<command>"`, or remove the directive with `shizo edit`. |
 | `ask rule: …` | An `ask` rule wants a confirmation. It also beats every `allow`. |
 | `denied by rule: …` | Follow the text after ` — `. A project can't override a global deny. |
 | `stdin-fed command downgraded …` | Pass a file as an argument instead of a pipe, or change the global [`stdin`](RULES.md#directives) directive. |

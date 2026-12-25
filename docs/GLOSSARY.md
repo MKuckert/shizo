@@ -45,8 +45,8 @@ One line that allows, asks for, or denies the commands it matches.
 _Avoid_: permission, pattern
 
 **Directive**:
-One line that configures shizo itself, such as `trust` or `sandbox`. Only the **global
-tier** may set directives, apart from a **project trust**.
+One line that configures shizo itself, such as `trust` or `sandbox`. It belongs in the
+**global tier**, unless it is a **project trust** or **default deny**.
 
 **Tier**:
 A file of **rules**, either global or project.
@@ -67,6 +67,10 @@ _Avoid_: safe path, allowlisted path
 **Project trust**:
 A **trusted directory** that a **project tier** adds inside its own **project
 directory**. It needs the global `project-trust under-cwd`.
+
+**Default deny**:
+The **directive** `default deny` of a **project tier**. It turns the **verdict** for
+**unmatched** commands into **deny**.
 
 **Reason**:
 The text shown with a decision. A `deny` or `ask` **rule** can add its own with
@@ -97,8 +101,8 @@ The command is blocked, and the agent sees the **reason**.
 _Avoid_: reject, block
 
 **Unmatched**:
-A command that no **rule** matches. It counts as **ask**, or **defers** under
-`returntype automode`.
+A command that no **rule** matches. It counts as **ask**, **defers** under
+`returntype automode`, or is a **deny** under **default deny**.
 
 **Defer**:
 Give no **decision** and leave the command to the **harness**'s own permissions.

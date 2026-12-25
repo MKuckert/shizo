@@ -49,6 +49,9 @@ ignored: sandbox dangerously-none
 ignored: returntype automode
 ignored: stdin deny
 ignored: project-trust under-cwd`},
+		{"default deny", "sandbox nono\nallow ls ANY\n", "# unattended\ndefault deny\nallow git log\n", `default deny
+allow "git" "log"
+allow "ls" ANY`},
 		{"project trust needs the gate", "sandbox nono\n", "trust node_modules/.bin\n", `ignored: trust node_modules/.bin`},
 		{"project trust, relative", under + "sandbox nono\n", "trust node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
 		{"project trust, absolute", under + "sandbox nono\n", "trust $PROJ/node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
@@ -113,6 +116,29 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 	f.write(true, "sandbox nono\n")
 	swap(t, &euidFn, func() int { return 0 })
 	f.denies("non-root")
+}
+
+func TestLoadConfigDeniesBadDefault(t *testing.T) {
+	const global = "sandbox dangerously-none\nallow ls ANY\n"
+	f := newFixture(t).install(global, "")
+	for _, c := range []struct{ project, want string }{
+		{"default allow\n", "default must be deny: default allow"},
+		{"default ask\n", "default must be deny: default ask"},
+		{"default\n", "default must be deny: default"},
+		{"default deny deny\n", "default must be deny: default deny deny"},
+		{"default deny\ndefault deny\n", "duplicate default: default deny"},
+		{"default deny\nallow git log\ndefault deny\n", "directive after rules: default deny"},
+		{"deny rm ANY\ndefault deny\n", "directive after rules: default deny"},
+	} {
+		f.write(false, c.project)
+		f.denies(c.want)
+	}
+	f.write(false, "")
+	f.loads()
+	for _, line := range []string{"default deny", "default ask"} {
+		f.write(true, "sandbox dangerously-none\n"+line+"\n")
+		f.denies("default belongs in the project's .shizo, not in the global tier: " + line)
+	}
 }
 
 func TestLoadConfigUnreadableProjectRules(t *testing.T) {

@@ -82,6 +82,15 @@ func TestTestPicksProjectTier(t *testing.T) {
 	}
 }
 
+func TestTestDefaultDeny(t *testing.T) {
+	f := newTest(t, "", "default deny\n")
+	f.run(2, "deny  git log  ($BIN/git)\n", "", "test", "--assume-sandboxed", "git log")
+	f.run(2, "", "", "test", "--assume-sandboxed", "--json", "git log")
+	if cl := f.logged().Commands[0]; cl.Decision != "deny" || cl.Resolved == "" || cl.Rule != "" {
+		t.Errorf("the jq filter in skills/shizo/SKILL.md recognizes a default deny by a program without a rule: %+v", cl)
+	}
+}
+
 func TestTestOutsideSandbox(t *testing.T) {
 	f := newTest(t, "allow git status ANY\n", "")
 	f.run(2, "decision: deny", "--assume-sandboxed", "test", "git", "status")

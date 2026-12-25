@@ -92,6 +92,10 @@ The menu asks what to allow and how broadly, shows the result before and after, 
 writes and approves the rule once you type `y`. To write several rules at once, use
 `shizo edit`. [RULES.md](RULES.md#recipes) has recipes.
 
+If the agent works while nobody watches, a prompt stops it until you return. Put
+[`default deny`](RULES.md#unattended-projects) into the project's `.shizo` to deny such
+commands instead.
+
 ## 7. Tell the agent
 
 ### Agent instructions

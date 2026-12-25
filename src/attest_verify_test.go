@@ -29,6 +29,7 @@ func TestCanonicalForm(t *testing.T) {
 		{"project-trust", "sandbox nono\nallow ls ANY\n", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", tierScope{}, tierScope{}, false},
 		{"honored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, project, false},
 		{"ignored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, closed, true},
+		{"default deny", "deny rm ANY\n", "default deny\ndeny rm ANY\n", project, project, false},
 		{"trust spelled twice", "trust node_modules/.bin\n", "trust node_modules/.bin\ntrust ./node_modules/.bin\n", project, project, true},
 		{"quoting and comments", `deny foo reason "it's"`, `deny  "foo"   reason  "it's" # note`, project, project, true},
 	} {
@@ -76,6 +77,8 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 			tierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
 		{"project", "trust reason\ndeny git push ANY\nallow tool 'reason'\n",
 			tierScope{true, gateUnderCwd, "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
+		{"project with default deny", "default deny\ntrust reason\ndeny git push ANY\nallow tool 'reason'\n",
+			tierScope{true, gateUnderCwd, "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
 	}
 	for _, c := range cases {
 		cfg, err := parseTier(c.body, c.sc)

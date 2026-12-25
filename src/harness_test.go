@@ -228,6 +228,29 @@ func TestHookAutomode(t *testing.T) {
 	}
 }
 
+func TestHookDefaultDeny(t *testing.T) {
+	for _, mode := range []string{"decision", "automode"} {
+		f := newHook(t, "returntype "+mode+"\nask git push ANY\n", "default deny\n")
+		for _, c := range []struct {
+			h    Harness
+			rc   int
+			asks string
+		}{{claudeHarness{}, 2, "ask"}, {codexHarness{}, 0, "deny"}, {copilotHarness{}, 2, "deny"}} {
+			got := f.hook(c.h, hookPayload(t, "git fetch", f.proj, f.proj))
+			if got.rc != c.rc || got.decision != "deny" || !strings.HasPrefix(got.reason, "no rule matches: git fetch — this project denies") {
+				t.Errorf("%T, %s, unmatched: %+v", c.h, mode, got)
+			}
+			if got := f.hook(c.h, hookPayload(t, "git push", f.proj, f.proj)); got.decision != c.asks {
+				t.Errorf("%T, %s, ask rule: %+v", c.h, mode, got)
+			}
+		}
+		view := `{"toolName":"view","toolArgs":{"file_path":"/x"},"cwd":"` + f.proj + `"}`
+		if got := f.hook(copilotHarness{}, view); got.rc != 0 || got.raw != "" {
+			t.Errorf("%s: a tool without a policy must defer: %+v", mode, got)
+		}
+	}
+}
+
 func TestHookPreflightDenies(t *testing.T) {
 	for name, breakIt := range map[string]func(f *fixture){
 		"no home directory": func(f *fixture) {

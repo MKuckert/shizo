@@ -34,10 +34,10 @@ deny  STDIN python3 ANY
 | Tier | File | Purpose |
 | --- | --- | --- |
 | Global (required) | `~/.shizo/global/rules` | directives and rules for all projects |
-| Project (optional) | `<project directory>/.shizo` | additional rules for one project |
+| Project (optional) | `<project directory>/.shizo` | additional rules for one project, and whether it denies unmatched commands |
 
-A project tier can allow what would otherwise ask, and it can ask or deny more. It can't
-override a global ask or deny. If a tier can't be read or contains a malformed line,
+A project tier can allow what would otherwise ask, and it can ask or deny more, up to
+[every unmatched command](#unattended-projects). It can't override a global ask or deny. If a tier can't be read or contains a malformed line,
 every command is denied.
 
 The project directory is where the [session was started](ARCHITECTURE.md#assumptions).
@@ -54,7 +54,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
 **Precedence.** Any deny wins, then any ask, then an allow. The order of the lines and
-the tier don't matter. If nothing matches, the decision is ask.
+the tier don't matter. If nothing matches, the decision is ask, or deny in a project with
+[`default deny`](#unattended-projects).
 
 **Command.** A bare name such as `git` matches the program's file name, whether it was
 called as `git` or `/usr/bin/git`. An absolute path matches only that file. Relative
@@ -98,8 +99,9 @@ end of the rule. Inside double quotes, put a backslash before `"`, `$`, `` ` ``,
 
 ## Directives
 
-Directives go into the global tier, before the first rule. In a project tier they are
-ignored and logged, apart from `trust` under `project-trust under-cwd`.
+Directives go into the global tier, before the first rule. Only
+[`default deny`](#unattended-projects) belongs in a project tier instead. All others are
+ignored and logged there, apart from `trust` under `project-trust under-cwd`.
 
 | Directive | Values | Effect |
 | --- | --- | --- |
@@ -137,6 +139,31 @@ Before you turn this on:
 
 `trust` lines outside the project directory are ignored. In a worktree entered midway, a
 relative one still points to the original checkout.
+
+### Unattended projects
+
+An unmatched command asks, so a session that nobody watches waits until someone returns.
+With `default deny`, a project denies these commands instead. The agent can then try
+another way, or carry on and report what it couldn't do:
+
+```text
+# .shizo
+default deny
+allow go test ANY
+```
+
+| Command | Without | With `default deny` |
+| --- | --- | --- |
+| matches an `allow`, `ask`, or `deny` rule | as the rule says | unchanged |
+| matches no rule | ask | **deny** |
+| matches no rule, under `returntype automode` | left to the harness | **deny** |
+| chain of an unmatched command and one that an `ask` rule matches | ask | **deny** |
+
+An `ask` rule of either tier and `stdin ask` still wait for you.
+
+`deny` is the only value. The line may appear once, before the first rule of the
+project's `.shizo`. Any other value or place is an error, and so is the directive in the
+global tier.
 
 ## Recipes
 
