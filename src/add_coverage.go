@@ -10,39 +10,52 @@ type tierRule struct {
 var strictness = map[string]int{verbAllow: 0, verbAsk: 1, verbDeny: 2}
 
 func assess(o option, onFile []tierRule) option {
-	same := func(r tierRule) bool { return r.tier == "project" && r.key() == o.rule.key() }
+	replaced, kept := splitReplaced(o.rule, onFile)
 	var notes []string
-	replaces, need := false, strictness[o.rule.action]
-	for _, r := range onFile {
-		if same(r) && r.action != o.rule.action {
-			replaces, need = true, max(need, strictness[r.action])
-			notes = append(notes, "replaces: "+renderRule(r.rule))
-		}
+	need := strictness[o.rule.action]
+	for _, r := range replaced {
+		need = max(need, strictness[r.action])
+		notes = append(notes, "replaces: "+renderRule(r.rule))
+	}
+	if o.covered = coveringRule(o.rule, need, kept); o.covered != nil {
+		return o
 	}
 	notes = append(notes, o.notes...)
 	for _, verb := range []string{verbDeny, verbAsk} {
 		label := map[string]string{verbDeny: "still denied: ", verbAsk: "still asked: "}[verb]
-		for _, r := range onFile {
-			if r.action != verb || replaces && same(r) {
-				continue
-			}
-			if strictness[verb] >= need && covers(r.rule, o.rule) {
-				o.covered = &r
-				return o
-			}
-			if strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) {
+		for _, r := range kept {
+			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) {
 				notes = append(notes, label+renderTokens(r.rule))
 			}
 		}
 	}
-	for _, r := range onFile {
-		if need == 0 && r.action == verbAllow && covers(r.rule, o.rule) {
-			o.covered = &r
-			return o
-		}
-	}
 	o.notes = slices.Compact(notes)
 	return o
+}
+
+func splitReplaced(opt rule, onFile []tierRule) (replaced, kept []tierRule) {
+	for _, r := range onFile {
+		if r.tier != "project" || r.key() != opt.key() {
+			kept = append(kept, r)
+		} else if r.action != opt.action {
+			replaced = append(replaced, r)
+		}
+	}
+	if len(replaced) == 0 {
+		return nil, onFile
+	}
+	return replaced, kept
+}
+
+func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
+	for _, verb := range verbsByPrecedence {
+		for _, r := range onFile {
+			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) {
+				return &r
+			}
+		}
+	}
+	return nil
 }
 
 func ruleShape(r rule) (words []string, open bool, flag string) {

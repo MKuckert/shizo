@@ -78,7 +78,7 @@ func validateFile(file, content string, sc tierScope) []finding {
 
 	ruleLine := map[string]int{}
 	trustLine := map[string]int{}
-	seen := map[string]int{}
+	firstLine := map[string]int{}
 	for i, line := range strings.Split(content, "\n") {
 		if skipLine(line) {
 			continue
@@ -92,13 +92,11 @@ func validateFile(file, content string, sc tierScope) []finding {
 		if len(cfg.trusted) > trusted {
 			trustLine[cfg.trusted[trusted]] = i + 1
 		}
-		if verb, _, _ := strings.Cut(line, " "); !slices.Contains(verbsByPrecedence, verb) {
-			continue
-		}
-		if first, dup := seen[line]; dup {
+		verb, _, _ := strings.Cut(line, " ")
+		if first, repeated := firstLine[line]; !repeated {
+			firstLine[line] = i + 1
+		} else if slices.Contains(verbsByPrecedence, verb) {
 			add(i+1, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, line))
-		} else {
-			seen[line] = i + 1
 		}
 	}
 

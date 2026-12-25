@@ -34,8 +34,6 @@ const (
 	keyCancel
 )
 
-// Terminals send an escape sequence in one piece, so an ESC with nothing behind
-// it is the key.
 func decodeKeys(in []byte) []key {
 	var keys []key
 	for i := 0; i < len(in); i++ {
@@ -49,25 +47,36 @@ func decodeKeys(in []byte) []key {
 		case ctrlC, ctrlD:
 			keys = append(keys, keyCancel)
 		case escape:
-			if i+1 == len(in) || in[i+1] == escape {
+			sequence := escapeSequence(in[i+1:])
+			i += len(sequence)
+			switch {
+			case len(sequence) == 0:
 				keys = append(keys, keyCancel)
-				continue
-			}
-			i++
-			if in[i] != '[' && in[i] != 'O' { // Alt and a key
-				continue
-			}
-			// Parameters, then one final byte.
-			for i++; i < len(in) && in[i] >= 0x20 && in[i] < 0x40; i++ {
-			}
-			if i < len(in) && in[i] == 'A' {
+			case len(sequence) > 1 && sequence[len(sequence)-1] == 'A':
 				keys = append(keys, keyUp)
-			} else if i < len(in) && in[i] == 'B' {
+			case len(sequence) > 1 && sequence[len(sequence)-1] == 'B':
 				keys = append(keys, keyDown)
 			}
 		}
 	}
 	return keys
+}
+
+// Terminals send an escape sequence in one piece, so an ESC with nothing behind
+// it is the key.
+func escapeSequence(afterEscape []byte) []byte {
+	if len(afterEscape) == 0 || afterEscape[0] == escape {
+		return nil
+	}
+	if afterEscape[0] != '[' && afterEscape[0] != 'O' { // Alt and a key
+		return afterEscape[:1]
+	}
+	// Parameters, then one final byte.
+	end := 1
+	for end < len(afterEscape) && afterEscape[end] >= 0x20 && afterEscape[end] < 0x40 {
+		end++
+	}
+	return afterEscape[:min(end+1, len(afterEscape))]
 }
 
 func (m *menu) press(k key) (done, ok bool) {

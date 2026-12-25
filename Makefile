@@ -39,7 +39,7 @@ test:
 
 # Lower the limit when the worst function gets simpler (docs/tooling/CI.md).
 complexity:
-	go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 25 -test=false src tools cmd
+	go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 20 -test=false src tools cmd
 
 # FILES="policy.go match.go" tests only those files.
 mutants:
