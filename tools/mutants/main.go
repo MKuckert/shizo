@@ -66,10 +66,13 @@ func run(dir string, only []string, w io.Writer) error {
 		return err
 	}
 
-	survived := make([]bool, len(mutants))
+	survived, errs := make([]bool, len(mutants)), make([]error, len(mutants))
 	parallelFor(len(mutants), func(i int) {
-		survived[i] = s.survives(mutants[i].id, covering[mutants[i].id])
+		survived[i], errs[i] = s.survives(mutants[i].id, covering[mutants[i].id])
 	})
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
 	report(w, mutants, survived, covering)
 	return nil
 }
@@ -122,6 +125,8 @@ func plantPackage(dir, tmp string, only []string) (mutants []mutant, overlay str
 	return mutants, overlay, os.WriteFile(overlay, data, 0o600)
 }
 
+var errNotStarted = errors.New("cannot start the tests")
+
 type suite struct {
 	bin, dir, tmp string
 	slow          map[string]bool
@@ -134,7 +139,11 @@ func (s *suite) test(pattern string, env ...string) ([]byte, error) {
 	cmd.Dir = s.dir
 	cmd.Env = append(os.Environ(), env...)
 	cmd.WaitDelay = time.Second // a child of a stopped test may keep the output open
-	return cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
+	if cmd.Process == nil {
+		return nil, fmt.Errorf("%w: %w", errNotStarted, err)
+	}
+	return out, err
 }
 
 func (s *suite) coverage() (map[int][]string, error) {
@@ -171,7 +180,7 @@ func (s *suite) coverage() (map[int][]string, error) {
 	return covering, errors.Join(errs...)
 }
 
-func (s *suite) survives(id int, tests []string) bool {
+func (s *suite) survives(id int, tests []string) (bool, error) {
 	var fast, slow []string
 	for _, t := range tests {
 		if s.slow[t] {
@@ -184,11 +193,13 @@ func (s *suite) survives(id int, tests []string) bool {
 		if len(group) == 0 {
 			continue
 		}
-		if _, err := s.test("^("+strings.Join(group, "|")+")$", fmt.Sprintf("%s=%d", envMutant, id)); err != nil {
-			return false
+		if _, err := s.test("^("+strings.Join(group, "|")+")$", fmt.Sprintf("%s=%d", envMutant, id)); errors.Is(err, errNotStarted) {
+			return false, err
+		} else if err != nil {
+			return false, nil
 		}
 	}
-	return true
+	return true, nil
 }
 
 func report(w io.Writer, mutants []mutant, survived []bool, covering map[int][]string) {

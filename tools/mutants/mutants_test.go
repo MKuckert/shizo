@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -80,5 +81,12 @@ func TestRun(t *testing.T) {
 	write("p.go", strings.Replace(source, "10", "0", 1))
 	if err := run(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "must pass") {
 		t.Errorf("failing tests: %v", err)
+	}
+}
+
+func TestSurvivesNeedsARun(t *testing.T) {
+	s := &suite{bin: "/no/such/tests", dir: t.TempDir()}
+	if _, err := s.survives(1, []string{"TestSmall"}); !errors.Is(err, errNotStarted) {
+		t.Errorf("tests that cannot start must not count as noticing a bug: %v", err)
 	}
 }
