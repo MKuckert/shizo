@@ -11,7 +11,6 @@ import (
 	"strings"
 )
 
-// A mutant is one small bug. Its number switches it on while the tests run.
 type mutant struct {
 	id     int
 	file   string
@@ -20,8 +19,6 @@ type mutant struct {
 	change string
 }
 
-// plantedRuntime is compiled into the package under test. plantedIf forces a condition
-// to true or false, planted skips a statement.
 const plantedRuntime = `package %s
 
 import (
@@ -67,10 +64,8 @@ type planter struct {
 	insertions []insertion
 }
 
-// plant returns src with a switch around every condition and statement that can
-// carry a bug. The mutants are numbered from first.
-func plant(file string, src []byte, first int) ([]byte, []mutant, error) {
-	p := &planter{file: file, src: src, fset: token.NewFileSet(), next: first}
+func plant(file string, src []byte, firstID int) ([]byte, []mutant, error) {
+	p := &planter{file: file, src: src, fset: token.NewFileSet(), next: firstID}
 	tree, err := parser.ParseFile(p.fset, file, src, parser.ParseComments)
 	if err != nil {
 		return nil, nil, err
@@ -124,7 +119,6 @@ func (p *planter) visit(n ast.Node) bool {
 	return true
 }
 
-// condition plants "always true" and "always false" in each operand of && and ||.
 func (p *planter) condition(e ast.Expr) {
 	switch x := e.(type) {
 	case *ast.ParenExpr:
@@ -148,7 +142,7 @@ func (p *planter) statements(list []ast.Stmt) {
 				continue
 			}
 		case *ast.ExprStmt:
-			if strings.HasPrefix(p.text(s), "panic(") { // may end a function that returns a value
+			if strings.HasPrefix(p.text(s), "panic(") {
 				continue
 			}
 		default:

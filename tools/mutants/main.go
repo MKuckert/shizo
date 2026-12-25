@@ -39,7 +39,6 @@ func main() {
 	}
 }
 
-// run tests the bugs in the package at dir, or only those in the named files.
 func run(dir string, only []string, w io.Writer) error {
 	tmp, err := os.MkdirTemp("", "mutants-")
 	if err != nil {
@@ -68,15 +67,13 @@ func run(dir string, only []string, w io.Writer) error {
 	}
 
 	survived := make([]bool, len(mutants))
-	each(len(mutants), func(i int) {
+	parallelFor(len(mutants), func(i int) {
 		survived[i] = s.survives(mutants[i].id, covering[mutants[i].id])
 	})
 	report(w, mutants, survived, covering)
 	return nil
 }
 
-// plantPackage writes the changed files to tmp and returns the overlay that puts
-// them in place of the originals at compile time.
 func plantPackage(dir, tmp string, only []string) (mutants []mutant, overlay string, err error) {
 	pkg, err := build.ImportDir(dir, 0)
 	if err != nil {
@@ -140,8 +137,6 @@ func (s *suite) test(pattern string, env ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-// coverage maps each mutant to the tests that reach it, and notes the slow tests.
-// A test may fail here, because recording costs memory.
 func (s *suite) coverage() (map[int][]string, error) {
 	list := exec.Command(s.bin, "-test.list", "^Test")
 	list.Dir = s.dir
@@ -153,7 +148,7 @@ func (s *suite) coverage() (map[int][]string, error) {
 	took := make([]time.Duration, len(names))
 	hits := make([][]string, len(names))
 	errs := make([]error, len(names))
-	each(len(names), func(i int) {
+	parallelFor(len(names), func(i int) {
 		file := filepath.Join(s.tmp, "hits-"+names[i])
 		start := time.Now()
 		s.test("^"+names[i]+"$", envHits+"="+file)
@@ -176,7 +171,6 @@ func (s *suite) coverage() (map[int][]string, error) {
 	return covering, errors.Join(errs...)
 }
 
-// survives runs the slow tests last, since one failure is enough.
 func (s *suite) survives(id int, tests []string) bool {
 	var fast, slow []string
 	for _, t := range tests {
@@ -222,8 +216,7 @@ func report(w io.Writer, mutants []mutant, survived []bool, covering map[int][]s
 	}
 }
 
-// each calls f for 0 to n-1, as many at a time as there are processors.
-func each(n int, f func(i int)) {
+func parallelFor(n int, f func(i int)) {
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, runtime.NumCPU())
 	for i := range n {
