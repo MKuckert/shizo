@@ -1,18 +1,12 @@
-# OpenAI Codex integration
+# OpenAI Codex
 
-Codex has a `PreToolUse` hook event: before it runs a matched tool, it feeds
-the hook the tool name and input on stdin and reads a decision JSON from
-stdout. shizo registers for it with the `hook codex` event — same pipeline as
-Claude Code, a different envelope. The policy pipeline in
-[`EVALUATION.md`](EVALUATION.md) is unchanged; only the adapter in
-[`src/harness_codex.go`](../src/harness_codex.go) differs.
+shizo runs as Codex's `PreToolUse` hook for the `Bash` tool.
 
 ## Install
 
-Codex discovers hooks from `hooks.json` files: `$CODEX_HOME/hooks.json`
-(default `~/.codex/hooks.json`) for the user, `.codex/hooks.json` in a trusted
-project, and `/etc/codex/hooks.json` system-wide. Register shizo for the
-`Bash` matcher:
+Add this to `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`) for all projects, to
+`.codex/hooks.json` in a trusted project, or to `/etc/codex/hooks.json` for the whole
+system:
 
 ```json
 {
@@ -27,47 +21,45 @@ project, and `/etc/codex/hooks.json` system-wide. Register shizo for the
 }
 ```
 
-The `command` runs with the session's working directory as cwd; put `shizo`
-on that PATH or use an absolute path. Codex requires you to review and trust
-each hook definition before it runs (`/hooks` in the CLI); a changed command
-is re-marked for review.
+Use an absolute path if `shizo` isn't in the `PATH` Codex starts with. Then review and
+trust the hook with `/hooks` in the CLI; Codex asks again whenever the command changes.
 
-That working directory is also the project directory, so `.shizo` is read from
-where the session was started. The payload's `cwd` cannot serve for this: it
-follows the `workdir` the agent picks per call, and only resolves relative
-command paths and contains redirects. Register `shizo hook codex` without a `cd`
-in front, which would select another project's rules. If the working directory
-cannot be determined, every command denies.
+`shizo install agents-skill` adds the [agent skill](GETTING_STARTED.md#agent-skill).
 
-Codex reads agent skills from `.agents/skills` in the project and
-`~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
-installs the shizo setup and troubleshooting skill where it finds it (see the
-README's *Agent skill* section).
+Try the hook by hand, inside the sandbox:
+
+```console
+$ cd ~/app
+$ echo '{"tool_name":"Bash","cwd":"/home/me/app","tool_input":{"command":"git commit -m x"}}' \
+    | shizo hook codex
+{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"no allow rule matched, and Codex has no ask — denied instead: no rule matches: git commit -m x"}}
+```
 
 ## Decisions
 
-Codex's `permissionDecision` has no working `"ask"`: the value is parsed but
-unsupported, the hook run is marked failed, and **the tool call proceeds**.
-Exit 0 with empty output also proceeds. shizo therefore maps both `ask` and
-the unmatched fallthrough to `deny`, with a reason that says so and still lists
-every command that needed confirmation — fail-closed over fail-open.
+Codex doesn't support a hook's `"ask"`: it marks the hook as failed and **runs the
+command anyway**. An empty output runs it, too. shizo therefore denies instead, and the
+reason lists every command that needed a confirmation.
 
-| shizo outcome | Codex envelope | effect |
+| shizo | Codex receives | Effect |
 | --- | --- | --- |
-| allow | `permissionDecision: "allow"` + `updatedInput` re-emitting the original command | runs without the approval prompt (the documented no-block rewrite shape; a bare `allow` without `updatedInput` is rejected by Codex) |
-| deny | `permissionDecision: "deny"` + reason | blocked; the reason is shown to the user |
-| ask / no rule matches | `permissionDecision: "deny"` + downgrade reason | blocked (Codex would have proceeded) |
+| allow | `allow` with the unchanged command as `updatedInput` | runs without a prompt; Codex rejects an `allow` without `updatedInput` |
+| deny | `deny` with the reason | blocked; the reason is shown |
+| `ask` rule, or no rule matches | `deny` with the reason | blocked |
 
-The adapter always exits 0 and carries the decision in the JSON: Codex blocks
-only on a parsed deny (or exit 2 with a non-empty stderr reason), while every
-other shape — `"ask"`, empty output, exit 2 without a stderr reason, any other
-non-zero exit — fails the run and lets the tool call proceed. A deny without a
-non-empty `permissionDecisionReason` is likewise rejected, so the adapter
-substitutes one if shizo's reason is empty. A Go panic exits 2 with its stack
-trace on stderr, which Codex does block.
+This also applies under `returntype automode`.
 
-Residual risk: a hard crash (signal kill, OOM) exits non-zero without a
-stderr reason and fails open, the same class of residual as any hook.
+shizo always exits with 0, because Codex reliably blocks only on a valid `deny` that has
+a reason. It would run the command after most other exits. A Go panic still blocks,
+since it exits with 2 and prints to stderr.
 
-Only `Bash` is gated: the matcher selects shell commands, and a non-Bash tool
-that reaches the hook without a `command` field is denied as malformed input.
+## Notes
+
+- **Project directory.** The `.shizo` comes from the directory in which Codex runs the
+  hook, which is where the session started. The `cwd` in the payload follows the
+  `workdir` the agent picks per call, so it only serves relative paths and redirects.
+  Don't put a `cd` in front of `shizo hook codex`; that would select another project's
+  rules.
+- **Crashes.** If the hook process is killed, for example because memory runs out, Codex
+  runs the command.
+- **Other tools** aren't checked. Limit them with the sandbox.

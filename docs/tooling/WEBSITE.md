@@ -1,7 +1,9 @@
 # Website
 
-The presentation site is a single-page landing page built by a minimal Go
-static-site generator that lives in `cmd/ssg/`. The generator compiles HTML
+The website is a landing page: what shizo decides, why that beats a prompt, how to get
+started, and the most important terms. For everything else it links to `docs/` on the
+`main` branch, so a renamed page or heading there needs a change here. A minimal Go
+static-site generator in `cmd/ssg/` builds it. The generator compiles HTML
 templates and SCSS into a ready-to-serve `public/` directory with no runtime
 dependencies beyond Go itself.
 
@@ -9,14 +11,12 @@ dependencies beyond Go itself.
 
 ```sh
 make site                                       # build to public/
-cd cmd/ssg && go run . -root ../.. serve        # build + serve on localhost:8080
+make site-serve                                 # build + serve on localhost:8080
 cd cmd/ssg && go run . -root ../.. -version v0.6 build   # pin the version
 ```
 
-`make site` runs the generator's `build` command, which recreates `public/`
-from scratch on every invocation. The `serve` command does the same and then
-starts Go's stdlib `net/http.FileServer` on port 8080 for local preview.
-There is no live-reload — refresh the browser after rebuilding.
+Every build recreates `public/` from scratch. There is no live reload: run the command
+again and refresh the browser. Without a release tag in the checkout, pass `-version`.
 
 ## Source layout
 
@@ -69,4 +69,4 @@ If it ever falls short, shelling out to `dart-sass` is the documented fallback
 
 `public/` is the directory GitHub Pages serves. The `pages` CI job builds it
 with `make site` on every push to `main` and deploys it (see
-`docs/tooling/CI.md`). To preview locally, use `serve`.
+`docs/tooling/CI.md`).

@@ -1,76 +1,51 @@
-# pi coding agent integration
+# pi
 
-[`src/pi-shizo.ts`](../src/pi-shizo.ts) is a pi extension that gates every
-`bash` tool call through the same `shizo.sh` wrapper Claude Code uses (see
-[`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md)). It subscribes to pi's
-`tool_call` event, so the policy pipeline in [`EVALUATION.md`](EVALUATION.md) is
-unchanged.
+shizo runs as a pi extension that checks every `bash` call through the same
+[wrapper](CLAUDE_CODE_HOOKS.md#wrapper) as Claude Code.
 
 ## Install
 
-`shizo install pi-extension` copies the extension embedded in the binary into
-pi's extension directory, and materializes the `shizo.sh` wrapper next to the
-binary if it is missing — writing that wrapper's path into the installed
-extension, which spawns it on every `bash` call. A bare release binary thus
-self-installs completely. Then run pi inside the nono sandbox like any other
-shizo-gated agent:
-
 ```sh
-shizo install pi-extension             # .pi/extensions/shizo.ts in the cwd
+shizo install pi-extension             # .pi/extensions/shizo.ts in this project
 shizo install pi-extension --global    # ~/.pi/agent/extensions/shizo.ts
 ```
 
-A re-run is a no-op, though it still ensures the wrapper exists. The installed
-file ends in a checksum marker, so after an upgrade that changed the extension,
-or if the binary moved, a re-run updates an untouched install in place. A stale
-symlink from an older install is replaced by the regular copy; the replacement
-is written to a temp file and renamed into place, so an existing extension is
-never missing or partially written. Any other existing file — a hand edit, a
-copy without a marker, another tool's extension — is refused, never overwritten;
-remove it first.
+Then start pi inside the [sandbox](SANDBOX.md). `shizo install agents-skill [--global]`
+adds the [agent skill](GETTING_STARTED.md#agent-skill).
 
-The extension runs the wrapper path this install materialized next to the
-binary — `$HOME/.shizo/engine/shizo.sh` in a standard layout (`shizo info
---hook-command`). Set `SHIZO_HOOK` to use another wrapper path.
-
-pi reads agent skills from `.agents/skills` in the project and
-`~/.agents/skills` for the user, so `shizo install agents-skill [--global]`
-installs the shizo setup and troubleshooting skill alongside the extension
-(see the README's *Agent skill* section).
-
-## Staleness warning
-
-The installed extension is a copy, so upgrading shizo does not update it. The
-copy carries the sha256 of the source it was rendered from; at session start it
-runs `shizo info --pi-extension-hash` on the binary next to the wrapper and, on
-a mismatch, shows one `ctx.ui.notify` warning naming the reinstall command.
-`/reload` continues the session and does not check again.
-
-The check is advisory. It runs beside the gate and never changes, skips, or
-delays a decision. When it cannot tell — no `shizo` next to the wrapper, a binary
-without that key, a timeout, a `SHIZO_HOOK` that is not an absolute path — or
-there is no UI to warn in, it stays silent.
-
-After upgrading shizo, re-run `shizo install pi-extension` (with `--global` for a
-global install) and restart pi: an
-[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
-by the wrong rules.
+The extension calls the `shizo.sh` next to the binary, which `shizo info --hook-command`
+prints. Set `SHIZO_HOOK` to an absolute path to use another one.
 
 ## Decisions
 
-| Wrapper result | Extension behaviour |
+| shizo | pi |
 | --- | --- |
-| deny (exit 2) | block; the model receives the reason as the tool result |
-| allow | run the command |
-| ask | `ctx.ui.confirm` showing the reason (every segment that needs approval) above the command; decline blocks |
-| defer (empty stdout, `automode`) | treated like ask |
+| allow | runs the command |
+| ask | asks you, with the reason above the command; without a UI, the command is blocked |
+| no answer under `automode` | the same as ask |
+| deny | blocks the command; the model receives the reason |
 
-Fail-closed: a wrapper that fails to start, exits unexpectedly, or emits
-unparseable output blocks the call. Without a UI (`ctx.hasUI` false) there is
-nobody to confirm, so ask and defer block.
+If the wrapper can't start, crashes, or prints something unreadable, the command is
+blocked.
 
-pi runs every command in the fixed session directory. The extension sends it both
-as `cwd` and as `project_dir`, which selects the `.shizo` that applies.
+## Upgrade
 
-Only `bash` is gated. pi's `read`, `write`, and `edit` tools are not routed
-through shizo; confine them with the sandbox.
+The extension is a copy that upgrading shizo doesn't touch. Rerun
+`shizo install pi-extension` (with `--global` for a global install) and restart pi. An
+[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied every command
+or be judged by the wrong project's rules.
+
+To remind you, the extension compares itself with the installed binary when a session
+starts, and shows a warning with the command to run if they differ. `/reload` doesn't
+check again. The comparison never affects a decision, and it stays silent if it can't
+tell, for example without a UI or if `SHIZO_HOOK` isn't an absolute path.
+
+`shizo install` updates an untouched copy in place. It refuses a file that you edited or
+that comes from elsewhere; remove that first.
+
+## Notes
+
+- **Project directory.** pi runs every command in the session directory, which also
+  selects the `.shizo`.
+- **Other tools** such as `read`, `write`, and `edit` aren't checked. Limit them with
+  the sandbox.

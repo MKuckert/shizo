@@ -1,103 +1,68 @@
-# OpenCode integration
+# OpenCode
 
-[`src/opencode-shizo.js`](../src/opencode-shizo.js) is an OpenCode plugin that
-routes every shell tool call through the same `shizo.sh` wrapper Claude Code
-uses (see [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md)). It subscribes to
-OpenCode's before-execution tool hook — `tool.execute.before` in 1.x,
-`execute.before` in 2.x — so the policy pipeline in
-[`EVALUATION.md`](EVALUATION.md) is unchanged.
-
-One file serves both plugin generations: 2.x loads the default export's
-`setup()` and registers a tool hook, 1.x loads the default export's `server()`
-and receives a hook table. Both block by throwing from the before-hook, which
-fails that one call and hands the error to the model.
+shizo runs as an OpenCode plugin that checks every shell call through the same
+[wrapper](CLAUDE_CODE_HOOKS.md#wrapper) as Claude Code. The same file works with
+OpenCode 1.x and 2.x.
 
 ## Install
 
-`shizo install opencode-plugin` copies the plugin embedded in the binary into
-OpenCode's project plugin directory, and materializes the `shizo.sh` wrapper
-next to the binary if it is missing — writing that wrapper's path into the
-installed plugin, which spawns it on every shell call. A bare release binary
-thus self-installs completely. Then run opencode inside the nono sandbox like
-any other shizo-gated agent:
-
 ```sh
-shizo install opencode-plugin             # .opencode/plugins/shizo.js in the cwd
-shizo install opencode-plugin --global    # $XDG_CONFIG_HOME/opencode/plugins/shizo.js (~/.config/... when unset)
+shizo install opencode-plugin             # .opencode/plugins/shizo.js in this project
+shizo install opencode-plugin --global    # ~/.config/opencode/plugins/shizo.js
 ```
 
-A re-run is a no-op, though it still ensures the wrapper exists. The installed
-file ends in a checksum marker, so after an upgrade that changed the plugin,
-or if the binary moved, a re-run updates an untouched install in place. A stale
-symlink from an older install is replaced by the regular copy; the replacement
-is written to a temp file and renamed into place, so an existing plugin is
-never missing or partially written. Any other existing file — a hand edit, a
-copy without a marker, another tool's plugin — is refused, never overwritten;
-remove it first.
+The global path follows `$XDG_CONFIG_HOME` if it is set. Then start OpenCode inside the
+[sandbox](SANDBOX.md).
 
-The plugin runs the wrapper path this install materialized next to the binary
-— `$HOME/.shizo/engine/shizo.sh` in a standard layout (`shizo info
---hook-command`). Set `SHIZO_HOOK` to use another wrapper path.
+`shizo install agents-skill` adds the [agent skill](GETTING_STARTED.md#agent-skill) to
+the project. For all projects, copy the file to `~/.config/opencode/skills/shizo/`.
 
-OpenCode reads agent skills from `.agents/skills` in the project, so `shizo
-install agents-skill` installs the shizo setup and troubleshooting skill there
-(see the README's *Agent skill* section). Its user-level directory is
-`~/.config/opencode/skills` rather than `~/.agents/skills`, so for a global
-install copy the rendered `SKILL.md` into `~/.config/opencode/skills/shizo/` or
-use `npx skills add MKuckert/shizo --skill shizo -g`.
-
-## Staleness warning
-
-The installed plugin is a copy, so upgrading shizo does not update it. The copy
-carries the sha256 of the source it was rendered from; after the first shell
-call of a session is decided, it runs `shizo info --opencode-plugin-hash` on the
-binary next to the wrapper and, on a mismatch, shows one warning naming the
-reinstall command. A subagent runs in a session of its own and so warns
-separately.
-
-In 1.x the warning is a TUI toast; a headless run has nowhere to show it. The 2.x
-server plugin API has no toast, so there it is a synthetic session message: it is
-listed in the session, and the model sees it too, but it starts no turn.
-
-The check is advisory. It runs once the call is already allowed or blocked and
-never changes, skips, or delays a decision. When it cannot tell — no `shizo` next
-to the wrapper, a binary without that key, a timeout, a `SHIZO_HOOK` that is not
-an absolute path — it stays silent.
-
-After upgrading shizo, re-run `shizo install opencode-plugin` (with `--global` for a
-global install) and restart OpenCode: an
-[outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied or judged
-by the wrong rules.
+The plugin calls the `shizo.sh` next to the binary, which `shizo info --hook-command`
+prints. Set `SHIZO_HOOK` to an absolute path to use another one.
 
 ## Decisions
 
-| Wrapper result | Plugin behaviour |
+| shizo | OpenCode |
 | --- | --- |
-| deny (exit 2) | block; the model receives the reason as the tool error |
-| ask | block; the model receives the reason — OpenCode's permission defaults are permissive, so falling through would run it unconfirmed, and this hook has no prompt of its own |
-| allow | run the command (OpenCode's own permission flow still applies) |
-| defer (empty stdout, `automode`) | OpenCode's permission flow decides |
+| allow | runs the command, subject to OpenCode's own permissions |
+| ask | blocks the command; the model receives the reason |
+| no answer under `automode` | OpenCode's own permissions decide |
+| deny | blocks the command; the model receives the reason |
 
-Fail-closed: a wrapper that fails to start, exits unexpectedly, or emits
-unparseable output blocks the call.
+The plugin has no prompt of its own, and OpenCode allows most things by default. If
+shizo passed an ask on, the command would usually run unconfirmed, so the plugin blocks
+it. For the same reason, an unmatched command under `automode` runs without a prompt on
+a standard installation.
 
-OpenCode's permission defaults are permissive — most permissions default to
-`"allow"` — so the plugin blocks an `ask` rather than falling through: on a
-stock install there is no prompt that would catch it. In `automode` the
-unmatched fallthrough defers to OpenCode's permission flow, which on a stock
-install runs the command without confirmation — shizo's `deny` rules still
-block. To get an interactive gate, set the shell tool's `permission` to `ask`
-in your OpenCode config; allow decisions then run unconfirmed (by design) and
-everything else is blocked before the permission flow.
+For a prompt, set the permission of the shell tool to `ask` in your OpenCode
+configuration. It then covers the commands that shizo lets through; an ask from shizo
+stays blocked.
+
+If the wrapper can't start, crashes, or prints something unreadable, the command is
+blocked.
+
+## Upgrade
+
+The plugin is a copy that upgrading shizo doesn't touch. Rerun
+`shizo install opencode-plugin` (with `--global` for a global install) and restart
+OpenCode. An [outdated copy](CLAUDE_CODE_HOOKS.md#outdated-plugin-copies) may be denied
+every command or be judged by the wrong project's rules.
+
+To remind you, the plugin compares itself with the installed binary after the first
+shell call of a session, and of each subagent, and warns if they differ. In 1.x the
+warning is a notification in the terminal UI, and a run without a UI shows none. In 2.x
+it is a message in the session that the model sees as well. The comparison never affects
+a decision, and it stays silent if it can't tell.
+
+`shizo install` updates an untouched copy in place. It refuses a file that you edited or
+that comes from elsewhere; remove that first.
 
 ## Notes
 
-- Only the shell tool is gated: it is named `shell` in 2.x and `bash` in 1.x
-  (the rename ships with 2.0). OpenCode's `read`, `write`, and `edit` tools are
-  not routed through shizo; confine them with the sandbox.
-- The plugin sends the session directory as `project_dir`, which selects the
-  `.shizo` that applies. The command's `workdir`, resolved against the session
-  directory, is sent as `cwd`: it moves the base for relative command paths and
-  redirect containment, but not the rules.
-- If OpenCode fails to load the plugin (for example a future API change),
-  shizo silently stops gating — check OpenCode's logs after upgrading.
+- **Project directory.** The session directory selects the `.shizo`. The `workdir` of a
+  call only changes the base for relative paths and redirects.
+- **Loading errors.** If OpenCode can't load the plugin, for example after a change to
+  its API, commands are no longer checked. After an OpenCode upgrade, let the agent run
+  `eval true`; it must be blocked.
+- **Other tools** such as `read`, `write`, and `edit` aren't checked. Limit them with
+  the sandbox. The shell tool is called `bash` in 1.x and `shell` in 2.x.

@@ -1,163 +1,162 @@
 # Evaluation pipeline
 
-Every Bash invocation passes through this ordered, fail-closed pipeline. A deny
-short-circuits later work. Rule details are in [`RULES.md`](RULES.md); hook I/O
-is defined by [`CLAUDE_CODE_HOOKS.md`](CLAUDE_CODE_HOOKS.md).
+Each command an agent wants to run passes these steps in order. This page explains what
+each step checks and why; [Rules](RULES.md) covers how to write rules and
+[Troubleshooting](TROUBLESHOOTING.md) what to do about a denial.
+
+| Stage | Steps | Denies when |
+| --- | --- | --- |
+| Set up | [1–3](#set-up) | the input, the rules, or the sandbox are not in order |
+| Parse | [4–8](#parse) | the command's meaning isn't certain before it runs |
+| Decide | [9–11](#decide) | a program can't be verified, or a deny rule matches |
+| Contain and report | [12–13](#contain-and-report) | output goes to a file outside the allowed directories |
+
+For `cd src && git log | head -5` under the starter rules, that means: the text parses
+into three commands; `cd` is a safe builtin; `git` and `head` resolve to `/usr/bin`;
+`git log` matches an allow rule and `head -5` matches none. The strictest verdict is
+ask, so the whole command asks.
+
+A failure in steps 1 to 4, or a form that steps 5 or 8 reject by its syntax alone, ends
+the evaluation at once. Otherwise every command gets its verdict, so that the reason can
+name each one that was denied.
+
+## Set up
 
 1. **Read input.** Malformed hook JSON and a missing or empty command deny.
-2. **Load policy.** The global tier is required; the project tier is optional
-   and read from the session's
-   [project directory](ARCHITECTURE.md#assumptions), not from the command's
-   `cwd`. A project directory that is missing or not absolute denies.
-   Any unreadable or malformed present tier denies everything. Under `sandbox
-   nono`, each tier must match its attestation (a project tier's hash covers
-   its honored `trust` lines) and the global trusted-`PATH` snapshot must match
-   the live environment.
-3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE`. Only the global
-   `sandbox dangerously-none` directive disables this check.
-4. **Parse Bash.** A `mvdan.cc/sh/v3/syntax` parse error denies with its source
-   position and message.
-5. **Walk the complete AST.** Commands and redirects are collected from lists,
-   pipelines, substitutions, subshells, loops, conditionals, cases, and function
-   bodies. Any function declaration denies because it can shadow a trusted name.
-   A `${ cmd; }` or `${|cmd; }` substitution denies unless it is a single line
-   without quotes, backslashes, `#`, `<<`, or an inner `}`: shells before Bash
-   5.3 end it at the first unquoted `}`, so `${ cmd # } | evil` would run `evil`
-   there while the parser sees a comment.
-   Other constructs deny when Bash may end them earlier than the parser, since
-   the text after Bash's end would run unchecked: every heredoc (`<<`, `<<-`),
-   whose closing line depends on quoting, substitutions, and the Bash version;
-   backquotes nested in backquotes; comments inside a substitution (Bash 3.2
-   counts their parentheses); and a backslash before a CR LF line ending, which
-   is no line continuation in Bash. A here-string (`<<<`) is a single word and
-   stays allowed.
-   Stdin-fed commands are identified: the right-hand side of a pipe and commands
-   with an fd 0 redirect (`<`, `<<<`, `<>`) are marked. When stdin
-   feeds a compound command (block, subshell, loop, conditional) rather than a
-   simple `CallExpr`, the entire invocation is denied because the receiving
-   command is not statically identifiable.
-6. **Resolve words.** Literals, single-quoted words, and fully literal
-   double-quoted words become argv tokens. Backslash escapes are removed from
-   arguments and from rule tokens, so `--ha\rd` and `--hard` are the same token
-   and a `HAS` rule cannot be dodged by respelling the flag; `argv[0]` keeps its
-   backslashes so `\g\i\t` faces path resolution as written and fails to
-   resolve. Command and process substitutions become `<subst>` in the outer argv
-   while their contents are checked independently. Words that bash rewrites
-   before the command sees them cannot become tokens: an unquoted brace
-   expansion (`{--hard,}`, `{1..3}`; `{}` is literal) and an ANSI-C string with
-   a backslash escape (`$'--har\x64'`) or a locale string (`$"…"`) are
-   unresolvable, because each would reach a `HAS` rule spelled differently from
-   the flag it runs as. Unquoted glob characters are recorded per argument for
-   step 8.
-7. **Reject dynamic words.** Unresolvable argv words deny, and parameter and
-   arithmetic expansions deny wherever they occur, because their values are
-   unknown during policy evaluation and because `${X:=v}` and `$((X=v))`
-   assign. That covers every word, not only argv: redirect targets, `[[ ]]`
-   operands, `case` words, and loop lists.
-8. **Reject assignments.** Assignment prefixes and bare assignments deny; they
-   can alter execution without appearing in the matched argv. So does every
-   other form that assigns a variable a later segment inherits — `export
-   PATH=/tmp/evil; git status` would run an attacker's `git`: declaration
-   builtins (`export`, `declare`, …), `let`, `(( … ))`, `for`/`select` loops,
-   `coproc`, `{varname}` redirects, `[[ ]]` arithmetic comparisons and
-   `-v`/`-R` tests, and the safe builtins `printf -v`, a `printf` format with
-   a `%n` conversion, and `test`/`[` with `-v` or `-R`. A `<subst>` or
-   unquoted-glob argument that could expand to one of these counts too (for
-   `printf`, only the first argument and the format after `--`).
-9. **Apply unconditional denials.** Execution-hiding commands such as `eval`,
-   `env`, and `sudo`, and bash builtins that assign or change later lookup or
-   process state such as `read`, `hash`, `set`, and `export`, deny on the raw
-   basename before resolution and cannot be re-allowed. Bash runs the builtin
-   even when a trusted `/usr/bin` shim of the same name exists, and a quoted
-   declaration builtin (`'export' PATH=x`) escapes step 8's syntax check but
-   still runs the builtin. This fires before step 10
-   so an unresolvable or untrusted spelling still denies.
-10. **Resolve commands.** Safe builtins are accepted directly. Other commands
-    must resolve through inherited `PATH` or from `cwd` to an executable in a
-    trusted directory: the global `trust` directories plus, when the global
-    `project-trust` gate is `under-cwd`, project-tier `trust` directories inside
-    the project directory. If the command list contains `cd` anywhere — in any
-    position, loop, conditional, or subshell — every relative path containing
-    `/` denies, since the shell would resolve it against a directory other than
-    `cwd`. A path with a `..` component or a leading `~` denies: the kernel
-    follows a symlink before it applies `..`, and Bash expands `~`, so either
-    may run another file than the one checked. A bare name goes through the
-    `PATH` entries in order and denies at the first one that is not an absolute
-    path or has a `..` component, unless an earlier entry provides the command.
-    Bash looks up empty and relative entries from its current directory, which
-    a `cd` in the same command moves, so the denial doesn't depend on whether a
-    file is there.
+2. **Load policy.** The global tier is required, the project tier optional. The latter
+   is read from the session's [project directory](ARCHITECTURE.md#assumptions), not from
+   the command's `cwd`; a project directory that is missing or not absolute denies. So
+   does any tier that is unreadable or malformed. Under `sandbox nono`, each tier must
+   match its [attestation](ATTESTATION.md), and the trusted `PATH` entries must match
+   the approved ones.
+3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE` and a non-root user. Only
+   `sandbox dangerously-none` in the global tier turns this off.
 
-    All commands are resolved before Bash runs the first one, so `cp payload
-    bin/git && git status` could plant a program after the check, and so could a
-    background process or a parallel tool call. Under `sandbox nono` and inside
-    the sandbox, a bare name found in a trusted directory therefore denies if the
-    agent can change an untrusted `PATH` entry before that directory. The hook has
-    the agent's rights and tries it out: it creates a randomly named file in the
-    entry and in every directory above it, at most once per directory and hook
-    call, and removes it again. Where a symlink is on the way, the directories it
-    leads through count too.
+## Parse
 
-    | Result | Meaning |
-    | --- | --- |
-    | `EACCES`, `EPERM`, `EROFS` | not writable |
-    | `ENOENT`, `ENOTDIR` | nothing there, so only the directories above count; a dangling symlink denies |
-    | file created, or any other error | deny |
+4. **Parse Bash.** A syntax error denies, with its position.
+5. **Walk the syntax tree.** Commands and redirects are collected from lists, pipelines,
+   substitutions, subshells, loops, conditionals, and cases. Three kinds of forms deny
+   here:
+   - **Function declarations**, since a function can shadow a trusted name.
+   - **Forms that Bash may end earlier than the parser**, since Bash would run the rest
+     unchecked: every heredoc, whose end depends on quoting, substitutions, and the Bash
+     version; backquotes inside backquotes; comments inside a substitution, whose
+     parentheses Bash 3.2 counts; and a backslash before a CR LF line ending.
+     `${ cmd; }` and `${|cmd; }` are only allowed on one line without quotes,
+     backslashes, `#`, `<<`, or an inner `}`: before Bash 5.3, shells end it at the
+     first unquoted `}`, so `${ cmd # } | evil` would run `evil`. A here-string (`<<<`)
+     is a single word and allowed.
+   - **Stdin into a compound command** (group, subshell, loop, conditional), since the
+     command that reads it can't be identified. Simple commands behind a pipe or with
+     `<`, `<<<`, or `<>` are marked as stdin-fed for step 11.
+6. **Resolve words.** Literal and quoted words become tokens. Backslashes are removed
+   from arguments and rules, so `--ha\rd` can't dodge a rule for `--hard`. The command
+   name keeps its backslashes, so `\g\i\t` finds no program. A command or process
+   substitution becomes `<subst>`, and its content is checked on its own. Brace
+   expansions (`{--hard,}`, `{1..3}`), escapes in `$'…'`, and `$"…"` can't become
+   tokens, because the command would see another word than the rules.
+7. **Reject dynamic words.** Words that can't be resolved deny. Parameter and arithmetic
+   expansions deny in every word, including redirect targets, `[[ ]]` operands, `case`
+   words, and loop lists: their values are unknown, and `${X:=v}` and `$((X=v))` even
+   assign.
+8. **Reject assignments.** A later command would inherit the variable: after
+   `export PATH=/tmp/evil`, `git status` runs another `git`. This covers prefixes
+   (`FOO=1 cmd`), bare assignments, declaration builtins, `let`, `(( … ))`, `for` and
+   `select`, `coproc`, `{varname}` redirects, and an argument shaped like `{arr[…]}`
+   next to a redirect. It also covers `[[ ]]` with `-v`, `-R`, or an arithmetic
+   comparison, `printf -v`, `printf` with `%n`, and `test` or `[` with `-v` or `-R`. An
+   argument of these builtins that could expand to such a form, a `<subst>` or an
+   unquoted glob such as `-[v]`, counts too (for `printf`, only the first argument and
+   the format after `--`).
 
-    Trusted entries, entries behind the one that provides the command, safe
-    builtins, and names containing `/` don't trigger this check. The
-    [residual risks](ARCHITECTURE.md#residual-risks) list its limits. The resolved
-    absolute path is carried into step 11.
-11. **Match rules.** The rule's command token is compared against the resolved
-    path from step 10: a bare-name token matches by basename, an absolute token
-    matches exactly. Global and project denies run first, then ask rules, then
-    allows. A match yields `deny`, `ask`, or `allow`; no match yields `ask`. A
-    rule's [reason text](RULES.md#reasons) plays no part in matching. A
-    `STDIN`-marked rule only matches stdin-fed commands. When the result is
-    `allow` and the command is stdin-fed, the outcome is downgraded to the
-    `stdin` directive's value (`allow` by default).
-12. **Contain writes.** Redirect targets must be literal, without an unquoted
-    leading `~` or glob character, and stay below `cwd`, `$TMPDIR`, or `/tmp`;
-    `/dev/null`, `/dev/stdout`, and `/dev/stderr` are also valid. `>& target`
-    counts as a write unless the target is a file descriptor (`2>&1`, `>&-`).
-    If the command list contains `cd`, all write redirects deny. Read redirects
-    are unrestricted.
-13. **Aggregate and report.** Per-command results become one hook result and log
-    record.
+## Decide
 
-The implementation is split across `src/policy.go`, `src/extract.go`,
-`src/resolve.go`, `src/path_probe.go`, and `src/match.go`.
+9. **Apply unconditional denials.** Commands that hide another command (`eval`, `env`,
+   `sudo`) and builtins that change variables, lookup, or shell state (`read`, `hash`,
+   `set`, `export`) deny by name. This happens before step 10 because Bash runs the
+   builtin even if a trusted program of the same name exists, and because
+   `'export' PATH=x` passes step 8 but still runs the builtin.
+10. **Resolve commands.** [Safe builtins](RULES.md#command-resolution) are accepted.
+    Every other command must be an executable in a trusted directory: a global one or,
+    under `project-trust under-cwd`, one that the project trusts inside its project
+    directory.
+    - **Paths** with a `..` component or a leading `~` deny. The kernel follows symlinks
+      before it applies `..`, and Bash expands `~`, so another file may run than the one
+      checked.
+    - **Relative paths** deny if the command contains a `cd` anywhere, even in a loop or
+      subshell, since Bash would look elsewhere.
+    - **Bare names** are searched in `PATH` order. An entry that isn't absolute or
+      contains `..` denies, unless an earlier entry provides the command. Bash resolves
+      such entries from its current directory, which a `cd` moves, so this doesn't
+      depend on what is there now.
+    - **Changeable entries** deny, too; see [below](#changeable-path-entries).
+11. **Match rules.** A bare command name in a rule is compared with the file name of the
+    resolved path, an absolute one with the whole path. All denies are checked first,
+    then asks, then allows. No match counts as ask. `STDIN` rules only match stdin-fed
+    commands, and an allowed stdin-fed command gets the value of the `stdin` directive.
+
+### Changeable PATH entries
+
+All commands are resolved before the first one runs. `cp payload bin/git && git status`
+could therefore plant a program after the check, and so could a background process or a
+parallel call. Under `sandbox nono` and inside the sandbox, a bare name denies if the
+agent can change an untrusted `PATH` entry before the directory that provides the
+command.
+
+The hook runs with the agent's rights, so it tries: it creates a randomly named file in
+the entry and in every directory above it, and removes it again. It does this at most
+once per directory and call. Directories that a symlink leads through count, too.
+
+| Result | Meaning |
+| --- | --- |
+| `EACCES`, `EPERM`, `EROFS` | not writable |
+| `ENOENT`, `ENOTDIR` | nothing there, so only the directories above count; a dangling symlink denies |
+| file created, or any other error | deny |
+
+Trusted entries, entries behind the one that provides the command, safe builtins, and
+names with a `/` aren't tested. [Residual risks](ARCHITECTURE.md#residual-risks) list
+the limits.
+
+## Contain and report
+
+12. **Contain writes.** A redirect may write below `cwd`, `$TMPDIR`, or `/tmp`, or to
+    `/dev/null`, `/dev/stdout`, or `/dev/stderr`. The target must be literal, without an
+    unquoted glob or leading `~`. `>& target` counts as a write unless the target is a
+    file descriptor (`2>&1`, `>&-`). If the command contains a `cd`, every write
+    redirect denies. Reading is not restricted.
+13. **Aggregate and report.** The verdicts become one decision and one log record.
+
+The code is in `src/policy.go`, `src/extract.go`, `src/boundary.go`, `src/resolve.go`,
+`src/path_probe.go`, and `src/match.go`.
 
 ## Aggregation
 
-Pipelines, lists, and substitutions may produce several commands. Each is
-evaluated independently, then folded with this precedence:
+Each command in a pipeline, list, or substitution gets its own verdict. The strictest
+one wins:
 
-> `deny` > explicit `ask` > unmatched > `allow` — the strongest result wins.
+> `deny` > explicit `ask` > unmatched > `allow`
 
-Thus one denied pipeline stage denies the complete Bash invocation. The two
-middle levels both report `ask` on the wire and in the log; they differ only in
-automode, where an invocation that is merely unmatched defers while one matched
-by an explicit `ask` rule always asks.
+The two middle levels both report `ask`. They differ only under `returntype automode`,
+where an unmatched command defers to the harness and an `ask` rule still asks.
 
-The reported reason names every command that has the winning decision, in order
-and separated by `; `: all denying commands for a `deny`, whether a rule or a
-structural check denied them, and all commands that need confirmation for an
-`ask` — e.g. `no rule matches: curl z; ask rule: ask rm ANY`. The operator
-approving a multi-line chain, or the agent rewriting a denied one, thus sees each
-culprit at once. Commands with a weaker decision are left out, and a denied write
-redirect, or an expansion outside argv, is named only when no command denied.
+The reason names every command with the winning verdict, in order and separated by `; `:
 
-A rule's own [reason text](RULES.md#reasons) follows the rule after ` — `. When
-one command matches several deny rules (or several ask rules), the first is
-named, and so is every further one that has a reason. Repeated entries appear
-once, and so does a reason text that several rules share: after its first
-appearance only the rule is named.
+```text
+no rule matches: curl z; ask rule: ask rm ANY
+```
+
+You, or the agent rewriting the command, thus see every culprit at once. Commands with a
+weaker verdict are left out. A denied redirect, or an expansion outside the arguments,
+is named only if no command denied.
+
+A rule's own [reason](RULES.md#reasons) follows the rule after ` — `. If a command
+matches several deny rules (or several ask rules), the first is named, and so is every
+other one that has a reason. Repeated entries and texts appear once.
 
 ## Logging
 
-Hook mode appends one object per invocation to
-`$HOME/.shizo/logs/YYYY-MM-DD.jsonl`:
+Hook mode appends one object per invocation to `$HOME/.shizo/logs/YYYY-MM-DD.jsonl`:
 
 ```json
 {
@@ -174,17 +173,18 @@ Hook mode appends one object per invocation to
 }
 ```
 
-A command's `rule` is the matched rule without its reason text, which `reason`
-holds. `cwd` is the command's working directory and `project_dir` the session's
-project directory, which selects the project tier. Decisions can thus be grouped
-per project, e.g. `jq 'select(.project_dir == "/path/to/project")'`. Either is
-omitted when it is unknown. `ignored_directives` lists the project-tier lines
-that had no effect, such as a `trust` line the gate or fence drops; it is
-omitted when there are none or when the policy failed to load. `shizo test
---json` prints the same shape for the directories it evaluated against, with an
+| Field | Content |
+| --- | --- |
+| `cwd` | the command's working directory |
+| `project_dir` | the session's project directory, which selects the project tier |
+| `commands` | one entry per command, with its tokens, program, verdict, and matched rule without its reason |
+| `reason` | the full reason, including the rule's text |
+| `ignored_directives` | project-tier lines without effect, such as a `trust` line that isn't permitted |
+
+`cwd` and `project_dir` are left out when unknown, and `ignored_directives` when empty
+or when the rules failed to load. `shizo test --json` prints the same format, with an
 empty `session_id`.
 
-The wrapper refuses to start if the log directory is not writable; the direct
-entrypoints (`shizo hook codex`/`copilot`) run the same preflight in-process
-before evaluating. Once policy has fixed a verdict, an individual append
-failure does not alter it.
+If the log directory isn't writable, every command is denied: `shizo.sh` checks this for
+Claude Code, pi, and OpenCode, and shizo itself for Codex and Copilot CLI. A failed
+write after the decision doesn't change it.

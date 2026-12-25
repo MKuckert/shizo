@@ -2,7 +2,7 @@
   "meta": {
     "name": "shizo-example",
     "version": "2",
-    "description": "Deployment example for wrapping a shizo-gated agent. See README.md#example-sandbox-profile before use."
+    "description": "Deployment example for wrapping a shizo-gated agent. See docs/SANDBOX.md before use."
   },
   "workdir": {
     "access": "read"
