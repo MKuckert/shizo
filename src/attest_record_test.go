@@ -73,6 +73,12 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 		{"project rule added", func(f *fixture) { f.write(false, project+"allow rm ANY\n") }, projectChanged},
 		{"project reason changed", func(f *fixture) { f.write(false, strings.Replace(project, "check", "ignore", 1)) }, projectChanged},
 		{"project trust added", func(f *fixture) { f.write(false, project+"trust node_modules/.bin\n") }, projectChanged},
+		{"default deny added", func(f *fixture) { f.write(false, "default deny\n"+project) }, projectChanged},
+		{"default deny removed", func(f *fixture) {
+			f.install("", "default deny\n"+project)
+			f.loads()
+			f.write(false, project)
+		}, projectChanged},
 		{"ignored project trust added", func(f *fixture) { f.write(false, project+"trust /tmp/evil\n") }, ""},
 		{"norm-version", func(f *fixture) { f.tamper(true, "norm-version", "999") }, "mismatch — re-attest"},
 		{"schema", func(f *fixture) { f.tamper(false, "schema", "999") }, "mismatch — re-attest"},

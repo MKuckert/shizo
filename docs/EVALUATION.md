@@ -8,7 +8,7 @@ each step checks and why; [Rules](RULES.md) covers how to write rules and
 | --- | --- | --- |
 | Set up | [1–3](#set-up) | the input, the rules, or the sandbox are not in order |
 | Parse | [4–8](#parse) | the command's meaning isn't certain before it runs |
-| Decide | [9–11](#decide) | a program can't be verified, or a deny rule matches |
+| Decide | [9–11](#decide) | a program can't be verified, a deny rule matches, or no rule matches under `default deny` |
 | Contain and report | [12–13](#contain-and-report) | output goes to a file outside the allowed directories |
 
 For `cd src && git log | head -5` under the starter rules, that means: the text parses
@@ -93,7 +93,8 @@ name each one that was denied.
     - **Changeable entries** deny, too; see [below](#changeable-path-entries).
 11. **Match rules.** A bare command name in a rule is compared with the file name of the
     resolved path, an absolute one with the whole path. All denies are checked first,
-    then asks, then allows. No match counts as ask. `STDIN` rules only match stdin-fed
+    then asks, then allows. No match counts as ask, or as deny if the project tier says
+    [`default deny`](RULES.md#unattended-projects). `STDIN` rules only match stdin-fed
     commands, and an allowed stdin-fed command gets the value of the `stdin` directive.
 
 ### Changeable PATH entries
@@ -138,7 +139,9 @@ one wins:
 > `deny` > explicit `ask` > unmatched > `allow`
 
 The two middle levels both report `ask`. They differ only under `returntype automode`,
-where an unmatched command defers to the harness and an `ask` rule still asks.
+where an unmatched command defers to the harness and an `ask` rule still asks. Under
+`default deny`, an unmatched command has the verdict deny, so it also wins over an `ask`
+rule and never defers.
 
 The reason names every command with the winning verdict, in order and separated by `; `:
 
@@ -152,7 +155,12 @@ is named only if no command denied.
 
 A rule's own [reason](RULES.md#reasons) follows the rule after ` — `. If a command
 matches several deny rules (or several ask rules), the first is named, and so is every
-other one that has a reason. Repeated entries and texts appear once.
+other one that has a reason. Repeated entries and texts appear once. Under
+`default deny`, a fixed text takes this place behind the first unmatched command:
+
+```text
+no rule matches: curl z — this project denies unmatched commands; use an allowed command, or continue without it and tell the user at the end
+```
 
 ## Logging
 
@@ -177,7 +185,7 @@ Hook mode appends one object per invocation to `$HOME/.shizo/logs/YYYY-MM-DD.jso
 | --- | --- |
 | `cwd` | the command's working directory |
 | `project_dir` | the session's project directory, which selects the project tier |
-| `commands` | one entry per command, with its tokens, program, verdict, and matched rule without its reason |
+| `commands` | one entry per command, with its tokens, program, verdict, and matched rule without its reason. A deny with a program but no rule comes from `default deny` |
 | `reason` | the full reason, including the rule's text |
 | `ignored_directives` | project-tier lines without effect, such as a `trust` line that isn't permitted |
 

@@ -17,7 +17,7 @@
       "name": "comment.line.number-sign.shizo"
     },
     "directive": {
-      "match": "^\\s*(project-trust|returntype|sandbox|stdin|trust)\\b",
+      "match": "^\\s*(default|project-trust|returntype|sandbox|stdin|trust)\\b",
       "captures": {
         "1": { "name": "keyword.other.directive.shizo" }
       }

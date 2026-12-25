@@ -2,7 +2,8 @@
 #
 # Installed to $HOME/.shizo/global/rules (only if absent).
 # Directives (returntype, trust, sandbox, project-trust) must come before any allow/deny rules.
-# Any deny wins over any allow; an unmatched command yields `ask`.
+# Any deny wins over any allow; an unmatched command yields `ask`, unless the project's
+# .shizo says `default deny`.
 
 # returntype: what to do when a command is not matched by any allow/deny rule.
 # - decision: the hook decides every case and emits `allow`, `deny`, or `ask`.

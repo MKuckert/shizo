@@ -20,6 +20,7 @@ type config struct {
 	sandboxMode  string
 	stdinDefault string
 	projectTrust string
+	unmatched    string
 	rules        map[string][]rule
 	ignored      []ignoredLine
 	project      bool
@@ -138,6 +139,7 @@ func loadTiers(globalPath, projectPath, root string) (*config, error) {
 }
 
 func (c *config) merge(project *config) {
+	c.unmatched = project.unmatched
 	c.trusted = append(c.trusted, project.trusted...)
 	c.ignored = append(c.ignored, project.ignored...)
 	for verb, rules := range project.rules {
@@ -174,16 +176,18 @@ func skipLine(line string) bool {
 }
 
 type directive struct {
-	values []string
-	expect string
-	field  func(*config) *string
+	values      []string
+	expect      string
+	field       func(*config) *string
+	projectOnly bool
 }
 
 var directives = map[string]directive{
-	"project-trust": {[]string{gateOff, gateUnderCwd}, "must be off or under-cwd", func(c *config) *string { return &c.projectTrust }},
-	"returntype":    {[]string{"decision", "automode"}, "must be decision or automode", func(c *config) *string { return &c.returnMode }},
-	"sandbox":       {[]string{"nono", "dangerously-none"}, "must be nono or dangerously-none", func(c *config) *string { return &c.sandboxMode }},
-	"stdin":         {[]string{verbAllow, verbAsk, verbDeny}, "must be allow, ask, or deny", func(c *config) *string { return &c.stdinDefault }},
+	"default":       {[]string{verbDeny}, "must be deny", func(c *config) *string { return &c.unmatched }, true},
+	"project-trust": {[]string{gateOff, gateUnderCwd}, "must be off or under-cwd", func(c *config) *string { return &c.projectTrust }, false},
+	"returntype":    {[]string{"decision", "automode"}, "must be decision or automode", func(c *config) *string { return &c.returnMode }, false},
+	"sandbox":       {[]string{"nono", "dangerously-none"}, "must be nono or dangerously-none", func(c *config) *string { return &c.sandboxMode }, false},
+	"stdin":         {[]string{verbAllow, verbAsk, verbDeny}, "must be allow, ask, or deny", func(c *config) *string { return &c.stdinDefault }, false},
 }
 
 func parseLine(cfg *config, line string, sc tierScope) error {
@@ -212,9 +216,11 @@ func parseLine(cfg *config, line string, sc tierScope) error {
 	switch {
 	case !known && name != "trust":
 		return errors.New("unknown directive: " + line)
-	case sc.project && known:
+	case d.projectOnly && !sc.project:
+		return fmt.Errorf("%s belongs in the project's .shizo, not in the global tier: %s", name, line)
+	case sc.project && known && !d.projectOnly:
 		cfg.ignore(line, "directive ignored in project tier (global-tier only)")
-	case sc.project:
+	case sc.project && !known:
 		if dir, err := projectTrustDir(arg, sc); err != nil {
 			cfg.ignore(line, "project trust is ignored: "+err.Error())
 		} else {

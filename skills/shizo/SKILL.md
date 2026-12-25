@@ -5,7 +5,7 @@ description: >
   Bash/shell tool of Claude Code, Codex, Copilot CLI, pi, and OpenCode. Use when
   installing shizo (brew or source) or registering its hook/extension/plugin,
   writing or reviewing global/project rule files (allow/ask/deny, ANY, HAS,
-  STDIN, reason, trust, sandbox, stdin, returntype), configuring the nono sandbox
+  STDIN, reason, trust, sandbox, stdin, returntype, default deny), configuring the nono sandbox
   profile, attesting or validating rules, debugging a denied or asked command,
   reviewing the decision logs for denials and proposing rule changes, or running
   selfcheck. Triggers: "shizo", "install shizo", ".shizo", "rules",
@@ -120,16 +120,19 @@ Details: `shizo docs sandbox`.
 | Tier | Location | Directives |
 | --- | --- | --- |
 | Global (required) | `$HOME/.shizo/global/rules` (`shizo info --global-rules-path`) | honored, must precede all rules |
-| Project (optional) | `<project dir>/.shizo` — no ancestor search | ignored and logged, except `trust` under the global `project-trust` gate |
+| Project (optional) | `<project dir>/.shizo` — no ancestor search | `default deny`; `trust` under the global `project-trust` gate; others are ignored and logged |
 
 A malformed line anywhere fails the **whole** tier → every command denied.
 A project tier can add denies and asks, and its allows can turn an unmatched
 command into `allow`, but nothing in it overrides a global `deny`.
+With `default deny` it denies every unmatched command.
 The project directory is where the session was started. Its tier applies for the
 whole session, whatever the command's `cwd`; a `.shizo` in a subdirectory,
 worktree, or additional directory is not read unless the session starts there.
 
-### Directives (global only)
+### Directives
+
+Global tier:
 
 ```text
 sandbox nono              # required, exactly once; or dangerously-none (no gate, allows root)
@@ -151,6 +154,16 @@ binaries in the directory: anything that lands there runs under the matching all
 including bare-name global ones. Recommend the gate only when the operator
 accepts that.
 
+Project tier:
+
+```text
+default deny              # once, before the first rule; unmatched commands deny instead of asking
+```
+
+It suits projects whose sessions run unattended, where an `ask` would wait for
+someone to return. `ask` rules and `stdin ask` still ask. `deny` is the only value; any
+other, a duplicate, or the directive in the global tier is a load error.
+
 ### Rule lines
 
 ```text
@@ -161,7 +174,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
 - **Precedence:** any deny (global or project) → `deny`; else any ask →
-  `ask`; else any allow → `allow`; no match → `ask`. Rule order is irrelevant.
+  `ask`; else any allow → `allow`; no match → `ask`, or `deny` under the project's
+  `default deny`. Rule order is irrelevant.
 - **Command token:** a bare name (`git`) matches the resolved binary's
   basename, whatever spelling was used. An absolute path (`/usr/bin/git`)
   pins one binary. A relative path (`./x.sh`) is a load error.
@@ -285,7 +299,7 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `global rules not attested` / `project rules not attested` / `rules changed since attestation` | review `shizo attest --diff [--global]`, then `shizo attest [--global]` outside the sandbox |
    | `project directory is missing or not absolute` | pi/OpenCode: rerun `shizo install pi-extension` / `shizo install opencode-plugin` and restart; Claude Code: `CLAUDE_PROJECT_DIR` is not set for the hook |
    | `PATH (trust-dir subset) changed` | review `shizo attest --diff --global`, then `shizo attest --global` |
-   | `malformed rule line` / `directive after rules` / `duplicate …` | `shizo validate`, fix, re-attest |
+   | `malformed rule line` / `directive after rules` / `duplicate …` / `default must be deny` / `default belongs in …` | `shizo validate`, fix, re-attest |
    | `attestation store is writable in-sandbox` | sandbox profile grants too much |
    | `command '…' is unconditionally denied` | by design; rewrite the command |
    | `command resolves outside trusted directories` | add `trust <dir>` if that dir is safe |
@@ -294,7 +308,7 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `PATH entry …`, any other | the lookup reached an entry that is empty, relative, starts with `~`, or contains `..`; use only absolute directories without `..` in the `PATH` the harness starts with, or check the command name for a typo |
    | `denied by rule:` | a global or project deny matched — the rule is printed, then the operator's reason after ` — `; follow that reason instead of retrying variants |
    | `ask rule:` | an `ask` rule matched — printed the same way |
-   | `no rule matches:` | unmatched → ask; add a narrow `allow`, for one command most easily with `shizo add "<command>"`, run by the operator |
+   | `no rule matches:` | unmatched → ask, or deny if the reason goes on with `this project denies unmatched commands` (`default deny` in `.shizo`); add a narrow `allow`, for one command most easily with `shizo add "<command>"`, run by the operator |
    | `stdin-fed command downgraded` | `stdin ask\|deny` downgrades every allowed stdin-fed command, `allow STDIN` included; pass the input as a file argument instead of piping, or switch to `stdin allow` plus targeted `deny STDIN` rules |
    | `unresolvable word`, `assignment prefix`, `function declarations`, `write redirect …`, `stdin feeds a compound command`, `parse error` | structural — rewrite the command |
 
@@ -344,7 +358,7 @@ with a draft the operator applies. You only draft.
    jq -n --arg root /ws/app '
      def class:
        if .decision == "deny" then
-         if any(.commands[]; .decision == "deny" and .rule)
+         if any(.commands[]; .decision == "deny" and .resolved)
            or (.reason | contains("outside trusted directories"))
          then "review" else "unchangeable" end
        elif any(.commands[]; .decision == "ask" and (.rule | not))
@@ -366,7 +380,8 @@ with a draft the operator applies. You only draft.
 
 `review` lists denials first, then asks that no `ask` rule intended. That includes
 unmatched commands (`no rule matches:`), which Codex, Copilot CLI, and OpenCode deny
-although the log says `ask`. `segments` holds the parts of a chain behind the
+although the log says `ask`. In a project with `default deny` they are logged as denials
+that have a `resolved` program but no `rule`. `segments` holds the parts of a chain behind the
 outcome; `reason` says why.
 
 `unchangeable` counts denials that no rule can change. Report only the total and that

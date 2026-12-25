@@ -44,6 +44,7 @@ denies instead, and the reason lists every command that needed a confirmation.
 | deny | `deny` with the reason, exit 2 | the same |
 | `ask` rule | `deny` with the reason, exit 2 | the same |
 | no rule matches | `deny` with the reason, exit 2 | no output; Copilot's own permissions decide |
+| no rule matches, under a project's `default deny` | `deny` with the reason, exit 2 | the same |
 | other tool than `bash` | no output; Copilot's own permissions decide | the same |
 
 Copilot also blocks when the hook crashes or exits with another code.

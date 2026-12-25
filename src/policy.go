@@ -28,6 +28,9 @@ type Outcome struct {
 	Reason string
 }
 
+const defaultDenyReason = "this project denies unmatched commands; " +
+	"use an allowed command, or continue without it and tell the user at the end"
+
 type environ struct {
 	path      string
 	tmpdirs   []string
@@ -204,7 +207,13 @@ func (cl *cmdLog) applyRules(cfg *config, shown string) {
 		}
 		return
 	}
-	cl.settle(kindUndecided, segmentReason{text: "no rule matches: " + shown})
+	unmatched := segmentReason{text: "no rule matches: " + shown}
+	if cfg.unmatched == verbDeny {
+		unmatched.reason = defaultDenyReason
+		cl.settle(kindDeny, unmatched)
+		return
+	}
+	cl.settle(kindUndecided, unmatched)
 }
 
 func hasCd(cmds []extractedCmd) bool {

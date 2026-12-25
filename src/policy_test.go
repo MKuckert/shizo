@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -528,6 +529,49 @@ func TestProjectTier(t *testing.T) {
 		f.decides(kindAllow, "./tool")
 		f.decides(kindDeny, "./blocked", "./env", "./export", "export PATH=/x; ./tool", "PATH=/x ./tool")
 	})
+}
+
+func TestDefaultDeny(t *testing.T) {
+	const hint = " — this project denies unmatched commands; use an allowed command, or continue without it and tell the user at the end"
+	const global = "sandbox nono\nstdin ask\ntrust $BIN\nallow git status ANY\nask git fetch ANY\ndeny git push ANY\n"
+	const project = "allow git log ANY\nask git tag ANY\ndeny rm ANY\n"
+	for _, c := range []struct {
+		command           string
+		without, with     OutcomeKind
+		reason, defaulted string
+	}{
+		{"git status", kindAllow, kindAllow, "all commands allowed", ""},
+		{"git log", kindAllow, kindAllow, "all commands allowed", ""},
+		{"git fetch", kindAsk, kindAsk, "ask rule: ask git fetch ANY", ""},
+		{"git tag x", kindAsk, kindAsk, "ask rule: ask git tag ANY", ""},
+		{"git push", kindDeny, kindDeny, "denied by rule: deny git push ANY", ""},
+		{"rm x", kindDeny, kindDeny, "denied by rule: deny rm ANY", ""},
+		{"echo hi", kindAllow, kindAllow, "all commands allowed", ""},
+		{"echo hi | git log", kindAsk, kindAsk, "stdin-fed command downgraded by stdin directive: git log", ""},
+		{"curl z", kindUndecided, kindDeny, "no rule matches: curl z", "no rule matches: curl z" + hint},
+		{"git log && curl z", kindUndecided, kindDeny, "no rule matches: curl z", "no rule matches: curl z" + hint},
+		{"git log $(curl z)", kindUndecided, kindDeny, "no rule matches: curl z", "no rule matches: curl z" + hint},
+		{"curl z; curl y", kindUndecided, kindDeny, "no rule matches: curl z; no rule matches: curl y",
+			"no rule matches: curl z" + hint + "; no rule matches: curl y"},
+		{"git fetch && curl z", kindAsk, kindDeny, "ask rule: ask git fetch ANY; no rule matches: curl z", "no rule matches: curl z" + hint},
+		{"curl z && git push", kindDeny, kindDeny, "denied by rule: deny git push ANY",
+			"no rule matches: curl z" + hint + "; denied by rule: deny git push ANY"},
+	} {
+		for _, mode := range []string{"", "returntype automode\n"} {
+			f := newFixture(t).install(mode+global, project)
+			f.exe("git", "rm", "curl")
+			f.decidesExactly(c.without, c.reason, c.command)
+			f.install("", "default deny\n"+project)
+			f.decidesExactly(c.with, cmp.Or(c.defaulted, c.reason), c.command)
+		}
+	}
+}
+
+func (f *fixture) decidesExactly(want OutcomeKind, reason, command string) {
+	f.Helper()
+	if got, _ := decide(command, f.proj, f.loads(), f.env); got != (Outcome{want, reason}) {
+		f.Errorf("%q: got %s (%s), want %s (%s)", command, got.Kind, got.Reason, want, reason)
+	}
 }
 
 func TestRootBaseContainsNoWrites(t *testing.T) {

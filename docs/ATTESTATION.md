@@ -77,7 +77,7 @@ Write and attest this tier? [y/N] y
 | --- | --- |
 | comments, whitespace, rule order | no |
 | any rule, reason, or global directive | yes |
-| a project `trust` line that takes effect | yes |
+| a project's `default deny`, or a `trust` line that takes effect | yes |
 | a project line that is ignored | no |
 | `project-trust under-cwd` for a project that already has `trust` lines | yes |
 | the trusted directories in `PATH`, or their order | yes, `--global` |

@@ -73,6 +73,8 @@ func TestRunEditMerge(t *testing.T) {
 			"+ allow \"ls\" ANY\n", "allow ls ANY\n"},
 		{"no record shows every rule", "", "allow ls\n", "ask git push\n", "yes\n",
 			"+ allow \"ls\"\n+ ask \"git\" \"push\"\n", "allow ls\nask git push\n"},
+		{"default deny stays", "default deny\nallow ls\n", "default deny\nallow ls\n", "ask a\n", "y\n",
+			"+ ask \"a\"\n", "default deny\nallow ls\nask a\n"},
 		{"changed verb is a pair", "allow ls\ndeny git status # why\nask b\n", "allow ls\ndeny git status # why\nask b\n", "ask git status\n", "Y\n",
 			"- deny \"git\" \"status\"\n+ ask \"git\" \"status\"\n", "allow ls\nask git status # why\nask b\n"},
 		{"changed reason is a pair", "deny a reason \"1\"\ndeny b reason \"1\"\n", "deny a reason \"1\"\ndeny b reason \"1\"\n", "deny a reason \"2\"\ndeny b reason \"2\"\n", "y\n",
