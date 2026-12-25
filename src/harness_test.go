@@ -229,7 +229,7 @@ func TestHookAutomode(t *testing.T) {
 	}
 }
 
-// Codex blocks only on exit 0.
+// Codex reads the decision only on exit 0 (docs/CODEX.md "Decisions").
 func TestHookPreflightDenies(t *testing.T) {
 	for name, breakIt := range map[string]func(f *fixture){
 		"no home directory": func(f *fixture) { swap(f.T, &hookRootFn, func() string { return "" }) },

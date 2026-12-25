@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 const attestUsage = `shizo attest — record operator approval of a rule tier.
 
@@ -31,6 +34,7 @@ func runAttest(c *cli, args []string) int {
 	if done {
 		return rc
 	}
+	files = slices.DeleteFunc(files, func(f string) bool { return f == "" })
 	if global && len(files) > 0 {
 		return c.misuse("FILE is not allowed with --global")
 	}

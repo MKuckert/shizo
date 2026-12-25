@@ -81,7 +81,7 @@ agent skill.
 | `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
 | `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
 | `main.go`       | process entry; `shizo hook <event>` and the environment the hook trusts |
-| `cli.go`        | operator side: help text and subcommand routing            |
+| `cli.go`        | operator side: help text, subcommand routing, and the flag parser all subcommands share |
 | `paths.go`      | install layout: rules, attestation store, engine, logs     |
 | `log.go`        | decision log records; written after the decision           |
 | `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
@@ -103,7 +103,7 @@ agent skill.
 | `install_extension.go` | renders and installs the embedded pi/OpenCode extensions; never-clobber file helpers |
 | `install_skill.go` | installs the embedded agent skill                       |
 | `attest_verify.go` | pure normalize/hash/compare helpers for rule attestation (no I/O) |
-| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records |
+| `attest_record.go` | the hook's attestation check; writes/reads `.attest` records; the tier file `attest`, `add`, and `edit` work on |
 | `attest.go`     | `shizo attest` — operator-only CLI                         |
 | `attest_diff.go` | `shizo attest --diff` — display of changes since attestation |
 | `edit.go`       | `shizo edit` — operator-only; opens a tier in $EDITOR and attests it |

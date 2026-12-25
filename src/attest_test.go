@@ -15,6 +15,8 @@ func TestRunAttest(t *testing.T) {
 	f.write(false, "deny git push ANY\n")
 	f.run(0, "", "", "attest", f.tier(false).abs)
 	f.loads()
+	f.run(0, "attested project tier", "", "attest", "")
+	f.run(0, "attested global tier", "", "attest", "--global", "")
 
 	f.install(gated, "")
 	f.write(false, "trust node_modules/.bin\n")

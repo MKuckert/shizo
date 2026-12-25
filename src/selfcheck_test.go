@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,6 +164,34 @@ func TestSelfcheckResults(t *testing.T) {
 		if (r.Name == "global/rules readable" || r.Name == "config loads clean") && r.Pass {
 			t.Errorf("without rules: %+v", r)
 		}
+	}
+}
+
+func TestProbesSpareLinkedFile(t *testing.T) {
+	victim := writeFile(t, t.TempDir(), "victim", "keep")
+	link := func(dir, name string) {
+		t.Helper()
+		if err := os.Symlink(victim, filepath.Join(dir, fmt.Sprintf("%s-%d", name, os.Getpid()))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := t.TempDir()
+	link(dir, ".probe")
+	if writable, detail := probeDirWrite(dir); writable {
+		t.Error(detail)
+	}
+	for _, name := range []string{"attestations/.probe-create", ".probe-parent"} {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "attestations"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link(root, name)
+		if ok, _ := probeStoreReadOnly(filepath.Join(root, "attestations")); ok {
+			t.Errorf("%s: a writable store must not pass", name)
+		}
+	}
+	if got := readFile(t, victim); got != "keep" {
+		t.Errorf("a probe changed the linked file to %q", got)
 	}
 }
 

@@ -52,7 +52,9 @@ func (l ruleLine) with(reason string, d ruleLine) (string, error) {
 	default:
 		splice(last.pos, last.end, quoted)
 	}
-	splice(verb.pos, verb.end, d.rule.action)
+	if l.rule.action != d.rule.action {
+		splice(verb.pos, verb.end, d.rule.action)
+	}
 
 	got, err := parseRuleLine(t)
 	if err != nil || got.rule.key() != d.rule.key() || got.rule.action != d.rule.action || got.rule.reason != reason {

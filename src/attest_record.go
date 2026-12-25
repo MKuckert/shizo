@@ -57,10 +57,10 @@ func probeStoreReadOnly(attestDir string) (ok bool, detail string) {
 		}
 		break
 	}
-	if tryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid()))) == nil {
+	if tryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid())), 0) == nil {
 		return false, "attestations/ is writable (create succeeded)"
 	}
-	if tryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid()))) == nil {
+	if tryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid())), 0) == nil {
 		return false, "attestations/ parent is writable (rename attack possible)"
 	}
 	return true, "store is read-only"
@@ -74,8 +74,8 @@ func tryOverwrite(path string) error {
 	return err
 }
 
-func tryCreate(path string) error {
-	f, err := os.Create(path)
+func tryCreate(path string, flag int) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|flag, 0o600)
 	if err == nil {
 		f.Close()
 		os.Remove(path)

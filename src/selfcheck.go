@@ -176,7 +176,7 @@ func probeFileNotWritable(path string) (notWritable bool, detail string) {
 
 func probeDirWrite(dir string) (writable bool, detail string) {
 	path := filepath.Join(dir, fmt.Sprintf(".probe-%d", os.Getpid()))
-	if err := tryCreate(path); err != nil {
+	if err := tryCreate(path, os.O_EXCL); err != nil {
 		return false, "create failed: " + err.Error()
 	}
 	return true, "created and removed " + path

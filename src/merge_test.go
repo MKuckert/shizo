@@ -26,6 +26,7 @@ func TestMergeRules(t *testing.T) {
 		{"skip keeps duplicates", "allow ls\nallow ls\n", "allow ls\n", "allow ls\nallow ls\n"},
 		{"same reason, other quoting", "deny ls reason \"a\"\n", "deny ls reason 'a'\n", "deny ls reason \"a\"\n"},
 		{"no reason keeps the tier's", "deny ls reason \"a\"\n", "deny ls\n", "deny ls reason \"a\"\n"},
+		{"quoted verb stays", "'deny' ls reason \"a\"\n", "deny ls reason 'b'\n", "'deny' ls reason 'b'\n"},
 		{"other reason", "deny  ls  reason  \"a\"  # c\nallow x\n", "deny ls reason 'b c'\n", "deny  ls  reason  'b c'  # c\nallow x\n"},
 		{"new reason", "deny ls ANY  # c\r\n", "deny ls ANY reason \"b\"\n", "deny ls ANY reason \"b\"  # c\r\n"},
 		{"new reason without final newline", "deny ls", "deny ls reason \"b\"\n", "deny ls reason \"b\""},
