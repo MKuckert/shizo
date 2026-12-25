@@ -151,6 +151,18 @@ func TestPathProbeErrors(t *testing.T) {
 	}
 }
 
+func TestPathProbeWritableRoot(t *testing.T) {
+	probe := newPathProbe(func(dir string) error {
+		if dir == "/" {
+			return nil
+		}
+		return syscall.EACCES
+	})
+	if got := probe(realTempDir(t)); got != `"/" is writable` {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestPathProbeChecksEachDirectoryOnce(t *testing.T) {
 	root := realTempDir(t)
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")

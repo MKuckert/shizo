@@ -54,10 +54,11 @@ ignored: project-trust under-cwd`},
 		{"project trust, absolute", under + "sandbox nono\n", "trust $PROJ/node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
 		{"project trust, project root", under + "sandbox nono\n", "trust .\n", under + `trust $PROJ`},
 		{"project trust, outside", under + "sandbox nono\n",
-			"trust /tmp/evil\ntrust ../sibling/bin\ntrust node_modules/.bin/../../../evil\ntrust ''\n",
+			"trust /tmp/evil\ntrust ../sibling/bin\ntrust node_modules/.bin/../../../evil\ntrust $PROJ/../evil\ntrust ''\n",
 			under + `ignored: trust /tmp/evil
 ignored: trust ../sibling/bin
 ignored: trust node_modules/.bin/../../../evil
+ignored: trust $PROJ/../evil
 ignored: trust ''`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -99,6 +100,8 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 		{"sandbox nono\nallow sub/run ANY\n", "command path must be absolute or a bare name"},
 		{"allow git ANY HAS -c\n", "ANY and HAS may not appear in the same rule"},
 		{"allow git ANY ANY\n", "at most one ANY per rule"},
+		{"deny git HAS HAS\n", "at most one HAS per rule"},
+		{"deny git {push,pull}\n", "non-literal token"},
 		{"allow HAS -c\n", "HAS needs a command before it"},
 		{"allow git HAS -c status\n", "HAS must be followed by exactly one token"},
 		{"allow STDIN\n", "STDIN needs a command after it"},
@@ -110,6 +113,13 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 	f.write(true, "sandbox nono\n")
 	swap(t, &euidFn, func() int { return 0 })
 	f.denies("non-root")
+}
+
+func TestLoadConfigUnreadableProjectRules(t *testing.T) {
+	f := newFixture(t).install("sandbox dangerously-none\n", "")
+	f.loads()
+	writeFile(t, f.tier(false).abs, "file", "")
+	f.denies("project rules unreadable")
 }
 
 func TestTrailingComment(t *testing.T) {
