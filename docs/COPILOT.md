@@ -1,17 +1,11 @@
-# GitHub Copilot CLI integration
+# GitHub Copilot CLI
 
-Copilot CLI has a `preToolUse` hook: before it runs a tool, it feeds the hook
-the tool name and args on stdin and reads a decision JSON from stdout. shizo
-registers for it with the `hook copilot` event — same pipeline as Claude Code,
-a different envelope. The policy pipeline in [`EVALUATION.md`](EVALUATION.md)
-is unchanged; only the adapter in
-[`src/harness_copilot.go`](../src/harness_copilot.go) differs.
+shizo runs as Copilot CLI's `preToolUse` hook.
 
 ## Install
 
-Copilot discovers hooks from `hooks/*.json` files: `.github/hooks/` in the
-repository and `~/.copilot/hooks/` for the user (`$COPILOT_HOME/hooks/` when
-set). Register shizo:
+Save this as `.github/hooks/shizo.json` in the project, or as
+`~/.copilot/hooks/shizo.json` (or below `$COPILOT_HOME/hooks/`) for all projects:
 
 ```json
 {
@@ -24,50 +18,42 @@ set). Register shizo:
 }
 ```
 
-The `bash` field runs with the session as its working directory; put `shizo`
-on that PATH or use an absolute path (`exec`/`args` work too, and `command`
-is the cross-platform fallback). The hook accepts both payload shapes: the
-native camelCase (`toolName`/`toolArgs`) and the PascalCase `PreToolUse`
-snake_case (`tool_name`/`tool_input`, the VS Code and Claude-compatible
-format), so it also works when registered through a Claude-format plugin.
+Use an absolute path if `shizo` isn't in the `PATH` Copilot starts with. The fields
+`exec`/`args` and the cross-platform `command` work as well.
 
-Copilot starts every command in the session directory, so the payload's `cwd` is
-both the command's working directory and the project directory whose `.shizo`
-applies. A payload without an absolute `cwd` denies.
+`shizo install agents-skill` adds the [agent skill](GETTING_STARTED.md#agent-skill) to
+the project. For all projects, copy the file to `~/.copilot/skills/shizo/`.
 
-Copilot reads agent skills from `.agents/skills` in the project, so `shizo
-install agents-skill` installs the shizo setup and troubleshooting skill there
-(see the README's *Agent skill* section). Its user-level directory is
-`~/.copilot/skills` rather than `~/.agents/skills`, so for a global install copy
-the rendered `SKILL.md` into `~/.copilot/skills/shizo/` or use `npx skills add
-MKuckert/shizo --skill shizo -g`.
+Try the hook by hand, inside the sandbox:
+
+```console
+$ echo '{"toolName":"bash","toolArgs":"{\"command\":\"git commit -m x\"}","cwd":"/home/me/app"}' \
+    | shizo hook copilot
+{"permissionDecision":"deny","permissionDecisionReason":"no allow rule matched, and Copilot auto-approves ask (github/copilot-cli#3590) — denied instead: no rule matches: git commit -m x"}
+```
 
 ## Decisions
 
-Copilot's `permissionDecision` supports `"ask"`, but since v1.0.53 the TUI
-auto-approves a hook `"ask"` — the permission dialog flashes for milliseconds
-and resolves without user input (github/copilot-cli#3590, open). shizo is
-fail-closed, so in the default `decision` mode it never emits `"ask"`: ask
-rules and the unmatched fallthrough both map to `deny`, with a reason that
-says so and still lists every command that needed confirmation. With `returntype automode` the unmatched fallthrough defers instead
-(empty output, Copilot's own permission flow); an explicit ask rule still
-denies, because Copilot cannot reliably prompt.
+Since version 1.0.53, Copilot approves a hook's `"ask"` by itself: the dialog appears
+for a moment and closes without your input (github/copilot-cli#3590). shizo therefore
+denies instead, and the reason lists every command that needed a confirmation.
 
-| shizo outcome | decision mode | automode |
+| shizo | `decision` (default) | `automode` |
 | --- | --- | --- |
-| allow | `permissionDecision: "allow"` | same |
-| deny | `permissionDecision: "deny"` + reason, exit 2 | same |
-| ask rule | `deny` + downgrade reason, exit 2 | `deny` + downgrade reason, exit 2 |
-| no rule matches | `deny` + downgrade reason, exit 2 | empty output — Copilot's default flow |
-| non-bash tool | empty output — Copilot's default flow | same |
+| allow | `allow` | `allow` |
+| deny | `deny` with the reason, exit 2 | the same |
+| `ask` rule | `deny` with the reason, exit 2 | the same |
+| no rule matches | `deny` with the reason, exit 2 | no output; Copilot's own permissions decide |
+| other tool than `bash` | no output; Copilot's own permissions decide | the same |
 
-Exit codes: allow and deferrals exit 0; deny exits 2, at which point Copilot
-merges any stdout JSON with the deny decision, so the reason survives. A crash
-or any other non-zero exit also denies (command hooks are fail-closed), which
-covers a Go panic. Residual risk: the hook timeout (default 30 s) always
-fails open — a timed-out hook warns and lets the call proceed through
-Copilot's normal permission flow.
+Copilot also blocks when the hook crashes or exits with another code.
 
-Only `bash` is gated: other tools (view, edit, grep, …) defer to Copilot's
-own permission flow. A bash invocation whose args carry no command is denied
-as malformed input.
+## Notes
+
+- **Project directory.** Copilot starts every command in the session directory, so the
+  payload's `cwd` also selects the `.shizo`. A payload without an absolute `cwd` denies.
+- **Payload.** Both formats work: `toolName`/`toolArgs`, and `tool_name`/`tool_input` as
+  used by VS Code and plugins in Claude's format.
+- **Timeout.** After 30 seconds by default, Copilot drops the hook and falls back to its
+  own permissions.
+- **Other tools** such as `view` and `edit` aren't checked. Limit them with the sandbox.

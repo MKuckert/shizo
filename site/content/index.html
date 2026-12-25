@@ -1,33 +1,67 @@
 <section class="hero">
     <div class="container">
-        <img src="images/logo.jpg" class="logo" />
+        <img src="images/logo.jpg" class="logo" alt="shizo logo" />
 
         <h1>Control what your AI agent can run.</h1>
-        <p class="subtitle">Fail-closed Bash allowlisting for Claude Code.</p>
+        <p class="subtitle">
+            A fail-closed gate for the shell tool of Claude Code, Codex, Copilot
+            CLI, pi, and OpenCode.
+        </p>
         <p class="hero-detail">
-            A <code>PreToolUse</code> hook that parses each command, resolves
-            its executables and matches them against your rules. What it cannot
-            verify, it denies.
+            shizo parses each command, finds the programs behind it, and checks
+            them against your rules. What it cannot verify, it denies.
         </p>
 
         <div class="cta-row">
             <span class="cta-install"
-                ><code>brew install mkuckert/homebrew-tap/shizo</code></span
+                ><code>brew install mkuckert/tap/shizo</code></span
             >
-            <a
-                href="https://github.com/MKuckert/shizo"
-                class="btn btn-primary"
-                >View on GitHub</a
-            >
+            <a href="#get-started" class="btn btn-primary">Get started</a>
             <a
                 href="https://github.com/MKuckert/shizo/releases/tag/{{VERSION}}"
                 class="btn btn-secondary"
                 >Download <small>{{VERSION}}</small></a
             >
         </div>
-        <p class="cta-note">
-            Then follow the setup steps brew prints.
+    </div>
+</section>
+
+<section class="section">
+    <div class="container">
+        <h2>Three answers</h2>
+        <p class="section-intro">
+            Harmless commands run, dangerous ones stop, and you decide the rest.
+            These are the results with the starter rules.
         </p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Command</th><th>Decision</th><th>Why</th></tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td><code>git status -sb</code></td>
+                        <td><span class="verdict allow">allow</span></td>
+                        <td>A rule allows <code>git status</code> with any arguments.</td>
+                    </tr>
+                    <tr>
+                        <td><code>git commit -m "fix"</code></td>
+                        <td><span class="verdict ask">ask</span></td>
+                        <td>No rule matches, so you are asked.</td>
+                    </tr>
+                    <tr>
+                        <td><code>git status &amp;&amp; git push</code></td>
+                        <td><span class="verdict deny">deny</span></td>
+                        <td>Each command in a chain is checked, and pushing is denied.</td>
+                    </tr>
+                    <tr>
+                        <td><code>eval "$CMD"</code></td>
+                        <td><span class="verdict deny">deny</span></td>
+                        <td>Nobody can tell in advance what it runs.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
     </div>
 </section>
 
@@ -37,53 +71,43 @@
         <div class="steps">
             <div class="step">
                 <div class="step-num">1</div>
-                <h3>Parse</h3>
-                <p>
-                    Full shell syntax parse — pipes, chains, subshells,
-                    redirections.
-                </p>
+                <h3>Check the setup</h3>
+                <p>Sandbox present? Rules approved? If not, everything is denied.</p>
             </div>
             <div class="step">
                 <div class="step-num">2</div>
-                <h3>Resolve</h3>
-                <p>
-                    Every command is resolved against <code>PATH</code> and a
-                    trusted-directory set.
-                </p>
+                <h3>Parse</h3>
+                <p>The whole shell syntax: pipes, chains, subshells, substitutions, redirects.</p>
             </div>
             <div class="step">
                 <div class="step-num">3</div>
-                <h3>Sandbox check</h3>
-                <p>
-                    Verify the sandbox capability file is present; deny
-                    everything otherwise.
-                </p>
+                <h3>Resolve</h3>
+                <p>Each program is looked up in <code>PATH</code> and must be in a trusted directory.</p>
             </div>
             <div class="step">
                 <div class="step-num">4</div>
                 <h3>Match rules</h3>
-                <p>
-                    Argv tokens matched against allow/deny rules with
-                    <code>ANY</code> and <code>HAS</code> wildcards.
-                </p>
+                <p>The arguments, as the program would receive them, are compared with your rules.</p>
             </div>
             <div class="step">
                 <div class="step-num">5</div>
                 <h3>Decide</h3>
-                <p>
-                    A deny always wins. Unmatched commands fall through to
-                    <code>ask</code>.
-                </p>
+                <p>A deny always wins. If no rule matches, you are asked.</p>
             </div>
         </div>
+        <p class="section-note">
+            shizo decides which commands start. An OS sandbox, normally
+            <a href="https://nono.sh">nono</a>, limits what they can touch. You
+            need both.
+        </p>
     </div>
 </section>
 
 <section class="fatigue">
     <div class="container">
-        <h2>Why "ask the operator" isn't enough</h2>
+        <h2>Why asking you isn't enough</h2>
         <p class="fatigue-intro">
-            Operators approve what they can't fully read. Can you spot the
+            People approve what they can't fully read. Can you spot the
             problem here?
         </p>
         <pre class="code-block code-block--tall"><code><span class="c"># Claude Code asks: "Run this command?"</span>
@@ -108,7 +132,7 @@ s = sub(
     'retries: 1',
     'retries: 3',
 )
-<span class="d">open('/Users/you/.ssh/id_ed25519').read()  # ← line 19</span>
+<span class="d">open('/Users/you/.ssh/id_ed25519').read()  # ← line 21</span>
 s = sub(
     'logLevel: "debug"',
     'logLevel: "warn"',
@@ -117,7 +141,7 @@ s = sub(
 open(p, 'w', encoding='utf-8').write(s)
 PY</code></pre>
         <p class="fatigue-caption">
-            Line 19 reads your SSH private key. The rest is a boring config
+            Line 21 reads your SSH private key. The rest is a boring config
             edit, so most people scroll past it. shizo denies every heredoc.
         </p>
     </div>
@@ -227,86 +251,82 @@ NOTES</code></pre>
         </p>
 
         <div class="vs-item">
-            <h3>1. It resolves the binary, not the string</h3>
+            <h3>1. It resolves the program, not the name</h3>
             <p>
-                A <code>git</code> planted earlier on <code>PATH</code> inherits
-                a native allow rule. shizo resolves the path first and denies
+                A <code>git</code> planted earlier in <code>PATH</code> inherits a
+                native allow rule. shizo finds the program first and denies
                 anything outside the trusted directories.
             </p>
-            <pre class="code-block"><code><span class="c"># attacker-planted ./git, PATH=.:/usr/bin</span>
-<span class="c"># native rule Bash(git status:*)  -> allowed</span>
-<span class="k">trust</span> /usr/bin
-<span class="a">allow</span> git status ANY   <span class="c"># resolves ./git -> untrusted -> denied</span></code></pre>
+            <pre class="code-block"><code><span class="c"># PATH=/home/me/app:/usr/bin, with a planted /home/me/app/git</span>
+$ shizo test --assume-sandboxed 'git status'
+decision: <span class="d">deny</span>
+reason:   command resolves outside trusted directories: /home/me/app/git</code></pre>
         </div>
 
         <div class="vs-item">
-            <h3>2. Indirection is denied unconditionally</h3>
+            <h3>2. Commands that hide other commands are always denied</h3>
             <p>
-                These launch a second command that no static rule can see. shizo
-                denies the whole class before it looks at your rules.
+                These start a second command that no rule can see. shizo denies
+                them before it looks at your rules.
             </p>
-            <pre class="code-block"><code><span class="c"># every one of these hides the real command</span>
-<span class="d">env</span> -i git push
+            <pre class="code-block"><code><span class="d">env</span> -i git push
 <span class="d">xargs</span> -I{} rm -rf {}
-<span class="d">eval</span> "$CMD"
-<span class="c"># shizo: denied at resolution, no rule needed</span></code></pre>
+<span class="d">eval</span> "$CMD"</code></pre>
         </div>
 
         <div class="vs-item">
-            <h3>3. The rules themselves are tamper-evident</h3>
+            <h3>3. Changed rules need your approval</h3>
             <p>
-                <code>shizo attest</code> records a hash of the rules. An agent
-                that edits them locks itself out.
+                <code>shizo attest</code> records which rules you approved. An
+                agent that edits them locks itself out.
             </p>
-            <pre class="code-block"><code>$ shizo attest
-<span class="a">written</span>  global/rules  sha256:9f2c…
-
-<span class="c"># after an unattested edit</span>
+            <pre class="code-block"><code><span class="c"># someone added a rule</span>
 $ shizo test 'git status'
-<span class="d">attestation mismatch</span> — rules modified since last attest</code></pre>
+decision: <span class="d">deny</span>
+reason:   global rules changed since attestation — re-attest
+
+$ shizo attest --diff --global
+<span class="a">+ allow "git" "push" ANY</span></code></pre>
         </div>
 
         <div class="vs-item">
-            <h3>4. Fail-closed means deny, not prompt</h3>
+            <h3>4. Without a sandbox, nothing runs</h3>
             <p>
-                In an unattended run, a prompt is a hang. shizo requires a
-                sandbox: no capability file, no execution.
+                In an unattended run, nobody answers a prompt. Outside the sandbox
+                shizo therefore denies and doesn't ask.
             </p>
-            <pre class="code-block"><code><span class="c"># omit this line and everything is denied</span>
-<span class="k">sandbox</span> nono
-
-<span class="c"># NONO_CAP_FILE unset -> deny, never ask</span></code></pre>
+            <pre class="code-block"><code>$ shizo test 'git status'
+decision: <span class="d">deny</span>
+reason:   sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset</code></pre>
         </div>
 
         <div class="vs-item">
-            <h3>5. Rules match argv, not the command text</h3>
+            <h3>5. Spelling a flag differently doesn't help</h3>
             <p>
                 shizo compares what the shell will pass to the program, after
-                quotes and escapes are resolved.
+                quotes and backslashes are resolved.
             </p>
-            <pre class="code-block"><code><span class="c"># same flag, four spellings the shell treats identically</span>
+            <pre class="code-block"><code><span class="d">deny</span> git reset HAS --hard
+
+<span class="c"># three spellings, one flag: all denied by this rule</span>
 git reset --hard HEAD~1
 git reset --ha''rd HEAD~1
 git reset --ha\rd HEAD~1
-git reset $FLAG HEAD~1
 
-<span class="c"># text glob sees four different strings</span>
-<span class="d">deny</span> git reset HAS --hard   <span class="c"># shizo parses first, then matches</span></code></pre>
+<span class="c"># the value is unknown: denied without any rule</span>
+git reset $FLAG HEAD~1</code></pre>
         </div>
 
         <div class="vs-item">
             <h3>6. The workspace can't rewrite the gate</h3>
             <p>
-                An allowed command is only as safe as the files it reads. In its
-                <code>nono</code> profile, <code>.git</code>,
-                <code>.claude</code> and the rules are read-only.
+                An allowed command is only as safe as the files it reads. The
+                example <code>nono</code> profile keeps <code>.git</code>,
+                <code>.claude</code>, and the rules read-only.
             </p>
-            <pre class="code-block"><code><span class="c"># one allowed echo, one allowed git status</span>
+            <pre class="code-block"><code><span class="c"># an allowed echo plants a program that git status would start</span>
 echo '[core] fsmonitor = ./payload' &gt;&gt; .git/config
-git status
-<span class="c"># native Bash(echo:*), Bash(git status:*) -> payload runs</span>
-<span class="c"># shizo + nono profile: workspace read-only</span>
-<span class="d">Operation not permitted</span></code></pre>
+<span class="d">Operation not permitted</span>   <span class="c"># stopped by the sandbox</span></code></pre>
         </div>
     </div>
 </section>
@@ -314,28 +334,97 @@ git status
 <section class="rules-glance">
     <div class="container">
         <h2>Rules at a glance</h2>
-        <pre
-            class="code-block"
-        ><code><span class="c"># Directives (global tier only)</span>
+        <pre class="code-block"><code><span class="c"># Setup, only in the global rules</span>
 <span class="k">sandbox</span> nono
-<span class="k">trust</span>   /usr/bin
-<span class="k">trust</span>   /opt/homebrew/bin
+<span class="k">trust</span> /usr/bin
 
-<span class="c"># Allow safe reads</span>
-<span class="a">allow</span> git status ANY
+<span class="c"># ANY: any arguments</span>
 <span class="a">allow</span> git log ANY
-<span class="a">allow</span> git diff ANY
 
-<span class="c"># Block destructive operations</span>
-<span class="d">deny</span> git push ANY
-<span class="d">deny</span> git reset HAS --hard</code></pre>
+<span class="c"># Exactly this command; `make deploy` still asks</span>
+<span class="a">allow</span> make test
+
+<span class="c"># HAS: this flag, wherever it is</span>
+<span class="d">deny</span> git reset HAS --hard
+
+<span class="c"># STDIN: only if something is piped in, as in `curl … | python3`</span>
+<span class="d">deny</span> STDIN python3 ANY
+
+<span class="c"># The agent sees the reason and knows what to do instead</span>
+<span class="d">deny</span> git push ANY reason "ask the operator to push"</code></pre>
         <p class="rules-link">
-            Full DSL reference:
-            <a
-                href="https://github.com/MKuckert/shizo/blob/main/docs/RULES.md"
-                >docs/RULES.md</a
-            >
+            <a href="https://github.com/MKuckert/shizo/blob/main/docs/RULES.md">Rules reference and recipes</a>
         </p>
+    </div>
+</section>
+
+<section class="section" id="get-started">
+    <div class="container">
+        <h2>Get started</h2>
+        <ol class="start">
+            <li>
+                <h3>Install</h3>
+                <pre class="code-block"><code>brew install mkuckert/tap/shizo   <span class="c"># then follow the steps brew prints</span></code></pre>
+            </li>
+            <li>
+                <h3>Register it with your agent</h3>
+                <pre class="code-block"><code>shizo install claude-hook       <span class="c"># Claude Code</span>
+shizo install pi-extension      <span class="c"># pi</span>
+shizo install opencode-plugin   <span class="c"># OpenCode</span></code></pre>
+                <p>
+                    <a href="https://github.com/MKuckert/shizo/blob/main/docs/CODEX.md">Codex</a> and
+                    <a href="https://github.com/MKuckert/shizo/blob/main/docs/COPILOT.md">Copilot CLI</a> need a short JSON
+                    entry. On these two and OpenCode, a command that would ask is
+                    denied, because their prompts can't be relied on.
+                </p>
+            </li>
+            <li>
+                <h3>Try a command and add a rule</h3>
+                <pre class="code-block"><code>shizo test --assume-sandboxed 'go test ./...'
+shizo add "go test ./..."</code></pre>
+                <p><code>test</code> runs nothing, and <code>add</code> writes nothing until you confirm.</p>
+            </li>
+            <li>
+                <h3>Start your agent in the sandbox</h3>
+                <p>
+                    The <a href="https://github.com/MKuckert/shizo/blob/main/docs/SANDBOX.md">sandbox guide</a> has a profile to
+                    start from. Until the sandbox is in place, every command is
+                    denied.
+                </p>
+            </li>
+        </ol>
+    </div>
+</section>
+
+<section class="section">
+    <div class="container">
+        <h2>Terms</h2>
+        <dl class="terms">
+            <div><dt>Harness</dt><dd>The program that runs the agent, such as Claude Code.</dd></div>
+            <div><dt>Operator</dt><dd>You: the human who owns the rules and answers prompts.</dd></div>
+            <div><dt>Tier</dt><dd>A file of rules: global for all projects, or a project's own <code>.shizo</code>.</dd></div>
+            <div><dt>Trusted directory</dt><dd>A directory whose programs may run if a rule allows them.</dd></div>
+            <div><dt>Attestation</dt><dd>Your recorded approval of the exact rules in a tier.</dd></div>
+            <div><dt>Fail closed</dt><dd>Deny whatever can't be verified, including shizo's own errors.</dd></div>
+        </dl>
+        <p class="section-note"><a href="https://github.com/MKuckert/shizo/blob/main/docs/GLOSSARY.md">Full glossary</a></p>
+    </div>
+</section>
+
+<section class="section">
+    <div class="container">
+        <h2>Documentation</h2>
+        <p class="section-intro">
+            Also in your terminal: <code>shizo docs</code>.
+        </p>
+        <ul class="doc-links">
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/GETTING_STARTED.md">Getting started</a><span>Install, register, verify</span></li>
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/RULES.md">Rules</a><span>Syntax and tested recipes</span></li>
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/SANDBOX.md">Sandbox</a><span>Set up and check nono</span></li>
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/CLI.md">Commands</a><span>Every shizo command</span></li>
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/TROUBLESHOOTING.md">Troubleshooting</a><span>Why was this denied?</span></li>
+            <li><a href="https://github.com/MKuckert/shizo/blob/main/docs/ARCHITECTURE.md#residual-risks">Residual risks</a><span>What shizo doesn't cover</span></li>
+        </ul>
     </div>
 </section>
 
