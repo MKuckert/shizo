@@ -55,10 +55,17 @@ func TestResolve(t *testing.T) {
 	mkExe(t, dir, "git")
 	mkExe(t, shadow, "git")
 	mkExe(t, cwd, "script.sh")
+	writeFile(t, dir, "folder/x", "")
+	mkExe(t, shadow, "folder")
+	writeFile(t, dir, "data", "")
+	mkExe(t, shadow, "data")
 	for _, c := range []struct{ name, trusted, path, want, err string }{
 		{"git", dir, dir, dir + "/git", ""},
 		{"git", "/some/other/dir", dir, "", "outside trusted directories"},
 		{"git", dir, shadow + ":" + dir, "", "outside trusted directories: " + shadow},
+		{"folder", dir, dir + ":" + shadow, "", "outside trusted directories: " + shadow},
+		{"data", dir, dir + ":" + shadow, "", "outside trusted directories: " + shadow},
+		{dir + "/nope", dir, dir, "", "command not found: "},
 		{"nope", dir, dir, "", "command not found in PATH: nope"},
 		{"./script.sh", dir, "", "", "outside trusted directories"},
 		{"./script.sh", cwd, "", cwd + "/script.sh", ""},
