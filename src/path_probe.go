@@ -38,9 +38,7 @@ func firstChangeOnWay(entry string, check func(dir string) string) string {
 		name := rest[0]
 		rest = rest[1:]
 		inTarget := targetPartsLeft > 0
-		if inTarget {
-			targetPartsLeft--
-		}
+		targetPartsLeft = max(targetPartsLeft-1, 0)
 		switch name {
 		case "", ".":
 			continue
