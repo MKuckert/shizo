@@ -86,6 +86,10 @@ allow nono profile validate ANY
 
 # no push (human-in-the-loop)
 deny git push ANY reason "pushing is left to the operator; commit locally and ask them to push"
+# a project that allows pushes ("allow git push ANY" in its .shizo) still can't force them
+deny git push HAS --force reason "force pushes rewrite remote history; push without force, or ask the operator"
+deny git push HAS --force-with-lease reason "force pushes rewrite remote history; push without force, or ask the operator"
+deny git push HAS -f reason "force pushes rewrite remote history; push without force, or ask the operator"
 
 # no hard resets
 deny git reset HAS --hard reason "use 'git stash' or 'git restore <file>' instead"

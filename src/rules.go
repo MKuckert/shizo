@@ -22,6 +22,7 @@ type config struct {
 	projectTrust  string
 	unmatchedVerb string
 	rules         map[string][]rule
+	overrides     map[string]override
 	ignored       []ignoredLine
 	project       bool
 	seen          map[string]bool
@@ -30,7 +31,8 @@ type config struct {
 }
 
 func newConfig() *config {
-	return &config{returnMode: "decision", projectTrust: gateOff, rules: map[string][]rule{}, seen: map[string]bool{}}
+	return &config{returnMode: "decision", projectTrust: gateOff, rules: map[string][]rule{},
+		overrides: map[string]override{}, seen: map[string]bool{}}
 }
 
 func denyAllConfig(reason string) *config {
@@ -63,12 +65,12 @@ const (
 
 type tierScope struct {
 	project bool
-	gate    string
+	global  *config
 	baseDir string
 }
 
-func projectScope(gate, rulesPath string) tierScope {
-	sc := tierScope{project: true, gate: gate}
+func projectScope(global *config, rulesPath string) tierScope {
+	sc := tierScope{project: true, global: global}
 	if abs, err := filepath.Abs(rulesPath); err == nil {
 		sc.baseDir = filepath.Dir(abs)
 	}
@@ -121,7 +123,7 @@ func loadTiers(globalPath, projectPath, root string) (*config, error) {
 		case err != nil:
 			return nil, fmt.Errorf("project rules unreadable (%s): %w", projectPath, err)
 		default:
-			if project, err = parseTier(string(data), projectScope(global.projectTrust, projectPath)); err != nil {
+			if project, err = parseTier(string(data), projectScope(global, projectPath)); err != nil {
 				return nil, err
 			}
 		}
@@ -142,6 +144,11 @@ func (c *config) merge(project *config) {
 	c.unmatchedVerb = project.unmatchedVerb
 	c.trusted = append(c.trusted, project.trusted...)
 	c.ignored = append(c.ignored, project.ignored...)
+	for verb, rules := range c.rules {
+		for i, r := range rules {
+			c.rules[verb][i].exceptions = project.overrides[overrideID(r)].by
+		}
+	}
 	for verb, rules := range project.rules {
 		c.rules[verb] = append(c.rules[verb], rules...)
 	}
@@ -166,6 +173,9 @@ func parseTier(content string, sc tierScope) (*config, error) {
 	}
 	if !sc.project && cfg.sandboxMode == "" {
 		return cfg, errNoSandbox
+	}
+	if sc.project {
+		cfg.findOverrides(sc.global)
 	}
 	return cfg, nil
 }
@@ -261,7 +271,7 @@ func projectTrustDir(arg string, sc tierScope) (string, error) {
 	if arg == "" {
 		return "", errors.New("malformed line (expected `trust <dir>`; a dir with spaces must be quoted)")
 	}
-	if sc.gate != gateUnderCwd {
+	if sc.global.projectTrust != gateUnderCwd {
 		return "", errors.New("the global project-trust gate is off")
 	}
 	dir := arg

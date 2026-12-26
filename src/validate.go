@@ -13,8 +13,9 @@ const validateUsage = `usage: shizo validate [--project] [FILE...]
 
 With no FILE, validates the resolved global tier and the project tier in the
 current directory. FILE arguments are validated as a global tier unless
---project is given. A project tier is checked against the project-trust gate of
-the installed global tier. Exit 0 when no errors (warnings allowed), 1 on errors,
+--project is given. A project tier is checked against the installed global tier:
+its project-trust gate, the rules the project overrides (reported as notes, not
+warnings), and the rules that block a project rule. Exit 0 when no errors (warnings allowed), 1 on errors,
 2 on a usage problem.`
 
 type level string
@@ -22,6 +23,7 @@ type level string
 const (
 	levelError level = "error"
 	levelWarn  level = "warning"
+	levelNote  level = "note"
 )
 
 type finding struct {
@@ -63,7 +65,7 @@ func runValidate(c *cli, args []string) int {
 		case err != nil:
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
 		case t.project:
-			findings = append(findings, validateFile(t.file, string(data), projectScope(installedGate(), t.file))...)
+			findings = append(findings, validateFile(t.file, string(data), projectScope(installedGlobal(), t.file))...)
 		default:
 			findings = append(findings, validateFile(t.file, string(data), tierScope{})...)
 		}
@@ -107,6 +109,10 @@ func validateFile(file, content string, sc tierScope) []finding {
 		for _, msg := range lintRule(r, cfg) {
 			add(ruleLine[r.raw], levelWarn, msg)
 		}
+	}
+	if sc.project {
+		cfg.findOverrides(sc.global)
+		lintOverrides(cfg, sc.global, func(r rule, lvl level, msg string) { add(ruleLine[r.raw], lvl, msg) })
 	}
 	for _, ig := range cfg.ignored {
 		add(ruleLine[ig.text], levelWarn, ig.reason+": "+ig.text)
@@ -158,6 +164,27 @@ func denyShadows(a, d rule) bool {
 	return true
 }
 
+func lintOverrides(cfg, global *config, add func(r rule, lvl level, msg string)) {
+	for _, o := range cfg.sortedOverrides() {
+		add(o.by[0], levelNote, o.String())
+	}
+	for _, r := range slices.Concat(cfg.rules[verbAsk], cfg.rules[verbAllow]) {
+		if g := cfg.blockingRule(r, global); g != nil {
+			add(r, levelWarn, fmt.Sprintf("%s rule has no effect: it doesn't override the stricter global rule %q: %s", r.action, g.text, r.raw))
+		}
+	}
+}
+
+func (c *config) blockingRule(r rule, global *config) *rule {
+	for _, g := range slices.Concat(global.rules[verbDeny], global.rules[verbAsk]) {
+		_, overridden := c.overrides[overrideID(g)]
+		if !overridden && strictness[g.action] > strictness[r.action] && (covers(g, r) || denyShadows(r, g)) {
+			return &g
+		}
+	}
+	return nil
+}
+
 func lintTrustDir(dir string, sc tierScope) []string {
 	fi, err := os.Stat(dir)
 	switch {
@@ -186,8 +213,11 @@ func report(w io.Writer, findings []finding) int {
 	for _, f := range findings {
 		count[f.level]++
 		paint, at := col.warning, ""
-		if f.level == levelError {
+		switch f.level {
+		case levelError:
 			paint = col.error
+		case levelNote:
+			paint = col.success
 		}
 		if f.line > 0 {
 			at = fmt.Sprintf(":%d", f.line)

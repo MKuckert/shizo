@@ -37,8 +37,9 @@ deny  STDIN python3 ANY
 | Project (optional) | `<project directory>/.shizo` | additional rules for one project, and whether it denies unmatched commands |
 
 A project tier can allow what would otherwise ask, and it can ask or deny more, up to
-[every unmatched command](#unattended-projects). It can't override a global ask or deny. If a tier can't be read or contains a malformed line,
-every command is denied.
+[every unmatched command](#unattended-projects). A global ask or deny gives way only to a
+project rule that [lies within it](#project-overrides). If a tier can't be read or contains
+a malformed line, every command is denied.
 
 The project directory is where the [session was started](ARCHITECTURE.md#assumptions).
 Its `.shizo` applies for the whole session, even after a `cd` or in a git worktree
@@ -53,8 +54,9 @@ ask   [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
-**Precedence.** Any deny wins, then any ask, then an allow. The order of the lines and
-the tier don't matter. If nothing matches, the decision is ask, or deny in a project with
+**Precedence.** Any deny wins, then any ask, then an allow. The order of the lines doesn't
+matter, and neither does the tier, apart from global rules that the project
+[overrides](#project-overrides). If nothing matches, the decision is ask, or deny in a project with
 [`default deny`](#unattended-projects).
 
 **Command.** A bare name such as `git` matches the program's file name, whether it was
@@ -164,6 +166,51 @@ An `ask` rule of either tier and `stdin ask` still wait for you.
 `deny` is the only value. The line may appear once, before the first rule of the
 project's `.shizo`. Any other value or place is an error, and so is the directive in the
 global tier.
+
+### Project overrides
+
+A project rule lifts a stricter global rule for the commands it matches, if it lies entirely
+within that rule. So the global tier can deny a program everywhere, and one project can
+allow a part of it:
+
+```text
+# ~/.shizo/global/rules
+deny npm ANY reason "ask the operator to run it"
+
+# .shizo
+allow npm test
+```
+
+`npm test` runs in this project. `npm install` is still denied here, with the reason, and so
+is every `npm` command in other projects.
+
+A project `allow` or `ask` can lift a global `deny`, and a project `allow` a global `ask`.
+"Within" means that the global rule matches every command the project rule can match:
+
+| Global rule | Project rule | Overrides |
+| --- | --- | --- |
+| `deny npm ANY` | `allow npm test`, `allow npm ANY` | yes |
+| `deny git push ANY` | `allow git push origin ANY` | yes |
+| `deny git push ANY` | `allow git ANY` | no |
+| `deny git push HAS --force` | `allow git push ANY` | no, force pushes stay denied |
+| `deny git HAS -c` | `allow git log ANY` | no, `git log -c` stays denied |
+| `deny STDIN python3 ANY` | `allow python3 ANY` | no, it needs `allow STDIN python3 ANY` |
+| `deny /usr/bin/npm ANY` | `allow npm test` | no, the bare name also matches other paths |
+| `deny npm ANY` | `allow npm ANY test` | no, `ANY` must be the last token of the project rule and can't be its command |
+
+- If several global rules match a command, each one has to be overridden.
+- What remains is decided by the usual precedence, so the project's own `deny` and `ask`
+  rules still win over its `allow`. With `ask git push ANY` in the project, pushes ask
+  instead of being denied.
+- A global `allow` overrides nothing. [Unconditional](#command-resolution) and
+  [structural](#structural-denials) denials, trusted directories, and the `sandbox` and
+  `stdin` directives apply as always.
+- Overrides need `sandbox nono`, where you [approve each one](ATTESTATION.md#overrides).
+  Under `dangerously-none` nobody has approved a project's `.shizo`, so global rules can't
+  be overridden.
+
+`shizo validate` names the overridden rules, and warns about a project rule that a global
+one blocks entirely.
 
 ## Recipes
 

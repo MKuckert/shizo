@@ -13,8 +13,9 @@ that share the same decision pipeline.
 
 **Fail-closed is the core invariant:** anything that cannot be statically
 verified is denied. When in doubt, deny — never widen behavior to make a case
-"work." A deny always wins over an allow; an unmatched command yields `ask`,
-or `deny` if the project says `default deny`.
+"work." A deny wins over an allow, except where an attested project rule overrides
+the global `deny` it lies within; an unmatched command yields `ask`, or `deny` if the
+project says `default deny`.
 
 The `docs/` folder is the authoritative design reference — `ARCHITECTURE.md`
 (decisions, residual risks), `EVALUATION.md` (the ordered pipeline), `RULES.md`
@@ -97,6 +98,7 @@ agent skill.
 | `policy.go`     | `decide()` — the §2 evaluation pipeline, aggregates outcomes |
 | `rules.go`      | load/parse global + project rule tiers into `config`; denies all on any load or attestation failure |
 | `match.go`      | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
+| `override.go`   | pure part of project overrides: which global rules a project rule lies within and lifts |
 | `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
 | `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |
 | `resolve.go`    | command resolution: safe builtins, uncond-deny, PATH lookup |
@@ -136,9 +138,11 @@ agent skill.
   `trust`, which the global `project-trust under-cwd` gate honors, fenced to the project directory.
 - `default deny` is **project-tier only** and must precede any rule. It turns the project's
   unmatched commands from `ask` into `deny`. In the global tier it is a load error.
-- Project tier can never **widen a global `deny`**. It may add `deny` rules, and its `allow`
-  rules can turn an otherwise-unmatched (`ask`) command into `allow` — but a global `deny`
-  always wins. Loosening directives (`trust`/`sandbox`/`returntype`/`project-trust`) are global-only.
+- Project tier may add `deny` and `ask` rules, and its `allow` rules can turn an
+  otherwise-unmatched (`ask`) command into `allow`. It lifts a global `deny` or `ask` only
+  under `sandbox nono`, with a rule of a weaker verb that lies **entirely within** the global
+  one (`allow npm test` within `deny npm ANY`); the attestation records each such override.
+  Any other global `deny` wins. Loosening directives (`trust`/`sandbox`/`returntype`/`project-trust`) are global-only.
 - `allow git status ANY` — `ANY` matches 0-n tokens (max one per rule).
 - `deny git reset HAS --hard` — `HAS` matches one flag at any position.
 - `deny git push ANY reason "ask the operator"` — `reason` ends a `deny`/`ask` rule and is shown

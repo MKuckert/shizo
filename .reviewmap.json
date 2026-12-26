@@ -4,6 +4,7 @@
     "src/extract.go": "critical",
     "src/boundary.go": "critical",
     "src/match.go": "critical",
+    "src/override.go": "critical",
     "src/resolve.go": "critical",
     "src/path_probe.go": "critical",
     "src/harness.go": "critical",
@@ -74,10 +75,11 @@
   ],
   "team": {
     "checklists": [
-      { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/resolve.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins"] },
+      { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/override.go", "src/resolve.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins unless a project rule overrides it"] },
       { "paths": ["src/path_probe.go"], "items": ["PATH probe: every directory that leads to an entry is tried, only known errors count as not changeable, and no probe file stays behind"] },
       { "paths": ["src/harness.go", "src/harness_claude.go", "src/harness_codex.go", "src/harness_copilot.go", "src/shizo.sh", "src/pi-shizo.ts", "src/opencode-shizo.js", "src/main.go"], "items": ["Harness output: a deny, a crash and garbage output all still block"] },
-      { "paths": ["src/rules.go", "src/main.go", "src/paths.go"], "items": ["Rule loading: every load error denies everything, and a project tier cannot loosen the global one"] },
+      { "paths": ["src/override.go"], "items": ["Overrides: only under sandbox nono, only for commands the global rule covers entirely, and each overridden rule is in the attested form"] },
+      { "paths": ["src/rules.go", "src/main.go", "src/paths.go"], "items": ["Rule loading: every load error denies everything, and a project tier loosens the global one only through attested overrides"] },
       { "paths": ["src/attest_verify.go", "src/attest_record.go", "src/attest_diff.go", "src/edit.go", "src/edit_merge.go", "src/merge.go", "src/paths.go"], "items": ["Attestation: no edit or forged record passes as approved"] },
       { "paths": [".claude/settings.json", ".claude/agents/", "/.shizo", ".sandbox/", "opencode.jsonc", ".opencode/agents/", "run_harness.sh", "run_opencode.sh"], "items": ["Gate in this repo: no new permissions, no removed hooks, and agents still start in the sandbox"] },
       { "paths": ["conf/global-rules.starter", "conf/nono-profile.example.json", "conf/claude-settings.json"], "items": ["Shipped defaults: no new allow can run arbitrary code"] },

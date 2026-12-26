@@ -124,7 +124,12 @@ Details: `shizo docs sandbox`.
 
 A malformed line anywhere fails the **whole** tier → every command denied.
 A project tier can add denies and asks, and its allows can turn an unmatched
-command into `allow`, but nothing in it overrides a global `deny`.
+command into `allow`. Under `sandbox nono` it can also override a global `deny` or
+`ask`, but only with a rule of a weaker verb that lies entirely within the global one:
+`allow npm test` lifts `deny npm ANY` for `npm test` in this project, while
+`allow git push ANY` doesn't lift `deny git push HAS --force`. The project rule must not
+have `ANY` as its command or in the middle. Every overridden rule is part of the project's
+attestation (`shizo docs rules`, "Project overrides").
 The project directory is where the session was started. Its tier applies for the
 whole session, whatever the command's `cwd`; a `.shizo` in a subdirectory,
 worktree, or additional directory is not read unless the session starts there.
@@ -172,7 +177,8 @@ ask   [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
-- **Precedence:** any deny (global or project) → `deny`; else any ask →
+- **Precedence:** global rules that the project overrides are skipped; then any
+  deny (global or project) → `deny`; else any ask →
   `ask`; else any allow → `allow`; no match → `ask`, or `deny` under the project's
   `default deny`. Rule order is irrelevant.
 - **Command token:** a bare name (`git`) matches the resolved binary's
@@ -249,7 +255,9 @@ rule.
 - `reason` on an `allow` rule, without quotes, empty, or not last → load error.
 - `deny rm HAS -rf` misses `rm -r -f` and `rm -fr`; add `HAS -r` / `HAS
   --recursive` denies (or deny `rm ANY`) when it matters.
-- Expecting a project `allow` to beat a global `deny` — it never does.
+- Expecting a broad project `allow` to beat a narrower global `deny`: it overrides only
+  global rules it lies within, and none under `dangerously-none`. `validate` notes each
+  override and warns if a global rule blocks a project rule entirely.
 - `allow STDIN …` under `stdin ask` or `stdin deny`: the directive still
   downgrades it, so the rule is dead (`validate` warns). `STDIN` is useful on
   `deny`/`ask` rules, or on `allow` rules only under `stdin allow`.
@@ -276,7 +284,8 @@ shizo test --project-dir /repo --cwd /repo/src 'git push'   # command run in a s
 dead, duplicate, or shadowed rules, missing trust dirs, ignored project
 directives. Attestation hashes the normalized tier, so comments, whitespace,
 and order don't need re-attesting — any rule change does, and so does a change
-to the trusted part of `PATH`. `test` never logs; it exits 2 on deny.
+to the trusted part of `PATH`. Adding, changing, or removing a global rule that a project
+overrides also needs `shizo attest` in that project. `test` never logs; it exits 2 on deny.
 
 When proposing rules, always include 2–3 `shizo test` lines with the expected
 verdict (one allow, one that must stay denied/asked) so the operator can

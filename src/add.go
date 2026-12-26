@@ -190,19 +190,26 @@ func parseTiers(global, project, projectPath string) (*config, []tierRule, error
 	if err != nil {
 		return nil, nil, fmt.Errorf("global tier: %w", err)
 	}
-	own, err := parseTier(project, projectScope(cfg.projectTrust, projectPath))
+	own, err := parseTier(project, projectScope(cfg, projectPath))
 	if err != nil {
 		return nil, nil, fmt.Errorf("project tier: %w", err)
 	}
-	var onFile []tierRule
-	for _, verb := range verbsByPrecedence {
-		for _, tier := range []*config{cfg, own} {
-			for _, r := range tier.rules[verb] {
-				onFile = append(onFile, tierRule{r, tier.tier()})
-			}
-		}
+	overridable := len(cfg.overridable()) > 0
+	globals := map[string]int{}
+	for verb, rules := range cfg.rules {
+		globals[verb] = len(rules)
 	}
 	cfg.merge(own)
+	var onFile []tierRule
+	for _, verb := range verbsByPrecedence {
+		for i, r := range cfg.rules[verb] {
+			tier := cfg
+			if i >= globals[verb] {
+				tier = own
+			}
+			onFile = append(onFile, tierRule{r, tier.tier(), overridable && tier == cfg})
+		}
+	}
 	return cfg, onFile, nil
 }
 

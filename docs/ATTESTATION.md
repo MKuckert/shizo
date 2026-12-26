@@ -78,6 +78,7 @@ Write and attest this tier? [y/N] y
 | comments, whitespace, rule order | no |
 | any rule, reason, or global directive | yes |
 | a project's `default deny`, or a `trust` line that takes effect | yes |
+| a global rule that a project overrides, added, changed, or removed | yes, the project too; not for its reason alone |
 | a project line that is ignored | no |
 | `project-trust under-cwd` for a project that already has `trust` lines | yes |
 | the trusted directories in `PATH`, or their order | yes, `--global` |
@@ -86,12 +87,36 @@ Write and attest this tier? [y/N] y
 Each machine needs its own attestation for every project with a `.shizo`. A project
 without one needs none.
 
+## Overrides
+
+If a project rule [overrides](RULES.md#project-overrides) a global one, the project's
+attestation also names the global rule, without its reason:
+
+```console
+$ shizo attest --diff
+--- attested project tier (2026-12-25T11:28:21Z by me@laptop)
++++ current project tier /home/me/app/.shizo
++ allow "npm" "test"
++ overrides deny "npm" ANY
+attest: project rules changed since attestation — re-attest
+
+$ shizo attest
+attested project tier /home/me/app/.shizo -> /home/me/.shizo/attestations/….attest
+overrides global: deny npm ANY
+```
+
+So a new global deny can't lose its effect in a project unnoticed: if a rule of that project
+would override it, every command there is denied until you attest the project again. The same
+happens if an overridden rule changes or goes away. Projects that override nothing keep
+their attestation.
+
 ## How it works
 
 `attest` parses the tier, drops comments and whitespace, sorts the rules, and stores the
 SHA-256 hash of the result below `~/.shizo/attestations/`, together with a readable copy
 for `--diff`. The global record also stores the trusted `PATH` entries in their order.
-Project records store the project's trusted directories as absolute paths.
+Project records store the project's trusted directories as absolute paths, and the global
+rules it overrides.
 
 On each command, the hook requires for every present tier a record with a known format
 version and the same hash, the same trusted `PATH` entries, and an attestation directory

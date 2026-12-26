@@ -4,10 +4,9 @@ import "slices"
 
 type tierRule struct {
 	rule
-	tier string
+	tier        string
+	overridable bool
 }
-
-var strictness = map[string]int{verbAllow: 0, verbAsk: 1, verbDeny: 2}
 
 func assess(o option, onFile []tierRule) option {
 	replaced, kept := splitReplaced(o.rule, onFile)
@@ -17,6 +16,13 @@ func assess(o option, onFile []tierRule) option {
 		need = max(need, strictness[r.action])
 		notes = append(notes, "replaces: "+renderRule(r.rule))
 	}
+	overridden, kept := splitOverridden(o.rule, kept)
+	for _, r := range overridden {
+		if !slices.ContainsFunc(r.exceptions, func(e rule) bool { return covers(e, o.rule) }) {
+			need = max(need, strictness[r.action])
+		}
+		notes = append(notes, override{global: r.rule}.String())
+	}
 	if o.covered = coveringRule(o.rule, need, kept); o.covered != nil {
 		return o
 	}
@@ -24,7 +30,7 @@ func assess(o option, onFile []tierRule) option {
 	for _, verb := range []string{verbDeny, verbAsk} {
 		label := map[string]string{verbDeny: "still denied: ", verbAsk: "still asked: "}[verb]
 		for _, r := range kept {
-			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) {
+			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) && !liftedEntirely(r.rule) {
 				notes = append(notes, label+renderTokens(r.rule))
 			}
 		}
@@ -47,44 +53,31 @@ func splitReplaced(opt rule, onFile []tierRule) (replaced, kept []tierRule) {
 	return replaced, kept
 }
 
+func splitOverridden(opt rule, onFile []tierRule) (overridden, kept []tierRule) {
+	for _, r := range onFile {
+		if r.overridable && overrides(opt, r.rule) {
+			overridden = append(overridden, r)
+		} else {
+			kept = append(kept, r)
+		}
+	}
+	return overridden, kept
+}
+
+func liftedEntirely(global rule) bool {
+	return slices.ContainsFunc(global.exceptions, func(e rule) bool { return covers(e, global) })
+}
+
 func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
 	for _, verb := range verbsByPrecedence {
 		for _, r := range onFile {
-			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) {
+			excepted := slices.ContainsFunc(r.exceptions, func(e rule) bool { return overlaps(e, opt) })
+			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) && !excepted {
 				return &r
 			}
 		}
 	}
 	return nil
-}
-
-func ruleShape(r rule) (words []string, open bool, flag string) {
-	head, rest := r.split()
-	for _, t := range head {
-		words = append(words, t.text)
-	}
-	if len(rest) == 2 && rest[0].kind == tokHAS {
-		flag = rest[1].text
-	}
-	return words, len(rest) > 0, flag
-}
-
-func covers(have, opt rule) bool {
-	argv, open, flag := ruleShape(opt)
-	last := have.tokens[len(have.tokens)-1].kind
-	words, haveOpen, haveFlag := ruleShape(have)
-	switch {
-	case haveFlag != "":
-		if flag != "" {
-			argv = append(argv, flag)
-		}
-	case last == tokANY:
-	case open:
-		return false
-	case haveOpen && len(words) == 0 && len(have.tokens) > len(argv):
-		return false
-	}
-	return matchRule(argv, argv[0], false, have)
 }
 
 func overlaps(have, opt rule) bool {

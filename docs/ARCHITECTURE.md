@@ -51,7 +51,10 @@ silently drop the project's denies.
 | --- | --- |
 | Deny whatever can't be verified, including parse, rule, attestation, and wrapper failures | A gate that opens on errors can be opened by causing one |
 | Three outcomes: `allow`, `ask`, `deny`; unmatched commands ask | Known-safe commands run without a prompt, and unknown ones still reach a human |
-| Deny beats ask, ask beats allow, across both tiers | The result doesn't depend on the order of rules, and a project can't loosen a global deny |
+| Deny beats ask, ask beats allow, across both tiers | The result doesn't depend on the order of rules |
+| A project rule overrides a stricter global rule that it lies within | The operator approves both tiers, so the more specific decision counts. The global rule keeps its effect and its reason everywhere else |
+| Only a rule that provably lies within overrides | A broad project `allow` can't lift a restriction by accident: `allow git push ANY` leaves `deny git push HAS --force` in force |
+| No global rule can be marked as final | The operator approves every override anyway. The price is that no global rule can say "never, in any project" |
 | A project can deny unmatched commands with `default deny` | In an unattended session, an ask waits until someone returns, while a deny lets the agent go on |
 | `deny` is the only value of `default` | `default allow` would allow every trusted program with any arguments, and `default ask` would say nothing new |
 | Under `automode`, only unmatched commands defer | Explicit rules stay authoritative |
@@ -74,7 +77,7 @@ silently drop the project's denies.
 
 | Choice | Reason |
 | --- | --- |
-| One required global tier and at most one project tier, without searching parent directories | Projects can add rules. Moving to a subdirectory or worktree neither drops nor swaps them |
+| One required global tier and at most one project tier, without searching parent directories | Projects can add rules and make narrow exceptions. Moving to a subdirectory or worktree neither drops nor swaps them |
 | Loosening directives are global only. `trust` in a project needs `project-trust under-cwd` and stays inside the project directory | A project can't change the execution boundary |
 | `default deny` is project only | Whether work runs unattended depends on the project. The directive only tightens, as a project's `deny` rules do, so it needs no global opt-in |
 | Hash the normalized tiers and check them on each command | Edits in the workspace have no effect until the operator approves them |
@@ -101,14 +104,18 @@ any change breaks its attestation.
 
 ## Attestation boundary
 
-A project tier can add allows and lies in the workspace, so deny precedence alone is not
-enough. An [attestation](ATTESTATION.md) records the content that the operator reviewed.
+A project tier can add allows, override global rules, and lies in the workspace, so deny
+precedence alone is not enough. An [attestation](ATTESTATION.md) records the content that the operator reviewed.
 Whenever the rules load under `sandbox nono`, shizo checks the hash of each tier, the
 trusted `PATH` entries, and that the store can't be overwritten, extended, or replaced
 through its parent directory. Unknown record versions deny.
 
 - **Project trust.** The hash includes every `trust` line that takes effect, so adding
   one breaks it. An ignored line grants nothing and is left out.
+- **Overrides.** The hash includes every global rule that the project overrides. If the
+  operator adds a global deny that an already approved project rule would lift, or upgrades
+  from a shizo version without overrides, the project denies everything until it is attested
+  again. Otherwise the deny would have no effect there and nobody would notice.
 - **Default deny.** The hash includes the directive only where it is present: removing the
   line breaks the attestation, and tiers without it keep theirs. A `.shizo` that is
   deleted as a whole counts as no project tier, so its denies, this one included, rely on
@@ -125,7 +132,8 @@ through its parent directory. Unknown record versions deny.
 - **Install root.** The hook takes it from the password database, not from `$HOME` or
   `$SHIZO_DIR`, which the agent might control. Operator commands honor both variables.
 - **Without a sandbox**, `dangerously-none` skips attestation: a process that can edit
-  both rules and records makes the check meaningless.
+  both rules and records makes the check meaningless. Global rules can't be overridden
+  there, since a cloned repository could otherwise bring a `.shizo` that lifts them.
 
 ## Residual risks
 
@@ -174,7 +182,7 @@ through its parent directory. Unknown record versions deny.
   Denying `cd` doesn't help, since the `cd` can be an earlier call or missing
   altogether. If your rules already allow running code from writable directories, such
   as a test runner, you lose nothing further. Otherwise add `ask git ANY` to the global
-  tier, which beats every allow.
+  tier, which beats every allow that doesn't [override](RULES.md#project-overrides) it.
 - **Changeable `PATH` entries.** The [check](EVALUATION.md#changeable-path-entries) sees
   only what the agent can create at that moment.
   - A directory the agent owns with mode `0555` looks read-only until an allowed `chmod`
@@ -237,7 +245,7 @@ through its parent directory. Unknown record versions deny.
 `shizo validate` uses the parser of the hook but continues after an error to report all
 of them. Its warnings are cautious: it reports only rules that provably have no effect.
 `shizo add` leaves out a rule only if a single existing rule decides every command it
-matches at least as strictly. It doesn't detect that several rules together do.
+matches at least as strictly and isn't overridden for any of them. It doesn't detect that several rules together do.
 
 The binary trusts no directory on its own; your rules have to fit your machine. Don't
 trust directories that others can write to, and note that package managers may install

@@ -18,8 +18,9 @@ rules hash. With no --global, attests the project tier at FILE (default:
 
 Run this outside the sandbox, after reviewing the rules. The hook recomputes
 the hash on every command and denies everything on any divergence. A project
-tier's hash covers its honored trust lines, which depend on the global
-project-trust gate. Writes to $SHIZO_DIR/attestations/. Never touches the hook
+tier's hash covers its honored trust lines and the global rules it overrides,
+which depend on the global tier. After attesting a project tier, one line names
+each global rule it overrides. Writes to $SHIZO_DIR/attestations/. Never touches the hook
 pipeline.
 
 --diff writes nothing and works inside the sandbox: it prints the tier's
@@ -71,5 +72,8 @@ func (c *cli) attestParsed(tier tierFile, cfg *config) error {
 		return err
 	}
 	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.tier(), tier.path, tier.recordPath())))
+	for _, o := range cfg.sortedOverrides() {
+		fmt.Fprintln(c.stdout, escapeHidden(o.String()))
+	}
 	return nil
 }

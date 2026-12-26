@@ -39,6 +39,8 @@ type rule struct {
 	text      string
 	reason    string
 	stdinOnly bool
+
+	exceptions []rule
 }
 
 func (r rule) format(quote func(string) string) string {
