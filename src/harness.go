@@ -74,7 +74,7 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 
 // A harness may let the tool call proceed on a deny without a reason
 // (docs/CODEX.md "Decisions").
-func (o Outcome) denyReason(noAsk string) string {
+func denyReason(o Outcome, noAsk string) string {
 	switch {
 	case o.Kind == kindAsk:
 		return "shizo asks for confirmation, but " + noAsk + " — denied instead: " + o.Reason
@@ -86,7 +86,7 @@ func (o Outcome) denyReason(noAsk string) string {
 	return o.Reason
 }
 
-func (cfg *config) defers(o Outcome) bool {
+func defers(cfg *config, o Outcome) bool {
 	return cfg != nil && cfg.returnMode == "automode" && o.Kind == kindUndecided
 }
 

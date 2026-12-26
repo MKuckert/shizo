@@ -43,6 +43,15 @@ type rule struct {
 	overriddenBy []rule
 }
 
+func newRule(action string, words []string, rest ...ruleToken) rule {
+	r := rule{action: action}
+	for _, w := range words {
+		r.tokens = append(r.tokens, ruleToken{text: w})
+	}
+	r.tokens = append(r.tokens, rest...)
+	return r
+}
+
 func (r rule) format(quote func(string) string) string {
 	var parts []string
 	if r.stdinOnly {

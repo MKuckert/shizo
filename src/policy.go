@@ -31,12 +31,21 @@ type Outcome struct {
 const defaultDenyReason = "this project denies unmatched commands; " +
 	"use an allowed command, or continue without it and tell the user at the end"
 
-type environ struct {
-	path      string
-	tmpdirs   []string
-	sandboxed bool
-	probe     pathProbe
+type cmdLog struct {
+	Argv     []string `json:"argv"`
+	Resolved string   `json:"resolved,omitempty"`
+	Decision string   `json:"decision"`
+	Rule     string   `json:"rule,omitempty"`
+	StdinFed bool     `json:"stdin_fed,omitempty"`
+
+	cmd     extractedCmd
+	kind    OutcomeKind
+	reasons []segmentReason
 }
+
+func (cl cmdLog) tokens() []string { return cl.cmd.argv }
+
+func (cl cmdLog) reason() string { return joinReasons([]cmdLog{cl}, cl.kind) }
 
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
@@ -95,6 +104,15 @@ func analyze(command string) (ex extraction, deny string) {
 		return ex, "'" + ex.envMutation + "' is not allowed (it may change the environment of later commands)"
 	}
 	return ex, ""
+}
+
+func denialOutsideSegments(command, cwd string, env environ) string {
+	ex, _ := analyze(command)
+	denied := ex.writeDenial(cwd, env.tmpdirs)
+	if !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
+		denied = cmp.Or(denied, ex.expansionDenial())
+	}
+	return denied
 }
 
 type segmentReason struct{ text, reason string }

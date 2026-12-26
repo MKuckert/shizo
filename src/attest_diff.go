@@ -60,22 +60,6 @@ func (c *cli) attestDiff(tier tierFile, err error) int {
 	return 0
 }
 
-func readGlobalAttestation() (*config, attestRecord, error) {
-	data, err := os.ReadFile(globalRulesPath())
-	if err != nil {
-		return nil, attestRecord{}, fmt.Errorf("global rules unreadable: %w", err)
-	}
-	cfg, err := parseTier(string(data), tierScope{})
-	if err != nil {
-		return nil, attestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
-	}
-	rec, err := readAttestRecord(globalAttestPath(operatorRoot()))
-	if err != nil {
-		return nil, attestRecord{}, notAttested(cfg, err)
-	}
-	return cfg, rec, nil
-}
-
 func pathDriftLines(global *config, rec attestRecord) []string {
 	attested, live := rec.fields["normalized-path"], normalizedPath(os.Getenv("PATH"), global.trusted)
 	if attested == live {

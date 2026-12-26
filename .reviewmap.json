@@ -6,6 +6,8 @@
     "src/match.go": "critical",
     "src/override.go": "critical",
     "src/resolve.go": "critical",
+    "src/environ.go": "critical",
+    "src/render.go": "critical",
     "src/path_probe.go": "critical",
     "src/harness.go": "critical",
     "src/harness_claude.go": "critical",
@@ -75,7 +77,7 @@
   ],
   "team": {
     "checklists": [
-      { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/override.go", "src/resolve.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins unless a project rule overrides it"] },
+      { "paths": ["src/policy.go", "src/extract.go", "src/boundary.go", "src/match.go", "src/override.go", "src/resolve.go", "src/environ.go", "src/render.go"], "items": ["Decision pipeline: nothing unverified can reach allow, and a deny still wins unless a project rule overrides it"] },
       { "paths": ["src/path_probe.go"], "items": ["PATH probe: every directory that leads to an entry is tried, only known errors count as not changeable, and no probe file stays behind"] },
       { "paths": ["src/harness.go", "src/harness_claude.go", "src/harness_codex.go", "src/harness_copilot.go", "src/shizo.sh", "src/pi-shizo.ts", "src/opencode-shizo.js", "src/main.go"], "items": ["Harness output: a deny, a crash and garbage output all still block"] },
       { "paths": ["src/override.go"], "items": ["Overrides: only under sandbox nono, only for commands the global rule covers entirely, and each overridden rule is in the attested form"] },

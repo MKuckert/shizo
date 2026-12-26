@@ -187,3 +187,19 @@ func readAttestRecord(path string) (attestRecord, error) {
 	}
 	return parseAttestRecord(string(data)), nil
 }
+
+func readGlobalAttestation() (*config, attestRecord, error) {
+	data, err := os.ReadFile(globalRulesPath())
+	if err != nil {
+		return nil, attestRecord{}, fmt.Errorf("global rules unreadable: %w", err)
+	}
+	cfg, err := parseTier(string(data), tierScope{})
+	if err != nil {
+		return nil, attestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
+	}
+	rec, err := readAttestRecord(globalAttestPath(operatorRoot()))
+	if err != nil {
+		return nil, attestRecord{}, notAttested(cfg, err)
+	}
+	return cfg, rec, nil
+}

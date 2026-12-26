@@ -177,15 +177,15 @@ func lintOverrides(cfg, global *config, add func(r rule, lvl level, msg string))
 		add(o.by[0], levelNote, overrideNote(o.global))
 	}
 	for _, r := range slices.Concat(cfg.rules[verbAsk], cfg.rules[verbAllow]) {
-		if g := cfg.blockingRule(r, global); g != nil {
+		if g := blockingRule(cfg, global, r); g != nil {
 			add(r, levelWarn, fmt.Sprintf("%s rule has no effect: it doesn't override the stricter global rule %q: %s", r.action, g.text, r.raw))
 		}
 	}
 }
 
-func (c *config) blockingRule(r rule, global *config) *rule {
+func blockingRule(cfg, global *config, r rule) *rule {
 	for _, g := range slices.Concat(global.rules[verbDeny], global.rules[verbAsk]) {
-		lifted := slices.ContainsFunc(c.overrides[overrideID(g)].by, func(e rule) bool { return overlaps(e, r) })
+		lifted := slices.ContainsFunc(cfg.overrides[overrideID(g)].by, func(e rule) bool { return overlaps(e, r) })
 		blocks := covers(g, r) || denyShadows(r, g) || g.key() == r.key()
 		if blocks && !lifted && strictness[g.action] > strictness[r.action] {
 			return &g

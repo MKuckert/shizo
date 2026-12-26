@@ -19,7 +19,7 @@ func (claudeHarness) ProjectDir(in hookInput, env hookEnv) string {
 }
 
 func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outcome) int {
-	if cfg.defers(outcome) {
+	if defers(cfg, outcome) {
 		fmt.Fprint(w, wrapperDeferSentinel)
 		return 0
 	}

@@ -7,18 +7,6 @@ import (
 	"time"
 )
 
-type cmdLog struct {
-	Argv     []string `json:"argv"`
-	Resolved string   `json:"resolved,omitempty"`
-	Decision string   `json:"decision"`
-	Rule     string   `json:"rule,omitempty"`
-	StdinFed bool     `json:"stdin_fed,omitempty"`
-
-	cmd     extractedCmd
-	kind    OutcomeKind
-	reasons []segmentReason
-}
-
 type logLine struct {
 	Ts         string   `json:"ts"`
 	SessionID  string   `json:"session_id"`

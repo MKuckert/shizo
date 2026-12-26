@@ -225,16 +225,12 @@ type segment struct {
 func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, error) {
 	open := newConfig()
 	open.sandboxMode, open.trusted = cfg.sandboxMode, cfg.trusted
-	open.rules[verbAllow] = []rule{{action: verbAllow, tokens: []ruleToken{{kind: tokANY}}}}
+	open.rules[verbAllow] = []rule{newRule(verbAllow, nil, ruleToken{kind: tokANY})}
 	best, possible := decide(command, cwd, open, env)
 	_, now := decide(command, cwd, cfg, env)
 
-	ex, _ := analyze(command)
-	hopeless := ex.writeDenial(cwd, env.tmpdirs)
-	if !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
-		hopeless = cmp.Or(hopeless, ex.expansionDenial())
-	}
-	if best.Kind == kindDeny && !slices.ContainsFunc(possible, func(cl cmdLog) bool { return cl.kind == kindDeny }) {
+	hopeless := denialOutsideSegments(command, cwd, env)
+	if best.Kind == kindDeny && !slices.ContainsFunc(possible, func(cl cmdLog) bool { return cl.Decision == verbDeny }) {
 		hopeless = best.Reason
 	}
 	if hopeless != "" {
@@ -243,10 +239,10 @@ func splitSegments(command, cwd string, cfg *config, env environ) ([]segment, er
 
 	var segs []segment
 	for i, cl := range possible {
-		s := segment{argv: cl.cmd.argv, shown: cmp.Or(strings.Join(cl.Argv, " "), "<assignment>"),
+		s := segment{argv: cl.tokens(), shown: cmp.Or(strings.Join(cl.Argv, " "), "<assignment>"),
 			verdict: now[i].Decision, resolved: cl.Resolved, stdinFed: cl.StdinFed}
-		if cl.kind == kindDeny {
-			s.blocked = cl.reasons[0].text
+		if cl.Decision == verbDeny {
+			s.blocked = cl.reason()
 		} else if s.resolved == "builtin" {
 			s.blocked = "safe builtin, always allowed without a rule"
 		}

@@ -19,7 +19,7 @@ func (codexHarness) Emit(w io.Writer, in hookInput, _ *config, outcome Outcome) 
 		out["updatedInput"] = map[string]any{"command": in.ToolInput.Command}
 	} else {
 		out["permissionDecision"] = "deny"
-		out["permissionDecisionReason"] = outcome.denyReason("Codex has no ask")
+		out["permissionDecisionReason"] = denyReason(outcome, "Codex has no ask")
 	}
 	emitJSON(w, map[string]any{"hookSpecificOutput": out})
 	return 0

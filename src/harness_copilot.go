@@ -88,7 +88,7 @@ func (copilotHarness) Handles(in hookInput) bool { return isBashTool(in.ToolName
 
 func (copilotHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outcome) int {
 	// Empty output defers to Copilot's own permission flow (docs/COPILOT.md).
-	if cfg.defers(outcome) || outcome.Kind == kindUndecided && !isBashTool(in.ToolName) {
+	if defers(cfg, outcome) || outcome.Kind == kindUndecided && !isBashTool(in.ToolName) {
 		return 0
 	}
 	if outcome.Kind == kindAllow {
@@ -97,7 +97,7 @@ func (copilotHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outco
 	}
 	emitJSON(w, map[string]any{
 		"permissionDecision":       "deny",
-		"permissionDecisionReason": outcome.denyReason("Copilot auto-approves ask (github/copilot-cli#3590)"),
+		"permissionDecisionReason": denyReason(outcome, "Copilot auto-approves ask (github/copilot-cli#3590)"),
 	})
 	// Copilot merges the stdout JSON into the exit-2 deny (docs/COPILOT.md).
 	return 2
