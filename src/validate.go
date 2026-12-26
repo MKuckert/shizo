@@ -65,12 +65,20 @@ func runValidate(c *cli, args []string) int {
 		case err != nil:
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
 		case t.project:
-			findings = append(findings, validateFile(t.file, string(data), projectScope(installedGlobal(), t.file))...)
+			findings = append(findings, validateProject(t.file, string(data))...)
 		default:
 			findings = append(findings, validateFile(t.file, string(data), tierScope{})...)
 		}
 	}
 	return report(c.stdout, findings)
+}
+
+func validateProject(file, content string) []finding {
+	sc := projectScope(installedGlobal(), file)
+	if err := checkSize(content, sc); err != nil {
+		return []finding{{file, 0, levelError, err.Error()}}
+	}
+	return validateFile(file, content, sc)
 }
 
 func validateFile(file, content string, sc tierScope) []finding {
@@ -177,7 +185,7 @@ func lintOverrides(cfg, global *config, add func(r rule, lvl level, msg string))
 
 func (c *config) blockingRule(r rule, global *config) *rule {
 	for _, g := range slices.Concat(global.rules[verbDeny], global.rules[verbAsk]) {
-		lifted := slices.ContainsFunc(c.overrides[overrideID(g)].by, func(e rule) bool { return r.tokens[0].kind == tokANY || overlaps(e, r) })
+		lifted := slices.ContainsFunc(c.overrides[overrideID(g)].by, func(e rule) bool { return overlaps(e, r) })
 		blocks := covers(g, r) || denyShadows(r, g) || g.key() == r.key()
 		if blocks && !lifted && strictness[g.action] > strictness[r.action] {
 			return &g

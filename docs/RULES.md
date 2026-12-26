@@ -39,7 +39,7 @@ deny  STDIN python3 ANY
 A project tier can allow what would otherwise ask, and it can ask or deny more, up to
 [every unmatched command](#unattended-projects). A global ask or deny gives way only to a
 project rule that [lies within it](#project-overrides). If a tier can't be read or contains
-a malformed line, every command is denied.
+a malformed line, or a project tier is larger than 256 KiB, every command is denied.
 
 The project directory is where the [session was started](ARCHITECTURE.md#assumptions).
 Its `.shizo` applies for the whole session, even after a `cd` or in a git worktree

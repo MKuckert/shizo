@@ -287,3 +287,15 @@ func TestReasonWordInDirective(t *testing.T) {
 		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.trusted, cfg.ignored)
 	}
 }
+
+func TestProjectTierSizeLimit(t *testing.T) {
+	const rule = "allow ls ANY\n"
+	fits := rule + strings.Repeat("#", maxProjectTier-len(rule))
+	f := newFixture(t).install("sandbox nono\n", fits)
+	f.loads()
+	f.write(false, fits+"#")
+	const reason = "project rules are larger than 256 KiB"
+	f.denies(reason)
+	f.run(1, "", reason, "attest")
+	f.run(1, "error: "+reason, "", "validate", "--project", ".shizo")
+}

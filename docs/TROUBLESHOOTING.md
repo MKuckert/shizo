@@ -15,6 +15,7 @@ shizo test --assume-sandboxed 'git push'
 | `sandbox nono requires a non-root user` | Run the harness as a normal user. |
 | `… rules unreadable` | Create the file, or grant read access in the sandbox. |
 | `malformed rule line`, `directive after rules`, `duplicate …`, `unknown directive`, `default must be deny`, `default belongs in the project's .shizo` | Run `shizo validate`, fix the line, and attest again. |
+| `project rules are larger than 256 KiB` | Shorten the project's `.shizo`, and attest it again. |
 | `… rules not attested`, `… rules changed since attestation` | Review `shizo attest --diff`, then run `shizo attest`. Add `--global` to both for the global rules. |
 | `… attestation schema/norm-version mismatch` | shizo's format has changed. Attest again. |
 | `PATH (trust-dir subset) changed` | The harness starts with other trusted `PATH` entries than you approved. Review `shizo attest --diff --global`, then run `shizo attest --global` with the same `PATH`. |

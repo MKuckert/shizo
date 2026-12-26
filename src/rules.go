@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -117,7 +118,7 @@ func loadTiers(globalPath, projectPath, root string) (*config, error) {
 
 	var project *config
 	if projectPath != "" {
-		data, err := os.ReadFile(projectPath)
+		data, err := readProjectTier(projectPath)
 		switch {
 		case os.IsNotExist(err):
 		case err != nil:
@@ -138,6 +139,24 @@ func loadTiers(globalPath, projectPath, root string) (*config, error) {
 		global.merge(project)
 	}
 	return global, nil
+}
+
+const maxProjectTier = 256 << 10
+
+func readProjectTier(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, maxProjectTier+1))
+}
+
+func checkSize(content string, sc tierScope) error {
+	if sc.project && len(content) > maxProjectTier {
+		return fmt.Errorf("project rules are larger than %d KiB", maxProjectTier>>10)
+	}
+	return nil
 }
 
 func (c *config) merge(project *config) {
@@ -161,6 +180,9 @@ func insideFence(dir, baseDir string) bool {
 var errNoSandbox = errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 
 func parseTier(content string, sc tierScope) (*config, error) {
+	if err := checkSize(content, sc); err != nil {
+		return nil, err
+	}
 	cfg := newConfig()
 	cfg.project = sc.project
 	for _, line := range strings.Split(content, "\n") {

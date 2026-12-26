@@ -91,6 +91,10 @@ func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
 func overlaps(have, opt rule) bool {
 	words, haveOpen, _ := ruleShape(have)
 	argv, open, _ := ruleShape(opt)
+	if len(argv) == 0 {
+		tailMayReachCommand := len(words) < len(opt.tokens)
+		return haveOpen || tailMayReachCommand || matchRule(words, words[0], true, opt)
+	}
 	resolved := argv[0]
 	if len(words) > 0 && matchCmdToken(resolved, words[0]) {
 		resolved = words[0]

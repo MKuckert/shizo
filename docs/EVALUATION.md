@@ -26,7 +26,8 @@ name each one that was denied.
 2. **Load policy.** The global tier is required, the project tier optional. The latter
    is read from the session's [project directory](ARCHITECTURE.md#assumptions), not from
    the command's `cwd`; a project directory that is missing or not absolute denies. So
-   does any tier that is unreadable or malformed. Under `sandbox nono`, each tier must
+   does any tier that is unreadable or malformed, and a project tier above 256 KiB, whose
+   evaluation could outlast the [harness's timeout](ARCHITECTURE.md#harnesses). Under `sandbox nono`, each tier must
    match its [attestation](ATTESTATION.md), and the trusted `PATH` entries must match
    the approved ones.
 3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE` and a non-root user. Only
