@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func newHook(t *testing.T, global, project string) *fixture {
@@ -20,11 +22,11 @@ func newHook(t *testing.T, global, project string) *fixture {
 		sandbox, capFile = "dangerously-none", ""
 	}
 	f := newFixture(t).install("sandbox "+sandbox+"\ntrust $BIN\n"+global, project)
-	f.exe("git")
-	swap(t, &hookRootFn, func() string { return f.root })
-	records, _ := filepath.Glob(filepath.Join(attestDirIn(f.root), "*"))
-	chmod(t, 0o444, records...)
-	chmod(t, 0o555, attestDirIn(f.root), f.root)
+	f.Exe("git")
+	testenv.Swap(t, &hookRootFn, func() string { return f.Root })
+	records, _ := filepath.Glob(filepath.Join(attestDirIn(f.Root), "*"))
+	testenv.Chmod(t, 0o444, records...)
+	testenv.Chmod(t, 0o555, attestDirIn(f.Root), f.Root)
 	t.Setenv("NONO_CAP_FILE", capFile)
 	return f
 }
@@ -220,7 +222,7 @@ func TestHookEndToEnd(t *testing.T) {
 
 func TestHookAutomode(t *testing.T) {
 	f := newHook(t, "returntype automode\nallow git status ANY\nask rm HAS -rf\nallow rm ANY\ndeny git push ANY\n", "")
-	f.exe("rm")
+	f.Exe("rm")
 	for command, want := range map[string]string{"git status": "allow", "git log": "", "git push": "deny", "rm -rf /tmp/x": "ask"} {
 		if got := f.hook(claudeHarness{}, hookPayload(t, command, "/tmp", "")); got.decision != want || want == "" && (got.raw != "defer" || got.rc != 0) {
 			t.Errorf("%s: %+v, want %q", command, got, want)
@@ -236,15 +238,15 @@ func TestHookDefaultDeny(t *testing.T) {
 			rc   int
 			asks string
 		}{{claudeHarness{}, 2, "ask"}, {codexHarness{}, 0, "deny"}, {copilotHarness{}, 2, "deny"}} {
-			got := f.hook(c.h, hookPayload(t, "git fetch", f.proj, f.proj))
+			got := f.hook(c.h, hookPayload(t, "git fetch", f.Proj, f.Proj))
 			if got.rc != c.rc || got.decision != "deny" || !strings.HasPrefix(got.reason, "no rule matches: git fetch — this project denies") {
 				t.Errorf("%T, %s, unmatched: %+v", c.h, mode, got)
 			}
-			if got := f.hook(c.h, hookPayload(t, "git push", f.proj, f.proj)); got.decision != c.asks {
+			if got := f.hook(c.h, hookPayload(t, "git push", f.Proj, f.Proj)); got.decision != c.asks {
 				t.Errorf("%T, %s, ask rule: %+v", c.h, mode, got)
 			}
 		}
-		view := `{"toolName":"view","toolArgs":{"file_path":"/x"},"cwd":"` + f.proj + `"}`
+		view := `{"toolName":"view","toolArgs":{"file_path":"/x"},"cwd":"` + f.Proj + `"}`
 		if got := f.hook(copilotHarness{}, view); got.rc != 0 || got.raw != "" {
 			t.Errorf("%s: a tool without a policy must defer: %+v", mode, got)
 		}
@@ -254,13 +256,13 @@ func TestHookDefaultDeny(t *testing.T) {
 func TestHookPreflightDenies(t *testing.T) {
 	for name, breakIt := range map[string]func(f *fixture){
 		"no home directory": func(f *fixture) {
-			swap(f.T, &hookRootFn, func() string { return "" })
-			writeFile(f.T, f.proj, "global/rules", f.expand("sandbox dangerously-none\ntrust $BIN\nallow git ANY\n"))
+			testenv.Swap(f.T, &hookRootFn, func() string { return "" })
+			testenv.WriteFile(f.T, f.Proj, "global/rules", f.Expand("sandbox dangerously-none\ntrust $BIN\nallow git ANY\n"))
 		},
-		"no log directory": func(f *fixture) { f.Setenv("HOME", writeFile(f.T, f.TempDir(), "home", "x")) },
+		"no log directory": func(f *fixture) { f.Setenv("HOME", testenv.WriteFile(f.T, f.TempDir(), "home", "x")) },
 		"writable store": func(f *fixture) {
-			skipIfRoot(f.T)
-			chmod(f.T, 0o755, attestDirIn(f.root))
+			testenv.NeedsNonRoot(f.T)
+			testenv.Chmod(f.T, 0o755, attestDirIn(f.Root))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -305,9 +307,9 @@ func TestProjectDirSource(t *testing.T) {
 func TestProjectTierFollowsProjectDir(t *testing.T) {
 	f := newHook(t, "allow git log ANY\nallow git status ANY\n", "deny git log ANY\n")
 	other := t.TempDir()
-	cwds := []string{f.proj, filepath.Join(f.proj, "src"), filepath.Join(f.proj, ".claude", "worktrees", "x"), t.TempDir()}
+	cwds := []string{f.Proj, filepath.Join(f.Proj, "src"), filepath.Join(f.Proj, ".claude", "worktrees", "x"), t.TempDir()}
 	for _, cwd := range cwds[1:] {
-		writeFile(t, cwd, ".shizo", "deny git status ANY\nallow git fetch ANY\n")
+		testenv.WriteFile(t, cwd, ".shizo", "deny git status ANY\nallow git fetch ANY\n")
 	}
 	for _, h := range []struct {
 		name    string
@@ -315,9 +317,9 @@ func TestProjectTierFollowsProjectDir(t *testing.T) {
 		env, wd string
 		sent    string
 	}{
-		{"claude", claudeHarness{}, f.proj, other, ""},
-		{"pi and opencode", claudeHarness{}, other, other, f.proj},
-		{"codex", codexHarness{}, other, f.proj, ""},
+		{"claude", claudeHarness{}, f.Proj, other, ""},
+		{"pi and opencode", claudeHarness{}, other, other, f.Proj},
+		{"codex", codexHarness{}, other, f.Proj, ""},
 	} {
 		t.Setenv("CLAUDE_PROJECT_DIR", h.env)
 		t.Chdir(h.wd)
@@ -336,24 +338,24 @@ func TestProjectTierFollowsProjectDir(t *testing.T) {
 
 	t.Setenv("CLAUDE_PROJECT_DIR", other)
 	t.Chdir(other)
-	if got := f.hook(copilotHarness{}, hookPayload(t, "git log", f.proj, "")); got.reason != "denied by rule: deny git log ANY" {
+	if got := f.hook(copilotHarness{}, hookPayload(t, "git log", f.Proj, "")); got.reason != "denied by rule: deny git log ANY" {
 		t.Errorf("copilot: %+v", got)
 	}
 }
 
 func TestCwdKeepsItsJobs(t *testing.T) {
 	f := newHook(t, "project-trust under-cwd\nallow git status ANY\nallow tool ANY\n", "trust bin\ntrust src/tools\n")
-	src := filepath.Join(f.proj, "src")
+	src := filepath.Join(f.Proj, "src")
 	for _, d := range []string{"bin", "src/bin", "src/tools"} {
-		mkExe(t, filepath.Join(f.proj, d), "tool")
+		testenv.WriteExe(t, filepath.Join(f.Proj, d), "tool")
 	}
 	const outsideTmp = "/work/proj"
 	for _, c := range []struct{ command, cwd, projectDir, want string }{
-		{"bin/tool", f.proj, f.proj, "allow"},
-		{f.proj + "/bin/tool", src, f.proj, "allow"},
-		{"bin/tool", src, f.proj, "deny"},
-		{"tools/tool", src, f.proj, "allow"},
-		{"src/tools/tool", src, f.proj, "deny"},
+		{"bin/tool", f.Proj, f.Proj, "allow"},
+		{f.Proj + "/bin/tool", src, f.Proj, "allow"},
+		{"bin/tool", src, f.Proj, "deny"},
+		{"tools/tool", src, f.Proj, "allow"},
+		{"src/tools/tool", src, f.Proj, "deny"},
 		{"git status > out", outsideTmp + "/src", outsideTmp, "allow"},
 		{"git status > " + outsideTmp + "/out", outsideTmp + "/src", outsideTmp, "deny"},
 		{"git status > ../out", outsideTmp + "/src", outsideTmp, "deny"},
@@ -403,7 +405,7 @@ func TestUnusableProjectDirDenies(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err := os.Getwd()
-		needs(t, err != nil, "this system still resolves a deleted directory")
+		testenv.Needs(t, err != nil, "this system still resolves a deleted directory")
 		got := f.hook(codexHarness{}, fmt.Sprintf(payload, cwd))
 		if got.rc != 0 || got.decision != "deny" || !strings.Contains(got.reason, "project directory") {
 			t.Errorf("%+v, want rc 0 and a deny naming the project directory", got)

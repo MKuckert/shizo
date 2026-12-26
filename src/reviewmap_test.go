@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 // Not `low` entries in .reviewmap.json, because Review Map calls every file it
@@ -37,6 +39,7 @@ var unmarked = []string{
 	"/src/install.go",
 	"/src/install_skill.go",
 	"/src/terminal_*.go",
+	"/src/testenv/",
 	"/src/test.go",
 	"/src/validate.go",
 }
@@ -79,7 +82,7 @@ func TestMapGlob(t *testing.T) {
 
 func TestReviewMapCoversEveryFile(t *testing.T) {
 	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
-	needs(t, err == nil, "not a git checkout")
+	testenv.Needs(t, err == nil, "not a git checkout")
 	files := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 
 	data, err := os.ReadFile("../.reviewmap.json")

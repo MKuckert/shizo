@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func (f *fixture) record(global bool) attestRecord {
@@ -14,19 +17,6 @@ func (f *fixture) record(global bool) attestRecord {
 		f.Fatal(err)
 	}
 	return rec
-}
-
-func (f *fixture) tamper(global bool, field, value string) {
-	f.Helper()
-	rec := f.record(global)
-	if field == "rules" {
-		rec.rules = strings.Split(f.expand(value), "\n")
-	} else {
-		rec.fields[field] = value
-	}
-	if err := writeAttestRecord(f.tier(global).recordPath(), rec); err != nil {
-		f.Fatal(err)
-	}
 }
 
 func TestAttestRecordRoundTrip(t *testing.T) {
@@ -49,7 +39,7 @@ func TestAttestRecordRoundTrip(t *testing.T) {
 			t.Errorf("field %q: got %q, want %q", k, got.fields[k], v)
 		}
 	}
-	if data := readFile(t, path); !strings.Contains(data, "\nrules\nallow git status ANY\n") {
+	if data := testenv.ReadFile(t, path); !strings.Contains(data, "\nrules\nallow git status ANY\n") {
 		t.Errorf("advisory rules block missing from record:\n%s", data)
 	}
 }
@@ -67,21 +57,21 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 		{"global not attested", func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, "run `shizo attest --global`"},
 		{"project not attested", func(f *fixture) { os.Remove(f.tier(false).recordPath()) }, "run `shizo attest`"},
 		{"no project tier", func(f *fixture) { os.Remove(f.tier(false).path) }, ""},
-		{"global rule added", func(f *fixture) { f.write(true, global+"allow git push ANY\n") }, globalChanged},
-		{"global reason changed", func(f *fixture) { f.write(true, strings.Replace(global, "ask first", "just do it", 1)) }, globalChanged},
-		{"global reason dropped", func(f *fixture) { f.write(true, strings.Replace(global, ` reason "ask first"`, "", 1)) }, globalChanged},
-		{"project rule added", func(f *fixture) { f.write(false, project+"allow rm ANY\n") }, projectChanged},
-		{"project reason changed", func(f *fixture) { f.write(false, strings.Replace(project, "check", "ignore", 1)) }, projectChanged},
-		{"project trust added", func(f *fixture) { f.write(false, project+"trust node_modules/.bin\n") }, projectChanged},
-		{"default deny added", func(f *fixture) { f.write(false, "default deny\n"+project) }, projectChanged},
+		{"global rule added", func(f *fixture) { f.WriteTier(true, global+"allow git push ANY\n") }, globalChanged},
+		{"global reason changed", func(f *fixture) { f.WriteTier(true, strings.Replace(global, "ask first", "just do it", 1)) }, globalChanged},
+		{"global reason dropped", func(f *fixture) { f.WriteTier(true, strings.Replace(global, ` reason "ask first"`, "", 1)) }, globalChanged},
+		{"project rule added", func(f *fixture) { f.WriteTier(false, project+"allow rm ANY\n") }, projectChanged},
+		{"project reason changed", func(f *fixture) { f.WriteTier(false, strings.Replace(project, "check", "ignore", 1)) }, projectChanged},
+		{"project trust added", func(f *fixture) { f.WriteTier(false, project+"trust node_modules/.bin\n") }, projectChanged},
+		{"default deny added", func(f *fixture) { f.WriteTier(false, "default deny\n"+project) }, projectChanged},
 		{"default deny removed", func(f *fixture) {
 			f.install("", "default deny\n"+project)
 			f.loads()
-			f.write(false, project)
+			f.WriteTier(false, project)
 		}, projectChanged},
-		{"ignored project trust added", func(f *fixture) { f.write(false, project+"trust /tmp/evil\n") }, ""},
-		{"norm-version", func(f *fixture) { f.tamper(true, "norm-version", "999") }, "mismatch — re-attest"},
-		{"schema", func(f *fixture) { f.tamper(false, "schema", "999") }, "mismatch — re-attest"},
+		{"ignored project trust added", func(f *fixture) { f.WriteTier(false, project+"trust /tmp/evil\n") }, ""},
+		{"norm-version", func(f *fixture) { f.TamperRecord(f.tier(true).recordPath(), "norm-version", "999") }, "mismatch — re-attest"},
+		{"schema", func(f *fixture) { f.TamperRecord(f.tier(false).recordPath(), "schema", "999") }, "mismatch — re-attest"},
 		{"PATH drift", func(f *fixture) { f.Setenv("PATH", "/nowhere") }, "PATH (trust-dir subset) changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -98,16 +88,16 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 
 func TestDangerouslyNoneSkipsAttestation(t *testing.T) {
 	f := newFixture(t)
-	f.write(true, "sandbox dangerously-none\nallow git status ANY\n")
+	f.WriteTier(true, "sandbox dangerously-none\nallow git status ANY\n")
 	f.loads()
 }
 
 func TestProbeStoreReadOnly(t *testing.T) {
-	skipIfRoot(t)
+	testenv.NeedsNonRoot(t)
 	store := func(record bool) string {
 		dir := filepath.Join(t.TempDir(), "attestations")
 		if record {
-			writeFile(t, dir, "global.attest", "schema 1\n")
+			testenv.WriteFile(t, dir, "global.attest", "schema 1\n")
 		} else if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -122,15 +112,34 @@ func TestProbeStoreReadOnly(t *testing.T) {
 	check(filepath.Join(t.TempDir(), "nope"), false, "cannot read")
 	check(store(true), false, "overwrite succeeded")
 	mixed := store(true)
-	chmod(t, 0o444, writeFile(t, mixed, ".note", ""))
+	testenv.Chmod(t, 0o444, testenv.WriteFile(t, mixed, ".note", ""))
 	check(mixed, false, "overwrite succeeded")
 	empty := store(false)
 	check(empty, false, "create succeeded")
-	chmod(t, 0o555, empty)
+	testenv.Chmod(t, 0o555, empty)
 	check(empty, false, "parent is writable")
 	locked := store(true)
-	chmod(t, 0o444, filepath.Join(locked, "global.attest"))
+	testenv.Chmod(t, 0o444, filepath.Join(locked, "global.attest"))
 	check(locked, false, "create succeeded")
-	chmod(t, 0o555, locked, filepath.Dir(locked))
+	testenv.Chmod(t, 0o555, locked, filepath.Dir(locked))
 	check(locked, true, "")
+}
+
+func TestProbeStoreSparesLinkedFile(t *testing.T) {
+	victim := testenv.WriteFile(t, t.TempDir(), "victim", "keep")
+	for _, name := range []string{"attestations/.probe-create", ".probe-parent"} {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "attestations"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, filepath.Join(root, fmt.Sprintf("%s-%d", name, os.Getpid()))); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := probeStoreReadOnly(filepath.Join(root, "attestations")); ok {
+			t.Errorf("%s: a writable store must not pass", name)
+		}
+	}
+	if got := testenv.ReadFile(t, victim); got != "keep" {
+		t.Errorf("a probe changed the linked file to %q", got)
+	}
 }

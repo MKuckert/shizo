@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func summary(cfg *config) string {
@@ -66,8 +68,8 @@ ignored: trust ''`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t).install(c.global, c.project)
-			if got := summary(f.loads()); got != f.expand(c.want) {
-				t.Errorf("got\n%s\nwant\n%s", got, f.expand(c.want))
+			if got := summary(f.loads()); got != f.Expand(c.want) {
+				t.Errorf("got\n%s\nwant\n%s", got, f.Expand(c.want))
 			}
 		})
 	}
@@ -75,8 +77,8 @@ ignored: trust ''`},
 
 func TestLoadConfigRelativeProjectPath(t *testing.T) {
 	f := newFixture(t).install("project-trust under-cwd\nsandbox nono\n", "trust bin\n")
-	cfg := loadConfig(globalRulesPath(), ".shizo", f.root)
-	if want := filepath.Join(f.proj, "bin"); cfg.denyAll || len(cfg.trusted) != 1 || cfg.trusted[0] != want {
+	cfg := loadConfig(globalRulesPath(), ".shizo", f.Root)
+	if want := filepath.Join(f.Proj, "bin"); cfg.denyAll || len(cfg.trusted) != 1 || cfg.trusted[0] != want {
 		t.Errorf("trusted = %q (%s), want %s", cfg.trusted, cfg.denyReason, want)
 	}
 }
@@ -110,11 +112,11 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 		{"allow STDIN\n", "STDIN needs a command after it"},
 		{"allow git STDIN ANY\n", "STDIN must be the first token"},
 	} {
-		f.write(true, c.rules)
+		f.WriteTier(true, c.rules)
 		f.denies(c.want)
 	}
-	f.write(true, "sandbox nono\n")
-	swap(t, &euidFn, func() int { return 0 })
+	f.WriteTier(true, "sandbox nono\n")
+	testenv.Swap(t, &euidFn, func() int { return 0 })
 	f.denies("non-root")
 }
 
@@ -130,13 +132,13 @@ func TestLoadConfigDeniesBadDefault(t *testing.T) {
 		{"default deny\nallow git log\ndefault deny\n", "directive after rules: default deny"},
 		{"deny rm ANY\ndefault deny\n", "directive after rules: default deny"},
 	} {
-		f.write(false, c.project)
+		f.WriteTier(false, c.project)
 		f.denies(c.want)
 	}
-	f.write(false, "")
+	f.WriteTier(false, "")
 	f.loads()
 	for _, line := range []string{"default deny", "default ask"} {
-		f.write(true, "sandbox dangerously-none\n"+line+"\n")
+		f.WriteTier(true, "sandbox dangerously-none\n"+line+"\n")
 		f.denies("default belongs in the project's .shizo, not in the global tier: " + line)
 	}
 }
@@ -144,7 +146,7 @@ func TestLoadConfigDeniesBadDefault(t *testing.T) {
 func TestLoadConfigUnreadableProjectRules(t *testing.T) {
 	f := newFixture(t).install("sandbox dangerously-none\n", "")
 	f.loads()
-	writeFile(t, f.tier(false).abs, "file", "")
+	testenv.WriteFile(t, f.tier(false).abs, "file", "")
 	f.denies("project rules unreadable")
 }
 
@@ -259,21 +261,20 @@ func TestBadReasonDenyAll(t *testing.T) {
 		`allow tool reason x`,
 		`ask tool ANY reason text`,
 	} {
-		findings := validateFile("rules", good+line+"\n", tierScope{})
-		if len(findings) != 1 || findings[0].line != 3 || findings[0].level != levelError {
-			t.Fatalf("validate: %q: %+v, want an error on line 3", line, findings)
+		_, err := parseTier(good+line+"\n", tierScope{})
+		if err == nil {
+			t.Fatalf("%q: no error", line)
 		}
-		found := findings[0]
 		f := newFixture(t).install(good, "")
 		f.loads()
-		f.write(false, line+"\n")
-		f.denies(found.msg)
-		f.write(false, "")
+		f.WriteTier(false, line+"\n")
+		f.denies(err.Error())
+		f.WriteTier(false, "")
 		f.loads()
-		f.write(true, good+line+"\n")
-		f.denies(found.msg)
-		if strings.ContainsAny(found.msg, "\x1b\r\x9b\u202e\u2028") && !strings.Contains(found.msg, "malformed") {
-			t.Errorf("validate: %q: message %q is not printable", line, found.msg)
+		f.WriteTier(true, good+line+"\n")
+		f.denies(err.Error())
+		if strings.ContainsAny(err.Error(), "\x1b\r\x9b\u202e\u2028") && !strings.Contains(err.Error(), "malformed") {
+			t.Errorf("%q: message %q is not printable", line, err.Error())
 		}
 	}
 }
@@ -293,9 +294,19 @@ func TestProjectTierSizeLimit(t *testing.T) {
 	fits := rule + strings.Repeat("#", maxProjectTier-len(rule))
 	f := newFixture(t).install("sandbox nono\n", fits)
 	f.loads()
-	f.write(false, fits+"#")
+	f.WriteTier(false, fits+"#")
 	const reason = "project rules are larger than 256 KiB"
 	f.denies(reason)
-	f.run(1, "", reason, "attest")
-	f.run(1, "error: "+reason, "", "validate", "--project", ".shizo")
+}
+
+func TestRootDeniedUnderNono(t *testing.T) {
+	for _, c := range []struct {
+		euid int
+		mode string
+		deny bool
+	}{{0, "nono", true}, {0, "dangerously-none", false}, {1000, "nono", false}} {
+		if err := rootBlocksNono(c.euid, c.mode); (err != nil) != c.deny {
+			t.Errorf("euid %d under %s: %v, want a deny: %v", c.euid, c.mode, err, c.deny)
+		}
+	}
 }

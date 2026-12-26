@@ -134,26 +134,26 @@ func TestRunAttestDiff(t *testing.T) {
 		errPart string
 	}{
 		{name: "unchanged"},
-		{name: "changed", rc: 1, change: func(f *fixture) { f.write(false, "deny git push ANY\nallow rm ANY\n") },
+		{name: "changed", rc: 1, change: func(f *fixture) { f.WriteTier(false, "deny git push ANY\nallow rm ANY\n") },
 			out: "- allow \"git\" \"status\" ANY\n+ allow \"rm\" ANY\n"},
 		{name: "PATH drift", rc: 1, change: func(f *fixture) { f.Setenv("PATH", "") }, out: pathDrift},
 		{name: "global unattested", rc: 1, change: func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, errPart: "global"},
 		{name: "trust", rc: 1, change: func(f *fixture) {
-			f.write(false, "trust node_modules/.bin\ntrust 'bin\r\x1b[2K'\ndeny git push ANY\nallow git status ANY\n")
+			f.WriteTier(false, "trust node_modules/.bin\ntrust 'bin\r\x1b[2K'\ndeny git push ANY\nallow git status ANY\n")
 		}, out: "+ trust \"$PROJ/bin\\r\\x1b[2K\"\n+ trust \"$PROJ/node_modules/.bin\"\n"},
 		{name: "no record", rc: 1, change: func(f *fixture) {
-			f.write(false, "deny git push ANY\n")
+			f.WriteTier(false, "deny git push ANY\n")
 			os.Remove(f.tier(false).recordPath())
 		}, out: "+ deny \"git\" \"push\" ANY\n", errPart: ""},
 		{name: "global, in the sandbox", args: "--global", change: func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/tmp/cap") }},
 		{name: "global PATH drift", args: "--global", rc: 1, change: func(f *fixture) { f.Setenv("PATH", "") }, out: pathDrift},
 		{name: "tampered rules", rc: 1, change: func(f *fixture) {
-			f.write(false, "allow rm ANY\n")
-			f.tamper(false, "rules", `allow "rm" ANY`)
+			f.WriteTier(false, "allow rm ANY\n")
+			f.TamperRecord(f.tier(false).recordPath(), "rules", `allow "rm" ANY`)
 		}, errPart: "does not match its hash"},
-		{name: "old format", rc: 1, change: func(f *fixture) { f.tamper(false, "norm-version", "1") }, errPart: "may differ only in format"},
+		{name: "old format", rc: 1, change: func(f *fixture) { f.TamperRecord(f.tier(false).recordPath(), "norm-version", "1") }, errPart: "may differ only in format"},
 		{name: "unreadable", args: "/no/such/file", rc: 2},
-		{name: "malformed", rc: 2, change: func(f *fixture) { f.write(false, "wat is this\n") }},
+		{name: "malformed", rc: 2, change: func(f *fixture) { f.WriteTier(false, "wat is this\n") }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t).install("sandbox nono\nproject-trust under-cwd\ntrust $BIN\n", "deny git push ANY\nallow git status ANY\n")
@@ -164,8 +164,8 @@ func TestRunAttestDiff(t *testing.T) {
 				c.args = f.tier(false).abs
 			}
 			f.run(c.rc, "", c.errPart, "attest", "--diff", c.args)
-			if !strings.HasSuffix(f.out, f.expand(c.out)) {
-				t.Errorf("output:\n%s\nwant suffix:\n%s", f.out, f.expand(c.out))
+			if !strings.HasSuffix(f.out, f.Expand(c.out)) {
+				t.Errorf("output:\n%s\nwant suffix:\n%s", f.out, f.Expand(c.out))
 			}
 			if c.name == "no record" && !strings.Contains(f.out, "no attestation record") {
 				t.Errorf("missing the hint: %s", f.out)

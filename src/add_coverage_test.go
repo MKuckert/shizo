@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func TestAssess(t *testing.T) {
@@ -126,10 +128,12 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 	rng := rand.New(rand.NewPCG(27, 1))
 	pick := func(from []string) string { return from[rng.IntN(len(from))] }
 	binA, binB := t.TempDir(), t.TempDir()
-	mkExe(t, binA, "git")
-	mkExe(t, binA, "npm")
-	mkExe(t, binB, "git")
-	env := environ{path: binA + ":" + binB, sandboxed: true}
+	testenv.WriteExe(t, binA, "git")
+	testenv.WriteExe(t, binA, "npm")
+	testenv.WriteExe(t, binB, "git")
+	t.Setenv("PATH", binA+":"+binB)
+	t.Setenv("NONO_CAP_FILE", "")
+	env := addEnviron()
 	names := []string{"git", "git", "npm", binA + "/git", binB + "/git"}
 	words := []string{"push", "git", "-f", "-rf", "-r", "--x", "--x=1", "--x=1=2", "--x=2", "-f=1"}
 	some := func(n int) (out []string) {

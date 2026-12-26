@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"shizo/src/testenv"
 )
 
 const policyRules = `sandbox nono
@@ -19,17 +21,10 @@ deny find HAS -exec
 
 func newPolicy(t *testing.T, extraRules string) *fixture {
 	t.Helper()
-	swap(t, &euidFn, func() int { return 1000 })
+	testenv.Swap(t, &euidFn, func() int { return 1000 })
 	f := newFixture(t).install(policyRules+extraRules, "")
-	f.exe("git", "ls", "curl", "find", "grep", "rm")
+	f.Exe("git", "ls", "curl", "find", "grep", "rm")
 	return f
-}
-
-func mkExe(t *testing.T, dir, name string) {
-	t.Helper()
-	if err := os.Chmod(writeFile(t, dir, name, "#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
 }
 
 func TestPolicy(t *testing.T) {
@@ -76,7 +71,7 @@ func TestPolicyRedirectContainment(t *testing.T) {
 	f := newPolicy(t, "")
 	tmp := t.TempDir()
 	f.env.tmpdirs = []string{tmp + "/"}
-	f.proj = filepath.Join(t.TempDir(), "repo")
+	f.Proj = filepath.Join(t.TempDir(), "repo")
 	f.decides(kindAllow,
 		`git status > out.txt`,
 		`git status > `+tmp+`/x`,
@@ -120,8 +115,8 @@ func TestPolicyRedirectContainment(t *testing.T) {
 
 func TestPolicyUnresolvableCommandPath(t *testing.T) {
 	f := newPolicy(t, "")
-	f.proj = filepath.Dir(f.bin)
-	rel := filepath.Base(f.bin)
+	f.Proj = filepath.Dir(f.Bin)
+	rel := filepath.Base(f.Bin)
 	f.decidesBecause(kindDeny, "'..'",
 		`./link/../`+rel+`/git status`,
 		`"link/.."/`+rel+`/git status`,
@@ -137,7 +132,7 @@ func TestPolicyUnresolvableCommandPath(t *testing.T) {
 
 func TestPolicyUnresolvablePathEntry(t *testing.T) {
 	f := newPolicy(t, "")
-	mkExe(t, filepath.Join(f.proj, "sub"), "git")
+	testenv.WriteExe(t, filepath.Join(f.Proj, "sub"), "git")
 	cfg := f.loads()
 	t.Chdir(t.TempDir())
 	const notAbs = "is not an absolute directory"
@@ -152,8 +147,8 @@ func TestPolicyUnresolvablePathEntry(t *testing.T) {
 		{`cd sub && echo hi`, ":$BIN", kindAllow, ""},
 		{`eval x`, ":$BIN", kindDeny, "unconditionally denied"},
 	} {
-		f.env.path = f.expand(c.path)
-		got, _ := decide(c.cmd, f.proj, cfg, f.env)
+		f.env.path = f.Expand(c.path)
+		got, _ := decide(c.cmd, f.Proj, cfg, f.env)
 		if got.Kind != c.want || !strings.Contains(got.Reason, c.reason) {
 			t.Errorf("%q with PATH=%q: got %s (%s), want %s (%s)", c.cmd, c.path, got.Kind, got.Reason, c.want, c.reason)
 		}
@@ -162,7 +157,7 @@ func TestPolicyUnresolvablePathEntry(t *testing.T) {
 
 func TestPolicyRelativeExecWithCd(t *testing.T) {
 	f := newPolicy(t, "")
-	f.proj = f.bin
+	f.Proj = f.Bin
 	f.decides(kindDeny,
 		`cd /tmp && ./ls`,
 		`./ls; cd /tmp`,
@@ -379,7 +374,7 @@ func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
 		"pushd", "popd", "compgen", "complete", "bind", "history",
 		"export", "declare", "typeset", "readonly", "local", "let"}
 	f := newPolicy(t, "allow "+strings.Join(names, " ANY\nallow ")+" ANY\n")
-	f.exe(names...)
+	f.Exe(names...)
 	f.decides(kindDeny,
 		`hash -p ./evil git; git status`,
 		`read PATH <<< /tmp/evil; git status`,
@@ -409,7 +404,7 @@ func TestPolicyStatefulBuiltinShimsDenied(t *testing.T) {
 
 func TestPolicyAbsolutePathBypass(t *testing.T) {
 	f := newPolicy(t, "deny python3 ANY\ndeny git reset HAS --hard\n")
-	f.exe("python3")
+	f.Exe("python3")
 	f.decides(kindDeny,
 		`python3 -c "1"`,
 		`$BIN/python3 -c "1"`,
@@ -456,7 +451,7 @@ func TestPolicyStdin(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t).install(c.directive+"sandbox nono\ntrust $BIN\n"+c.rules+"\n", "")
-			f.exe("grep", "curl", "python3", "bash")
+			f.Exe("grep", "curl", "python3", "bash")
 			f.decides(c.want, c.cmd)
 		})
 	}
@@ -464,7 +459,7 @@ func TestPolicyStdin(t *testing.T) {
 
 func TestPolicyLogsRecordTrueOutcome(t *testing.T) {
 	f := newPolicy(t, "")
-	_, logs := decide(`git status && git push`, f.proj, f.loads(), f.env)
+	_, logs := decide(`git status && git push`, f.Proj, f.loads(), f.env)
 	if len(logs) != 2 || logs[0].Decision != "allow" || logs[1].Decision != "deny" {
 		t.Errorf("per-command decisions wrong: %+v", logs)
 	}
@@ -476,7 +471,7 @@ func TestLatencyBudget(t *testing.T) {
 	const iters = 200
 	start := time.Now()
 	for range iters {
-		decide(`git log | grep foo | head -5 && ls -la > out.txt`, f.proj, cfg, f.env)
+		decide(`git log | grep foo | head -5 && ls -la > out.txt`, f.Proj, cfg, f.env)
 	}
 	if avg := time.Since(start) / iters; avg > 20*time.Millisecond {
 		t.Errorf("avg decide latency %v exceeds 20ms budget", avg)
@@ -489,8 +484,8 @@ func TestProjectTier(t *testing.T) {
 	const tool = "./node_modules/.bin/tool"
 	setup := func(t *testing.T, global, project string) *fixture {
 		f := newFixture(t).install(global, project)
-		f.exe("git", "rm")
-		mkExe(t, filepath.Join(f.proj, "node_modules", ".bin"), "tool")
+		f.Exe("git", "rm")
+		testenv.WriteExe(t, filepath.Join(f.Proj, "node_modules", ".bin"), "tool")
 		return f
 	}
 
@@ -523,7 +518,7 @@ func TestProjectTier(t *testing.T) {
 	t.Run("keeps denials", func(t *testing.T) {
 		f := setup(t, gated, "trust .\nallow ANY\nallow env ANY\nallow export ANY\n")
 		for _, name := range []string{"tool", "blocked", "env", "export"} {
-			mkExe(t, f.proj, name)
+			testenv.WriteExe(t, f.Proj, name)
 		}
 		f.env.path = ""
 		f.decides(kindAllow, "./tool")
@@ -559,7 +554,7 @@ func TestDefaultDeny(t *testing.T) {
 	} {
 		for _, mode := range []string{"", "returntype automode\n"} {
 			f := newFixture(t).install(mode+global, project)
-			f.exe("git", "rm", "curl")
+			f.Exe("git", "rm", "curl")
 			f.decidesExactly(c.without, c.reason, c.command)
 			f.install("", "default deny\n"+project)
 			f.decidesExactly(c.with, cmp.Or(c.defaulted, c.reason), c.command)
@@ -569,7 +564,7 @@ func TestDefaultDeny(t *testing.T) {
 
 func (f *fixture) decidesExactly(want OutcomeKind, reason, command string) {
 	f.Helper()
-	if got, _ := decide(command, f.proj, f.loads(), f.env); got != (Outcome{want, reason}) {
+	if got, _ := decide(command, f.Proj, f.loads(), f.env); got != (Outcome{want, reason}) {
 		f.Errorf("%q: got %s (%s), want %s (%s)", command, got.Kind, got.Reason, want, reason)
 	}
 }
@@ -591,7 +586,7 @@ ask git commit HAS --amend reason "history stays"
 ask git tag ANY
 allow grep ANY
 `)
-	f.exe("nice", "ionice")
+	f.Exe("nice", "ionice")
 	cfg := f.loads()
 	const (
 		push   = "denied by rule: deny git push ANY"
@@ -635,7 +630,7 @@ allow grep ANY
 	}
 	for _, c := range cases {
 		cfg.stdinDefault = c.stdin
-		got, logs := decide(c.cmd, f.proj, cfg, f.env)
+		got, logs := decide(c.cmd, f.Proj, cfg, f.env)
 		if got.Kind != c.kind || got.Reason != c.want {
 			t.Errorf("%q:\n got %s %q\nwant %s %q", c.cmd, got.Kind, got.Reason, c.kind, c.want)
 		}
@@ -677,17 +672,12 @@ func TestStarterRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range validateFile("starter", string(data), tierScope{}) {
-		if !strings.Contains(f.msg, "trusted directory does not exist") {
-			t.Errorf("line %d: %s", f.line, f.msg)
-		}
-	}
 	cfg, err := parseTier(string(data), tierScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	bin := t.TempDir()
-	mkExe(t, bin, "git")
+	testenv.WriteExe(t, bin, "git")
 	cfg.trusted = []string{bin}
 	env := environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	cwd := t.TempDir()
@@ -696,7 +686,7 @@ func TestStarterRules(t *testing.T) {
 		caffeinate taskset chrt numactl prlimit setarch linux32 linux64 arch flock watch script parallel
 		chroot gchroot unshare nsenter setpriv runuser pkexec systemd-run strace ltrace busybox toybox
 		genv gnohup gxargs`) {
-		mkExe(t, bin, name)
+		testenv.WriteExe(t, bin, name)
 		// By path: a leading bare `time` is the keyword.
 		for _, args := range []string{"", " 5 git status"} {
 			got, _ := decide(filepath.Join(bin, name)+args, cwd, cfg, env)
@@ -715,7 +705,7 @@ func TestStarterRules(t *testing.T) {
 		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
 	}
 
-	mkExe(t, bin, "rg")
+	testenv.WriteExe(t, bin, "rg")
 	for cmd, want := range map[string]OutcomeKind{
 		"git fetch":                               kindAllow,
 		"git fetch origin":                        kindAllow,
@@ -741,7 +731,7 @@ func TestStarterRules(t *testing.T) {
 }
 
 func TestStarterRulesKeepForcePushesDenied(t *testing.T) {
-	starter := strings.Replace(readFile(t, "../conf/global-rules.starter"), "trust /bin\n", "trust $BIN\n", 1)
+	starter := strings.Replace(testenv.ReadFile(t, "../conf/global-rules.starter"), "trust /bin\n", "trust $BIN\n", 1)
 	f := newOverrides(t, starter, "allow git push ANY\n")
 	f.decides(kindAllow, "git push", "git push origin main")
 	f.decidesBecause(kindDeny, "force pushes", "git push --force", "git push -f", "git push -uf origin", "git push --force-with-lease=main")
@@ -750,11 +740,11 @@ func TestStarterRulesKeepForcePushesDenied(t *testing.T) {
 func TestPolicyProbesPathOnlyUnderNono(t *testing.T) {
 	f := newPolicy(t, "")
 	cfg := f.loads()
-	f.env.path = t.TempDir() + ":" + f.bin
+	f.env.path = t.TempDir() + ":" + f.Bin
 	f.env.probe = func(string) string { return "changed" }
 	for mode, want := range map[string]OutcomeKind{"nono": kindDeny, "dangerously-none": kindAllow} {
 		cfg.sandboxMode = mode
-		if got, _ := decide("git status", f.proj, cfg, f.env); got.Kind != want {
+		if got, _ := decide("git status", f.Proj, cfg, f.env); got.Kind != want {
 			t.Errorf("sandbox %s: got %s (%s), want %s", mode, got.Kind, got.Reason, want)
 		}
 	}

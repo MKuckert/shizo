@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	shizo "shizo"
+	"shizo/src/testenv"
 )
 
 func newInstall(t *testing.T) *fixture {
@@ -22,14 +23,14 @@ func newInstall(t *testing.T) *fixture {
 }
 
 func (f *fixture) engine(name string) string {
-	dir := filepath.Join(f.root, name)
-	swap(f.T, &installExe, func() (string, error) { return filepath.Join(dir, "shizo"), nil })
+	dir := filepath.Join(f.Root, name)
+	testenv.Swap(f.T, &installExe, func() (string, error) { return filepath.Join(dir, "shizo"), nil })
 	return filepath.Join(dir, "shizo.sh")
 }
 
 func (f *fixture) checkWrapper(path string) {
 	f.Helper()
-	if readFile(f.T, path) != string(embeddedWrapper) {
+	if testenv.ReadFile(f.T, path) != string(embeddedWrapper) {
 		f.Error("wrapper content differs from the embedded source")
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm()&0o100 == 0 {
@@ -95,23 +96,23 @@ func TestInstall(t *testing.T) {
 	} {
 		t.Run(c.target+c.flag+c.xdg, func(t *testing.T) {
 			f := newInstall(t)
-			t.Setenv("XDG_CONFIG_HOME", f.expand(c.xdg))
-			path, wrapper := f.expand(c.path), f.root+"/engine/shizo.sh"
+			t.Setenv("XDG_CONFIG_HOME", f.Expand(c.xdg))
+			path, wrapper := f.Expand(c.path), f.Root+"/engine/shizo.sh"
 			args := strings.Fields("install " + c.target + " " + c.flag)
 
 			f.run(0, c.done+" -> ", "", args...)
-			if got := filesIn(t, f.proj, os.Getenv("HOME")); !reflect.DeepEqual(got, []string{path}) {
+			if got := filesIn(t, f.Proj, os.Getenv("HOME")); !reflect.DeepEqual(got, []string{path}) {
 				t.Errorf("wrote %q, want %s", got, path)
 			}
 			if fi, err := os.Lstat(path); err != nil || fi.Mode() != 0o644 {
 				t.Errorf("%v, %v; want a regular 0644 file", fi, err)
 			}
-			if want, _ := rendered(t, c.target, wrapper); c.target != "claude-hook" && readFile(t, path) != want {
+			if want, _ := rendered(t, c.target, wrapper); c.target != "claude-hook" && testenv.ReadFile(t, path) != want {
 				t.Error("content differs from the render")
 			}
 
 			if strings.HasSuffix(c.target, "-skill") {
-				if exists(wrapper) {
+				if testenv.Exists(wrapper) {
 					t.Error("skill install materialized a wrapper")
 				}
 			} else {
@@ -133,8 +134,8 @@ func TestInstallOverExisting(t *testing.T) {
 		{"agents-skill", ".agents/skills/shizo/SKILL.md"},
 	} {
 		f := newInstall(t)
-		path := filepath.Join(f.proj, c.path)
-		want, older := rendered(t, c.target, f.root+"/engine/shizo.sh")
+		path := filepath.Join(f.Proj, c.path)
+		want, older := rendered(t, c.target, f.Root+"/engine/shizo.sh")
 		moved, _ := rendered(t, c.target, "/old/engine/shizo.sh")
 		done, linked := "installed ", ""
 		if c.target == "agents-skill" {
@@ -157,10 +158,10 @@ func TestInstallOverExisting(t *testing.T) {
 			os.RemoveAll(filepath.Dir(path))
 			file := path
 			if s.link != "" {
-				writeFile(t, filepath.Dir(path), "x", "")
+				testenv.WriteFile(t, filepath.Dir(path), "x", "")
 				os.Remove(filepath.Join(filepath.Dir(path), "x"))
 				if s.link == "upstream" {
-					file = filepath.Join(f.root, "upstream")
+					file = filepath.Join(f.Root, "upstream")
 					s.link = file
 				}
 				if err := os.Symlink(s.link, path); err != nil {
@@ -168,25 +169,25 @@ func TestInstallOverExisting(t *testing.T) {
 				}
 			}
 			if s.content != "" {
-				writeFile(t, "", file, s.content)
+				testenv.WriteFile(t, "", file, s.content)
 			}
 			before, _ := os.Lstat(path)
 
 			if s.err != "" {
 				f.run(1, "", s.err, "install", c.target)
-				if after, err := os.Lstat(path); err != nil || after.Mode() != before.Mode() || s.content != "" && readFile(t, file) != s.content {
+				if after, err := os.Lstat(path); err != nil || after.Mode() != before.Mode() || s.content != "" && testenv.ReadFile(t, file) != s.content {
 					t.Errorf("%s, %s: refused target was modified: %v", c.target, s.name, err)
 				}
 				continue
 			}
 			f.run(0, done, "", "install", c.target)
-			if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || readFile(t, path) != want {
+			if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || testenv.ReadFile(t, path) != want {
 				t.Errorf("%s, %s: %v, %v; want the fresh render", c.target, s.name, fi, err)
 			}
 			if got := filesIn(t, filepath.Dir(path)); len(got) != 1 {
 				t.Errorf("%s, %s: left over: %q", c.target, s.name, got)
 			}
-			if file != path && readFile(t, file) != s.content {
+			if file != path && testenv.ReadFile(t, file) != s.content {
 				t.Errorf("%s, %s: symlink upstream was modified", c.target, s.name)
 			}
 		}
@@ -219,7 +220,7 @@ func TestInstallUsage(t *testing.T) {
 	} {
 		f.run(2, "", want, strings.Fields("install "+args)...)
 	}
-	if got := filesIn(t, f.root, f.proj); got != nil {
+	if got := filesIn(t, f.Root, f.Proj); got != nil {
 		t.Errorf("usage errors wrote %q", got)
 	}
 	f.run(0, "", "", "install", "--help")
@@ -256,18 +257,18 @@ func TestInstallHookSettings(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newInstall(t)
-			path := writeFile(t, f.proj, ".claude/settings.json", c.settings)
+			path := testenv.WriteFile(t, f.Proj, ".claude/settings.json", c.settings)
 			if c.err != "" {
 				f.run(1, "", c.err, "install", "claude-hook")
-				if readFile(t, path) != c.settings {
+				if testenv.ReadFile(t, path) != c.settings {
 					t.Error("settings file was modified on failure")
 				}
 				return
 			}
 			f.run(0, "installed hook", "", "install", "claude-hook")
 			var got bytes.Buffer
-			if err := json.Compact(&got, []byte(readFile(t, path))); err != nil || got.String() != f.expand(c.want) {
-				t.Errorf("%v\n got %s\nwant %s", err, got.String(), f.expand(c.want))
+			if err := json.Compact(&got, []byte(testenv.ReadFile(t, path))); err != nil || got.String() != f.Expand(c.want) {
+				t.Errorf("%v\n got %s\nwant %s", err, got.String(), f.Expand(c.want))
 			}
 		})
 	}
@@ -279,23 +280,23 @@ func TestInstallWrapper(t *testing.T) {
 		t.Cleanup(func() { syscall.Umask(umask) })
 		f := newInstall(t)
 		f.run(0, "", "", "install", "claude-hook")
-		f.checkWrapper(f.root + "/engine/shizo.sh")
+		f.checkWrapper(f.Root + "/engine/shizo.sh")
 	})
 	t.Run("not executable", func(t *testing.T) {
 		f := newInstall(t)
-		wrapper := writeFile(t, f.root, "engine/shizo.sh", string(embeddedWrapper))
+		wrapper := testenv.WriteFile(t, f.Root, "engine/shizo.sh", string(embeddedWrapper))
 		f.run(0, "", "", "install", "claude-hook")
 		f.checkWrapper(wrapper)
 	})
 	for _, target := range []string{"claude-hook", "pi-extension", "opencode-plugin"} {
 		t.Run("divergent, "+target, func(t *testing.T) {
 			f := newInstall(t)
-			wrapper := writeFile(t, f.root, "engine/shizo.sh", "#!/bin/sh\n# patched\n")
+			wrapper := testenv.WriteFile(t, f.Root, "engine/shizo.sh", "#!/bin/sh\n# patched\n")
 			f.run(1, "", "differs from the wrapper", "install", target)
-			if readFile(t, wrapper) != "#!/bin/sh\n# patched\n" {
+			if testenv.ReadFile(t, wrapper) != "#!/bin/sh\n# patched\n" {
 				t.Error("divergent wrapper was modified")
 			}
-			if got := filesIn(t, f.proj); got != nil {
+			if got := filesIn(t, f.Proj); got != nil {
 				t.Errorf("written despite divergent wrapper: %q", got)
 			}
 		})
@@ -378,14 +379,14 @@ func TestBrewOptDir(t *testing.T) {
 }
 
 func TestExeDirBrewKeg(t *testing.T) {
-	prefix := realTempDir(t)
+	prefix := testenv.RealTempDir(t)
 	keg := prefix + "/Cellar/shizo/0.6/bin"
 	optLink, optBin := prefix+"/opt/shizo", prefix+"/opt/shizo/bin"
 	for _, dir := range []string{keg, prefix + "/Cellar/shizo/0.7/bin"} {
-		mkExe(t, dir, "shizo")
+		testenv.WriteExe(t, dir, "shizo")
 	}
-	writeFile(t, prefix, "opt/x", "")
-	swap(t, &installExe, func() (string, error) { return keg + "/shizo", nil })
+	testenv.WriteFile(t, prefix, "opt/x", "")
+	testenv.Swap(t, &installExe, func() (string, error) { return keg + "/shizo", nil })
 
 	link := func(to string) func() error { return func() error { return os.Symlink(to, optLink) } }
 	for _, c := range []struct {

@@ -68,7 +68,7 @@ its own review, and a new entry counts only after it is merged. Keep in mind:
   in separate files: `main.go` is watched, `cli.go` is not.
 - Inline warnings come only from general and `custom` rules. A new `t.Skip` counts
   as a test being switched off. Tests that need something from their environment call
-  `needs` (`src/needs_test.go`) instead; new calls are listed as `medium`, so check
+  `testenv.Needs` instead; new calls are listed as `medium`, so check
   that the condition really tests the environment.
 
 The action is pinned to a commit, because it can write to pull requests. Read the

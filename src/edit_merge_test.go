@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 type terminalFunc struct {
@@ -25,10 +27,10 @@ func (r terminalFunc) Read(p []byte) (int, error) {
 func newMergeFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)
-	f.write(true, "sandbox nono\nproject-trust under-cwd\ntrust $BIN\n")
-	f.Setenv("EDITOR", f.editor(`: > "`+f.root+`/editor-ran"`))
+	f.WriteTier(true, "sandbox nono\nproject-trust under-cwd\ntrust $BIN\n")
+	f.Setenv("EDITOR", f.editor(`: > "`+f.Root+`/editor-ran"`))
 	t.Cleanup(func() {
-		if exists(f.root + "/editor-ran") {
+		if testenv.Exists(f.Root + "/editor-ran") {
 			t.Error("--merge ran the editor")
 		}
 	})
@@ -37,17 +39,17 @@ func newMergeFixture(t *testing.T) *fixture {
 
 func (f *fixture) merge(rc int, out, err, draft, answer string, before func(), args ...string) {
 	f.Helper()
-	writeFile(f.T, f.root, "draft", draft)
-	swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) {
+	testenv.WriteFile(f.T, f.Root, "draft", draft)
+	testenv.Swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) {
 		return terminalFunc{before, strings.NewReader(answer)}, true
 	})
-	f.run(rc, out, err, append([]string{"edit", "--merge", f.root + "/draft"}, args...)...)
+	f.run(rc, out, err, append([]string{"edit", "--merge", f.Root + "/draft"}, args...)...)
 }
 
 func (f *fixture) holds(global bool, want string) {
 	f.Helper()
 	got, err := os.ReadFile(f.tier(global).path)
-	if string(got) != f.expand(want) || err != nil && !os.IsNotExist(err) {
+	if string(got) != f.Expand(want) || err != nil && !os.IsNotExist(err) {
 		f.Errorf("tier = %q (%v), want %q", got, err, want)
 	}
 }
@@ -56,7 +58,7 @@ func (f *fixture) attested(global bool) {
 	f.Helper()
 	cfg, err := f.tier(global).read()
 	if err == nil {
-		err = verifyTier(cfg, f.tier(global).recordPath())
+		err = checkRecord(cfg, f.record(global), os.Getenv("PATH"))
 	}
 	if err != nil {
 		f.Errorf("not attested: %s", err)
@@ -99,14 +101,14 @@ func TestRunEditMerge(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t).install("", c.attested)
 			if c.tier != "" {
-				f.write(false, c.tier)
+				f.WriteTier(false, c.tier)
 			}
 			before, _ := readAttestRecord(f.tier(false).recordPath())
 			f.merge(0, "", "", c.draft, c.answer, nil)
 			_, diff, _ := strings.Cut(f.out, "+++ merged project tier "+f.tier(false).path+"\n")
 			diff, _, _ = strings.Cut(diff, "\nWrite and attest")
-			if diff != f.expand(c.diff) {
-				t.Errorf("diff:\n%s\nwant:\n%s", diff, f.expand(c.diff))
+			if diff != f.Expand(c.diff) {
+				t.Errorf("diff:\n%s\nwant:\n%s", diff, f.Expand(c.diff))
 			}
 			f.holds(false, c.want)
 			if strings.Contains(f.out, "declined") {
@@ -133,7 +135,7 @@ func TestRunEditMergeGlobal(t *testing.T) {
 	f := newMergeFixture(t)
 	f.attest(true)
 	path := f.tier(true).path
-	chmod(t, 0o600, path)
+	testenv.Chmod(t, 0o600, path)
 	f.Setenv("PATH", "/nowhere")
 	f.merge(0, "+ deny \"rm\" ANY\n- PATH $BIN\n+ PATH \n", "", "deny rm ANY\n", "y\n", nil, "--global")
 	f.holds(true, "sandbox nono\nproject-trust under-cwd\ntrust $BIN\ndeny rm ANY\n")
@@ -144,14 +146,14 @@ func TestRunEditMergeGlobal(t *testing.T) {
 	}
 
 	os.Remove(f.tier(true).recordPath())
-	f.Setenv("PATH", f.bin)
+	f.Setenv("PATH", f.Bin)
 	f.merge(0, "+ sandbox nono\n+ stdin \n+ project-trust under-cwd\n+ trust $BIN\n+ deny \"rm\" ANY\n+ PATH $BIN\n\n", "",
 		"deny rm ANY\n", "n\n", nil, "--global")
 }
 
 func TestRunEditMergeDraftChangedAfterRead(t *testing.T) {
 	f := newMergeFixture(t)
-	f.merge(0, "", "", "allow ls\n", "y\n", func() { writeFile(t, f.root, "draft", "allow rm ANY\n") })
+	f.merge(0, "", "", "allow ls\n", "y\n", func() { testenv.WriteFile(t, f.Root, "draft", "allow rm ANY\n") })
 	f.holds(false, "allow ls\n")
 	f.attested(false)
 }
@@ -177,7 +179,7 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t)
 			if c.tier != "" {
-				f.write(false, c.tier)
+				f.WriteTier(false, c.tier)
 			}
 			once := false
 			f.merge(1, "", "edit: ", "ask a\n", "y\n", func() {
@@ -189,7 +191,7 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 				once = true
 			})
 			f.holds(false, c.want)
-			if exists(f.tier(false).recordPath()) {
+			if testenv.Exists(f.tier(false).recordPath()) {
 				t.Error("an aborted merge must not attest")
 			}
 			if left, _ := filepath.Glob(".shizo-*"); len(left) > 0 {
@@ -220,7 +222,7 @@ func TestRunEditMergeRefuses(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t)
 			if c.tier != "" {
-				f.write(false, c.tier)
+				f.WriteTier(false, c.tier)
 			}
 			if c.setup != nil {
 				c.setup(f)
@@ -230,7 +232,7 @@ func TestRunEditMergeRefuses(t *testing.T) {
 			f.merge(1, "", c.wantErr, c.draft, "y\n", func() { t.Error("asked anyway") }, c.args...)
 			f.holds(false, string(before))
 			f.holds(true, string(global))
-			if exists(attestDirIn(f.root)) {
+			if testenv.Exists(attestDirIn(f.Root)) {
 				t.Error("a refused merge must not attest")
 			}
 		})
@@ -239,26 +241,26 @@ func TestRunEditMergeRefuses(t *testing.T) {
 
 func TestRunEditMergeNoTerminal(t *testing.T) {
 	f := newMergeFixture(t)
-	writeFile(t, f.root, "draft", "allow ls\n")
-	for _, name := range []string{writeFile(t, f.root, "answer", "y\n"), os.DevNull} {
+	testenv.WriteFile(t, f.Root, "draft", "allow ls\n")
+	for _, name := range []string{testenv.WriteFile(t, f.Root, "answer", "y\n"), os.DevNull} {
 		in, err := os.Open(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer in.Close()
-		swap(t, &os.Stdin, in)
-		f.run(1, "", "no terminal", "edit", "--merge", f.root+"/draft")
+		testenv.Swap(t, &os.Stdin, in)
+		f.run(1, "", "no terminal", "edit", "--merge", f.Root+"/draft")
 	}
 	f.holds(false, "")
 }
 
 func TestRunEditMergeAttestFails(t *testing.T) {
 	f := newMergeFixture(t)
-	block := func() { writeFile(t, f.root, "attestations", "in the way of the directory\n") }
+	block := func() { testenv.WriteFile(t, f.Root, "attestations", "in the way of the directory\n") }
 	block()
 	f.merge(1, "", "", "allow ls\n", "y\n", nil)
 	f.holds(false, "")
-	os.Remove(attestDirIn(f.root))
+	os.Remove(attestDirIn(f.Root))
 	f.merge(1, "", "written but not attested", "allow ls\n", "y\n", block)
 	f.holds(false, "allow ls\n")
 }
@@ -266,7 +268,7 @@ func TestRunEditMergeAttestFails(t *testing.T) {
 func TestRunEditMergeUnusableRecord(t *testing.T) {
 	for _, field := range []string{"norm-version", "schema", "rules-hash"} {
 		f := newMergeFixture(t).install("", "allow rm ANY\n")
-		f.tamper(false, field, "0")
+		f.TamperRecord(f.tier(false).recordPath(), field, "0")
 		f.merge(0, "no usable attestation record", "", "ask a\n", "n\n", nil)
 		if !strings.Contains(f.out, "+ allow \"rm\" ANY\n") {
 			t.Errorf("%s: the diff must show every rule: %s", field, f.out)
@@ -276,7 +278,7 @@ func TestRunEditMergeUnusableRecord(t *testing.T) {
 
 func TestRunEditMergeShowsIgnoredDirectives(t *testing.T) {
 	f := newMergeFixture(t)
-	f.write(false, "trust '/etc\x1b[8m'\nsandbox dangerously-none\n")
+	f.WriteTier(false, "trust '/etc\x1b[8m'\nsandbox dangerously-none\n")
 	f.merge(0, "", "", "ask a\n", "n\n", nil)
 	shown, _, _ := strings.Cut(f.out, "Write and attest")
 	if !strings.Contains(shown, `trust '/etc\x1b[8m'`) || !strings.Contains(shown, "sandbox dangerously-none") || strings.Contains(f.out, "\x1b") {
@@ -285,7 +287,7 @@ func TestRunEditMergeShowsIgnoredDirectives(t *testing.T) {
 }
 
 func TestConfirmNeedsFlush(t *testing.T) {
-	in, err := os.Open(writeFile(t, t.TempDir(), "answer", "y\n"))
+	in, err := os.Open(testenv.WriteFile(t, t.TempDir(), "answer", "y\n"))
 	if err != nil {
 		t.Fatal(err)
 	}

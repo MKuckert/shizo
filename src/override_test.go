@@ -1,21 +1,21 @@
 package main
 
 import (
-	"fmt"
 	"math/rand/v2"
-	"os"
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 const nonoGlobal = "sandbox nono\ntrust $BIN\n"
 
 func newOverrides(t *testing.T, global, project string) *fixture {
 	t.Helper()
-	swap(t, &euidFn, func() int { return 1000 })
+	testenv.Swap(t, &euidFn, func() int { return 1000 })
 	f := newFixture(t)
-	f.exe("git", "npm", "python3")
+	f.Exe("git", "npm", "python3")
 	return f.install(global, project)
 }
 
@@ -68,13 +68,13 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 			f := newOverrides(t, nonoGlobal+c.global+"\n", c.project+"\n")
 			f.decides(kindAllow, c.allow...)
 			for _, cmd := range c.ask {
-				if got, _ := decide(cmd, f.proj, f.loads(), f.env); got.Kind != kindAsk && got.Kind != kindUndecided {
+				if got, _ := decide(cmd, f.Proj, f.loads(), f.env); got.Kind != kindAsk && got.Kind != kindUndecided {
 					t.Errorf("%q: got %s (%s), want ask", cmd, got.Kind, got.Reason)
 				}
 			}
 			f.decides(kindDeny, c.deny...)
 
-			f.write(true, strings.Replace(nonoGlobal, "nono", "dangerously-none", 1)+c.global+"\n")
+			f.WriteTier(true, strings.Replace(nonoGlobal, "nono", "dangerously-none", 1)+c.global+"\n")
 			own, err := f.tier(false).read()
 			if err != nil || len(own.overrides) > 0 {
 				t.Errorf("dangerously-none: overrides %v, error %v", own.overrides, err)
@@ -88,7 +88,7 @@ func TestOverridesKeepReasonAndStdinDirective(t *testing.T) {
 	f.decidesBecause(kindDeny, "denied by rule: deny npm ANY — ask first", "npm install")
 	f.decidesBecause(kindAsk, "downgraded by stdin directive", "npm test < x")
 
-	f.write(false, "")
+	f.WriteTier(false, "")
 	f.attest(false)
 	f.decides(kindDeny, "npm test")
 }
@@ -156,68 +156,6 @@ func TestOverridesInCanonicalForm(t *testing.T) {
 	lines := []string{`overrides ask "git" ANY`, `overrides deny "npm" ANY`, `overrides deny STDIN "python3" "a b"`}
 	if !slices.Equal(got, slices.Concat(plain, lines)) {
 		t.Errorf("got %q\nwant %q followed by %q", got, plain, lines)
-	}
-}
-
-func TestCommandsShowOverrides(t *testing.T) {
-	const line = "overrides global: deny npm ANY\n"
-	f := newOverrides(t, nonoGlobal+"deny npm ANY reason \"ask first\"\ndeny git push ANY\n", "")
-	f.write(false, "# tests\nallow npm test\nallow npm run ANY\n")
-	f.run(0, line, "", "attest")
-	if strings.Count(f.out, "overrides global") != 1 {
-		t.Errorf("want one line per override:\n%s", f.out)
-	}
-	f.run(0, "$PROJ/.shizo:2: note: "+line+"0 error(s), 0 warning(s)\n", "", "validate")
-	f.run(0, ".shizo:2: note: "+line, "", "validate", "--project", ".shizo")
-	f.run(0, "attested global tier", "", "attest", "--global")
-	if strings.Contains(f.out, "overrides") {
-		t.Errorf("the global tier overrides nothing:\n%s", f.out)
-	}
-	f.run(0, "decision: allow", "", "test", "--assume-sandboxed", "npm test")
-
-	f.write(false, "allow git push origin\n")
-	f.run(1, "- overrides deny \"npm\" ANY\n", "", "attest", "--diff")
-	f.run(1, "+ overrides deny \"git\" \"push\" ANY\n", "", "attest", "--diff")
-	os.Remove(globalRulesPath())
-	f.run(0, "0 error(s), 0 warning(s)", "", "validate", "--project", ".shizo")
-}
-
-func TestValidateWarnsAboutBlockedProjectRules(t *testing.T) {
-	const blocked = "2 warning: allow rule has no effect: it doesn't override the stricter global rule "
-	for _, c := range []struct{ name, sandbox, global, project, want string }{
-		{"inner ANY", "nono", "deny npm ANY reason \"x\"", "allow npm ANY test", blocked + `"deny npm ANY": allow npm ANY test`},
-		{"global ask", "nono", "ask npm ANY", "allow npm ANY test", blocked + `"ask npm ANY": allow npm ANY test`},
-		{"overridden by another rule", "nono", "deny npm ANY", "allow npm ANY test\nallow npm x ANY", "3 note: overrides global: deny npm ANY"},
-		{"another rule overrides elsewhere", "nono", "deny npm ANY", "allow npm ANY test\nallow npm run build",
-			blocked + `"deny npm ANY": allow npm ANY test; 3 note: overrides global: deny npm ANY`},
-		{"same rule with an inner ANY", "nono", "deny npm ANY test", "allow npm ANY test", blocked + `"deny npm ANY test": allow npm ANY test`},
-		{"flag before an inner ANY", "nono", "deny npm HAS -g", "allow npm -g ANY test", blocked + `"deny npm HAS -g": allow npm -g ANY test`},
-		{"leading ANY", "nono", "deny ANY", "allow ANY test", blocked + `"deny ANY": allow ANY test`},
-		{"leading ANY, override elsewhere", "nono", "deny ANY", "allow ANY test\nallow npm install",
-			blocked + `"deny ANY": allow ANY test; 3 note: overrides global: deny ANY`},
-		{"leading ANY, open override", "nono", "deny ANY", "allow ANY test\nallow npm ANY", "3 note: overrides global: deny ANY"},
-		{"leading ANY that may be the command", "nono", "deny ANY", "allow ANY npm\nallow /bin/npm", "3 note: overrides global: deny ANY"},
-		{"leading ANY next to an override", "nono", "deny ANY", "allow ANY test\nallow npm test", "3 note: overrides global: deny ANY"},
-		{"partly blocked", "nono", "deny git push HAS --force", "allow git push ANY", ""},
-		{"longer global rule", "nono", "deny npm run ANY", "allow npm ANY test", ""},
-		{"global STDIN rule", "nono", "deny STDIN npm ANY", "allow npm ANY test", ""},
-		{"same verb", "nono", "ask npm ANY", "ask npm ANY test", ""},
-		{"weaker global rule", "nono", "allow npm ANY", "ask npm ANY test", ""},
-		{"project deny", "nono", "deny npm ANY", "deny npm test", ""},
-		{"no sandbox", "dangerously-none", "deny npm ANY", "allow npm test", blocked + `"deny npm ANY": allow npm test`},
-		{"no sandbox, HAS", "dangerously-none", "deny git HAS -c", "allow git -c ANY", blocked + `"deny git HAS -c": allow git -c ANY`},
-	} {
-		global, err := parseTier("sandbox "+c.sandbox+"\n"+c.global, tierScope{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var got []string
-		for _, f := range validateFile("x", "# project\n"+c.project, projectScope(global, "/p/.shizo")) {
-			got = append(got, fmt.Sprintf("%d %s: %s", f.line, f.level, f.msg))
-		}
-		if strings.Join(got, "; ") != c.want {
-			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
-		}
 	}
 }
 

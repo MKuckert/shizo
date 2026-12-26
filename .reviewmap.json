@@ -68,9 +68,9 @@
     {
       "id": "needs-added",
       "title": "A test may now be skipped",
-      "why": "needs() skips the test when its condition is false.",
+      "why": "testenv.Needs() skips the test when its condition is false.",
       "check": "The condition tests the environment and is not simply false.",
-      "pattern": "\\bneeds\\(t,",
+      "pattern": "\\btestenv\\.Needs\\(t,",
       "paths": ["src/*_test.go"],
       "severity": "medium"
     }

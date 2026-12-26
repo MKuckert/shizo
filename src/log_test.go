@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"shizo/src/testenv"
 )
 
 func todaysLog() string { return filepath.Join(logDir(), time.Now().Format("2006-01-02")+".jsonl") }
@@ -35,7 +37,7 @@ func TestLogLineRecordsDirs(t *testing.T) {
 	} {
 		t.Setenv("CLAUDE_PROJECT_DIR", c.env)
 		f.hook(claudeHarness{}, `{"tool_name":"Bash","tool_input":{"command":"`+c.command+`"},"cwd":`+c.cwd+`,"session_id":"s1"}`)
-		lines := strings.Split(strings.TrimSpace(readFile(t, todaysLog())), "\n")
+		lines := strings.Split(strings.TrimSpace(testenv.ReadFile(t, todaysLog())), "\n")
 		var line map[string]any
 		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
 			t.Fatalf("bad log line: %v", err)
