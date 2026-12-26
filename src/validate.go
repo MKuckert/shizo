@@ -166,7 +166,7 @@ func denyShadows(a, d rule) bool {
 
 func lintOverrides(cfg, global *config, add func(r rule, lvl level, msg string)) {
 	for _, o := range cfg.sortedOverrides() {
-		add(o.by[0], levelNote, o.String())
+		add(o.by[0], levelNote, overrideNote(o.global))
 	}
 	for _, r := range slices.Concat(cfg.rules[verbAsk], cfg.rules[verbAllow]) {
 		if g := cfg.blockingRule(r, global); g != nil {
@@ -177,8 +177,9 @@ func lintOverrides(cfg, global *config, add func(r rule, lvl level, msg string))
 
 func (c *config) blockingRule(r rule, global *config) *rule {
 	for _, g := range slices.Concat(global.rules[verbDeny], global.rules[verbAsk]) {
-		_, overridden := c.overrides[overrideID(g)]
-		if !overridden && strictness[g.action] > strictness[r.action] && (covers(g, r) || denyShadows(r, g)) {
+		lifted := slices.ContainsFunc(c.overrides[overrideID(g)].by, func(e rule) bool { return r.tokens[0].kind == tokANY || overlaps(e, r) })
+		blocks := covers(g, r) || denyShadows(r, g) || g.key() == r.key()
+		if blocks && !lifted && strictness[g.action] > strictness[r.action] {
 			return &g
 		}
 	}

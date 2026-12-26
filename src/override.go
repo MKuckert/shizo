@@ -39,15 +39,15 @@ func (c *config) sortedOverrides() []override {
 	return out
 }
 
-func (o override) String() string { return "overrides global: " + renderRule(o.global) }
+func overrideNote(global rule) string { return "overrides global: " + renderRule(global) }
 
 func overrides(project, global rule) bool {
-	return strictness[project.action] < strictness[global.action] && covers(global, project)
+	return strictness[project.action] < strictness[global.action] && !hasLeadingOrInnerANY(project) && covers(global, project)
 }
 
 func (r rule) applies(argv []string, resolved string, stdinFed bool) bool {
 	return matchRule(argv, resolved, stdinFed, r) &&
-		!slices.ContainsFunc(r.exceptions, func(e rule) bool { return matchRule(argv, resolved, stdinFed, e) })
+		!slices.ContainsFunc(r.overriddenBy, func(e rule) bool { return matchRule(argv, resolved, stdinFed, e) })
 }
 
 func ruleShape(r rule) (words []string, open bool, flag string) {
@@ -67,10 +67,10 @@ func hasLeadingOrInnerANY(r rule) bool {
 }
 
 func covers(have, opt rule) bool {
-	if hasLeadingOrInnerANY(opt) {
+	argv, open, flag := ruleShape(opt)
+	if len(argv) == 0 {
 		return false
 	}
-	argv, open, flag := ruleShape(opt)
 	last := have.tokens[len(have.tokens)-1].kind
 	words, haveOpen, haveFlag := ruleShape(have)
 	switch {

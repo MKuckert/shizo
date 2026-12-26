@@ -73,7 +73,7 @@ func (c *cli) attestParsed(tier tierFile, cfg *config) error {
 	}
 	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.tier(), tier.path, tier.recordPath())))
 	for _, o := range cfg.sortedOverrides() {
-		fmt.Fprintln(c.stdout, escapeHidden(o.String()))
+		fmt.Fprintln(c.stdout, escapeHidden(overrideNote(o.global)))
 	}
 	return nil
 }

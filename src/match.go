@@ -40,7 +40,7 @@ type rule struct {
 	reason    string
 	stdinOnly bool
 
-	exceptions []rule
+	overriddenBy []rule
 }
 
 func (r rule) format(quote func(string) string) string {

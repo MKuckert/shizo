@@ -146,7 +146,7 @@ func (c *config) merge(project *config) {
 	c.ignored = append(c.ignored, project.ignored...)
 	for verb, rules := range c.rules {
 		for i, r := range rules {
-			c.rules[verb][i].exceptions = project.overrides[overrideID(r)].by
+			c.rules[verb][i].overriddenBy = project.overrides[overrideID(r)].by
 		}
 	}
 	for verb, rules := range project.rules {

@@ -110,6 +110,9 @@ func TestAssessOverrides(t *testing.T) {
 		{"lifted before in part", npm, "allow npm test", "deny npm ANY", ""},
 		{"lifted before elsewhere", npm, "allow npm test", "deny npm install", "hidden by global: deny npm ANY"},
 		{"lifted as a whole before", "deny npm run ANY", "allow npm run ANY", "allow npm ANY", ""},
+		{"lifted before for piped input", "deny STDIN npm ANY", "allow STDIN npm x ANY", "allow npm x ANY", ""},
+		{"lifted before in part for piped input", "deny STDIN npm ANY", "allow STDIN npm x", "allow npm x ANY", "still denied: STDIN npm ANY"},
+		{"lifted before by path", "deny /bin/npm ANY", "allow /bin/npm test", "allow npm test", ""},
 		{"replaces the rule that lifted", npm, "allow npm test", "deny npm test", "replaces: allow npm test"},
 		{"global allow is not lifted", "allow npm ANY", "", "allow npm test", "hidden by global: allow npm ANY"},
 	} {

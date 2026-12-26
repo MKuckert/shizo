@@ -86,10 +86,10 @@ deny  git push ANY reason "ask the operator to push"
 deny  STDIN python3 ANY           # python3 fed by a pipe or redirect
 ```
 
-A deny always beats an ask, and an ask beats an allow, whatever the order. A project can
-add rules, and [override](docs/RULES.md#project-overrides) a narrow part of a global deny
-once you have approved it. The [rules reference](docs/RULES.md) has the syntax and tested
-recipes.
+A deny beats an ask, and an ask beats an allow, whatever the order. A project can add
+rules of its own. They [override](docs/RULES.md#project-overrides) a stricter global
+rule only if they lie entirely within it and you have approved them. The [rules
+reference](docs/RULES.md) has the syntax and tested recipes.
 
 ## Supported harnesses
 

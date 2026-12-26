@@ -29,7 +29,7 @@ shizo test --assume-sandboxed 'git push'
 | --- | --- |
 | `no rule matches: …` | Allow it with `shizo add "<command>"`, or leave it at ask. |
 | `no rule matches: … — this project denies unmatched commands; …` | The project's `.shizo` says [`default deny`](RULES.md#unattended-projects). Allow the command with `shizo add "<command>"`, or remove the directive with `shizo edit`. |
-| `ask rule: …` | An `ask` rule wants a confirmation. It also beats every `allow`. |
+| `ask rule: …` | An `ask` rule wants a confirmation. It also beats an `allow`, unless a project rule [overrides](RULES.md#project-overrides) it. |
 | `denied by rule: …` | Follow the text after ` — `. A project can lift a global deny only with a rule that [lies within it](RULES.md#project-overrides). |
 | `stdin-fed command downgraded …` | Pass a file as an argument instead of a pipe, or change the global [`stdin`](RULES.md#directives) directive. |
 | `command not found in PATH: …` | The harness's `PATH` lacks the program's directory. |

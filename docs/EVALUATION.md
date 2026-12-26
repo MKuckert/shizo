@@ -92,11 +92,12 @@ name each one that was denied.
       depend on what is there now.
     - **Changeable entries** deny, too; see [below](#changeable-path-entries).
 11. **Match rules.** A bare command name in a rule is compared with the file name of the
-    resolved path, an absolute one with the whole path. A global deny or ask is skipped if
-    a project rule that [overrides](RULES.md#project-overrides) it matches the command,
-    too. All denies are checked first, then asks, then allows. No match counts as ask, or as deny if the project tier says
-    [`default deny`](RULES.md#unattended-projects). `STDIN` rules only match stdin-fed
-    commands, and an allowed stdin-fed command gets the value of the `stdin` directive.
+    resolved path, an absolute one with the whole path. A global deny or ask is skipped
+    if a project rule that [overrides](RULES.md#project-overrides) it matches the
+    command, too. All denies are checked first, then asks, then allows. No match counts
+    as ask, or as deny if the project tier says
+    [`default deny`](RULES.md#unattended-projects). `STDIN` rules only match stdin-fed commands,
+    and an allowed stdin-fed command gets the value of the `stdin` directive.
 
 ### Changeable PATH entries
 

@@ -86,7 +86,10 @@ allow nono profile validate ANY
 
 # no push (human-in-the-loop)
 deny git push ANY reason "pushing is left to the operator; commit locally and ask them to push"
-# a project that allows pushes ("allow git push ANY" in its .shizo) still can't force them
+# these flags stay denied even if a project's .shizo says "allow git push ANY". That
+# rule still allows other ways to force (git push origin +main, --mirror) or to run a
+# program (--receive-pack), so let projects allow exact pushes instead, such as
+# "allow git push origin HEAD"
 deny git push HAS --force reason "force pushes rewrite remote history; push without force, or ask the operator"
 deny git push HAS --force-with-lease reason "force pushes rewrite remote history; push without force, or ask the operator"
 deny git push HAS -f reason "force pushes rewrite remote history; push without force, or ask the operator"

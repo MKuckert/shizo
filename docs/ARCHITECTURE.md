@@ -77,7 +77,7 @@ silently drop the project's denies.
 
 | Choice | Reason |
 | --- | --- |
-| One required global tier and at most one project tier, without searching parent directories | Projects can add rules and make narrow exceptions. Moving to a subdirectory or worktree neither drops nor swaps them |
+| One required global tier and at most one project tier, without searching parent directories | Projects can add rules and override narrow parts of global ones. Moving to a subdirectory or worktree neither drops nor swaps them |
 | Loosening directives are global only. `trust` in a project needs `project-trust under-cwd` and stays inside the project directory | A project can't change the execution boundary |
 | `default deny` is project only | Whether work runs unattended depends on the project. The directive only tightens, as a project's `deny` rules do, so it needs no global opt-in |
 | Hash the normalized tiers and check them on each command | Edits in the workspace have no effect until the operator approves them |
@@ -105,17 +105,18 @@ any change breaks its attestation.
 ## Attestation boundary
 
 A project tier can add allows, override global rules, and lies in the workspace, so deny
-precedence alone is not enough. An [attestation](ATTESTATION.md) records the content that the operator reviewed.
-Whenever the rules load under `sandbox nono`, shizo checks the hash of each tier, the
-trusted `PATH` entries, and that the store can't be overwritten, extended, or replaced
-through its parent directory. Unknown record versions deny.
+precedence alone is not enough. An [attestation](ATTESTATION.md) records the content
+that the operator reviewed. Whenever the rules load under `sandbox nono`, shizo checks
+the hash of each tier, the trusted `PATH` entries, and that the store can't be
+overwritten, extended, or replaced through its parent directory. Unknown record versions
+deny.
 
 - **Project trust.** The hash includes every `trust` line that takes effect, so adding
   one breaks it. An ignored line grants nothing and is left out.
 - **Overrides.** The hash includes every global rule that the project overrides. If the
-  operator adds a global deny that an already approved project rule would lift, or upgrades
-  from a shizo version without overrides, the project denies everything until it is attested
-  again. Otherwise the deny would have no effect there and nobody would notice.
+  operator adds a global deny that an already approved project rule would lift, the project
+  denies everything until it is attested again. Otherwise the deny would have no effect
+  there and nobody would notice.
 - **Default deny.** The hash includes the directive only where it is present: removing the
   line breaks the attestation, and tiers without it keep theirs. A `.shizo` that is
   deleted as a whole counts as no project tier, so its denies, this one included, rely on
@@ -245,7 +246,8 @@ through its parent directory. Unknown record versions deny.
 `shizo validate` uses the parser of the hook but continues after an error to report all
 of them. Its warnings are cautious: it reports only rules that provably have no effect.
 `shizo add` leaves out a rule only if a single existing rule decides every command it
-matches at least as strictly and isn't overridden for any of them. It doesn't detect that several rules together do.
+matches at least as strictly and isn't overridden for any of them. It doesn't detect
+that several rules together do.
 
 The binary trusts no directory on its own; your rules have to fit your machine. Don't
 trust directories that others can write to, and note that package managers may install

@@ -1,6 +1,9 @@
 package main
 
-import "slices"
+import (
+	"path/filepath"
+	"slices"
+)
 
 type tierRule struct {
 	rule
@@ -18,10 +21,10 @@ func assess(o option, onFile []tierRule) option {
 	}
 	overridden, kept := splitOverridden(o.rule, kept)
 	for _, r := range overridden {
-		if !slices.ContainsFunc(r.exceptions, func(e rule) bool { return covers(e, o.rule) }) {
+		if !slices.ContainsFunc(r.overriddenBy, func(e rule) bool { return covers(e, o.rule) }) {
 			need = max(need, strictness[r.action])
 		}
-		notes = append(notes, override{global: r.rule}.String())
+		notes = append(notes, overrideNote(r.rule))
 	}
 	if o.covered = coveringRule(o.rule, need, kept); o.covered != nil {
 		return o
@@ -30,7 +33,7 @@ func assess(o option, onFile []tierRule) option {
 	for _, verb := range []string{verbDeny, verbAsk} {
 		label := map[string]string{verbDeny: "still denied: ", verbAsk: "still asked: "}[verb]
 		for _, r := range kept {
-			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) && !liftedEntirely(r.rule) {
+			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) && !liftedWithin(r.rule, o.rule) {
 				notes = append(notes, label+renderTokens(r.rule))
 			}
 		}
@@ -64,15 +67,20 @@ func splitOverridden(opt rule, onFile []tierRule) (overridden, kept []tierRule) 
 	return overridden, kept
 }
 
-func liftedEntirely(global rule) bool {
-	return slices.ContainsFunc(global.exceptions, func(e rule) bool { return covers(e, global) })
+func liftedWithin(global, opt rule) bool {
+	both := opt
+	both.stdinOnly = global.stdinOnly || opt.stdinOnly
+	if cmd := global.tokens[0]; cmd.kind == tokLiteral && filepath.IsAbs(cmd.text) {
+		both.tokens = append([]ruleToken{cmd}, opt.tokens[1:]...)
+	}
+	return slices.ContainsFunc(global.overriddenBy, func(e rule) bool { return covers(e, global) || covers(e, both) })
 }
 
 func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
 	for _, verb := range verbsByPrecedence {
 		for _, r := range onFile {
-			excepted := slices.ContainsFunc(r.exceptions, func(e rule) bool { return overlaps(e, opt) })
-			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) && !excepted {
+			partlyOverridden := slices.ContainsFunc(r.overriddenBy, func(e rule) bool { return overlaps(e, opt) })
+			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) && !partlyOverridden {
 				return &r
 			}
 		}

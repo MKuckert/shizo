@@ -54,10 +54,10 @@ ask   [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 ```
 
-**Precedence.** Any deny wins, then any ask, then an allow. The order of the lines doesn't
-matter, and neither does the tier, apart from global rules that the project
-[overrides](#project-overrides). If nothing matches, the decision is ask, or deny in a project with
-[`default deny`](#unattended-projects).
+**Precedence.** Any deny wins, then any ask, then an allow. The order of the lines
+doesn't matter, and neither does the tier, apart from global rules that the project
+[overrides](#project-overrides). If nothing matches, the decision is ask, or deny in a
+project with [`default deny`](#unattended-projects).
 
 **Command.** A bare name such as `git` matches the program's file name, whether it was
 called as `git` or `/usr/bin/git`. An absolute path matches only that file. Relative
@@ -192,7 +192,7 @@ A project `allow` or `ask` can lift a global `deny`, and a project `allow` a glo
 | `deny npm ANY` | `allow npm test`, `allow npm ANY` | yes |
 | `deny git push ANY` | `allow git push origin ANY` | yes |
 | `deny git push ANY` | `allow git ANY` | no |
-| `deny git push HAS --force` | `allow git push ANY` | no, force pushes stay denied |
+| `deny git push HAS --force` | `allow git push ANY` | no, `git push --force` stays denied |
 | `deny git HAS -c` | `allow git log ANY` | no, `git log -c` stays denied |
 | `deny STDIN python3 ANY` | `allow python3 ANY` | no, it needs `allow STDIN python3 ANY` |
 | `deny /usr/bin/npm ANY` | `allow npm test` | no, the bare name also matches other paths |
@@ -208,6 +208,11 @@ A project `allow` or `ask` can lift a global `deny`, and a project `allow` a glo
 - Overrides need `sandbox nono`, where you [approve each one](ATTESTATION.md#overrides).
   Under `dangerously-none` nobody has approved a project's `.shizo`, so global rules can't
   be overridden.
+
+Override with the narrowest rule that does the job. `allow git push ANY` lifts the denial
+for every push that no other rule covers, such as `git push origin +main`, which forces
+without a flag, or `git push --receive-pack=…`, which runs a program. Prefer
+`allow git push origin HEAD`.
 
 `shizo validate` names the overridden rules, and warns about a project rule that a global
 one blocks entirely.
