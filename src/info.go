@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"shizo/src/gate"
 )
 
 const infoUsage = `usage: shizo info [--cwd DIR] [--KEY]
@@ -23,7 +25,7 @@ Keys:
 func runInfo(c *cli, args []string) int {
 	fs := c.flagSet()
 	cwd := fs.String("cwd", "", "working directory for the project rules path")
-	root := operatorRoot()
+	root := gate.OperatorRoot()
 	engine, err := exeDir()
 	if err != nil {
 		engine = engineDirIn(root)
@@ -33,9 +35,9 @@ func runInfo(c *cli, args []string) int {
 		value func() string
 	}{
 		{"install-root", func() string { return root }},
-		{"global-rules-path", globalRulesPath},
-		{"project-rules-path", func() string { return projectRulesPathFor(orWorkingDir(*cwd)) }},
-		{"attestation-dir", func() string { return attestDirIn(root) }},
+		{"global-rules-path", gate.GlobalRulesPath},
+		{"project-rules-path", func() string { return gate.ProjectRulesPathFor(orWorkingDir(*cwd)) }},
+		{"attestation-dir", func() string { return gate.AttestDirIn(root) }},
 		{"log-dir", logDir},
 		{"engine-dir", func() string { return engine }},
 		{"hook-command", func() string { return filepath.Join(engine, "shizo.sh") }},

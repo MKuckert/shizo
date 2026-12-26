@@ -11,21 +11,23 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"shizo/src/gate"
 )
 
-func (c *cli) attestDiff(tier tierFile, err error) int {
-	var cfg *config
+func (c *cli) attestDiff(tier gate.TierFile, err error) int {
+	var cfg *gate.Config
 	if err == nil {
-		cfg, err = tier.read()
+		cfg, err = tier.Read()
 	}
 	if err != nil {
 		c.fail(err)
 		return 2
 	}
-	rec, err := readAttestRecord(tier.recordPath())
+	rec, err := gate.ReadAttestRecord(tier.RecordPath())
 	if errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(c.stdout, "--- no attestation record for %s tier\n+++ current %[1]s tier %s\n", cfg.tier(), tier.abs)
-		printDiffLines(c.stdout, newColorer(c.stdout), diffLines(nil, cfg.canonical()))
+		fmt.Fprintf(c.stdout, "--- no attestation record for %s tier\n+++ current %[1]s tier %s\n", cfg.Tier(), tier.Abs)
+		printDiffLines(c.stdout, newColorer(c.stdout), diffLines(nil, cfg.Canonical()))
 		return 1
 	}
 	if err != nil {
@@ -34,24 +36,24 @@ func (c *cli) attestDiff(tier tierFile, err error) int {
 	}
 
 	fmt.Fprintf(c.stdout, "--- attested %s tier (%s by %s)\n+++ current %[1]s tier %[4]s\n",
-		cfg.tier(), rec.fields["attested-at"], rec.fields["attested-by"], tier.abs)
-	lines := diffLines(rec.rules, cfg.canonical())
+		cfg.Tier(), rec.Fields["attested-at"], rec.Fields["attested-by"], tier.Abs)
+	lines := diffLines(rec.Rules, cfg.Canonical())
 	global, globalRec := cfg, rec
-	if !tier.global {
-		global, globalRec, err = readGlobalAttestation()
+	if !tier.Global {
+		global, globalRec, err = gate.ReadGlobalAttestation()
 	}
 	if err == nil {
 		lines = append(lines, pathDriftLines(global, globalRec)...)
-		err = checkRecord(global, globalRec, os.Getenv("PATH"))
+		err = gate.CheckRecord(global, globalRec, os.Getenv("PATH"))
 	}
 	if err == nil {
-		err = checkRecord(cfg, rec, os.Getenv("PATH"))
+		err = gate.CheckRecord(cfg, rec, os.Getenv("PATH"))
 	}
 	printDiffLines(c.stdout, newColorer(c.stdout), lines)
 
-	if v := rec.fields["norm-version"]; v != normVersion {
-		fmt.Fprintf(c.stderr, "attest: warning: record uses norm-version %q, current is %q; lines above may differ only in format\n", v, normVersion)
-	} else if !rec.intact() {
+	if v := rec.Fields["norm-version"]; v != gate.NormVersion {
+		fmt.Fprintf(c.stderr, "attest: warning: record uses norm-version %q, current is %q; lines above may differ only in format\n", v, gate.NormVersion)
+	} else if !rec.Intact() {
 		fmt.Fprintln(c.stderr, "attest: warning: the record's rules block does not match its hash; the diff above is unreliable")
 	}
 	if err != nil {
@@ -60,8 +62,8 @@ func (c *cli) attestDiff(tier tierFile, err error) int {
 	return 0
 }
 
-func pathDriftLines(global *config, rec attestRecord) []string {
-	attested, live := rec.fields["normalized-path"], normalizedPath(os.Getenv("PATH"), global.trusted)
+func pathDriftLines(global *gate.Config, rec gate.AttestRecord) []string {
+	attested, live := rec.Fields["normalized-path"], gate.NormalizedPath(os.Getenv("PATH"), global.Trusted)
 	if attested == live {
 		return nil
 	}

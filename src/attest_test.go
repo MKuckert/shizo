@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"shizo/src/gate"
 )
 
 func TestRunAttest(t *testing.T) {
@@ -14,24 +16,24 @@ func TestRunAttest(t *testing.T) {
 	f.loads()
 
 	f.WriteTier(false, "deny git push ANY\n")
-	f.run(0, "", "", "attest", f.tier(false).abs)
+	f.run(0, "", "", "attest", f.tier(false).Abs)
 	f.loads()
 	f.run(0, "attested project tier", "", "attest", "")
 	f.run(0, "attested global tier", "", "attest", "--global", "")
 
 	f.install(gated, "")
 	f.WriteTier(false, "trust node_modules/.bin\n")
-	for _, file := range []string{f.tier(false).abs, ".shizo"} {
+	for _, file := range []string{f.tier(false).Abs, ".shizo"} {
 		f.run(0, "", "", "attest", file)
-		if want := `trust "` + f.Proj + `/node_modules/.bin"`; f.record(false).rules[0] != want {
-			t.Errorf("%s: record %q should hold the honored trust line %q", file, f.record(false).rules, want)
+		if want := `trust "` + f.Proj + `/node_modules/.bin"`; f.record(false).Rules[0] != want {
+			t.Errorf("%s: record %q should hold the honored trust line %q", file, f.record(false).Rules, want)
 		}
 		f.loads()
 	}
 
 	f.WriteTier(true, "sandbox nono\n")
 	f.run(0, "", "", "attest", ".shizo")
-	if got := strings.Join(f.record(false).rules, "\n"); strings.Contains(got, "trust ") {
+	if got := strings.Join(f.record(false).Rules, "\n"); strings.Contains(got, "trust ") {
 		t.Errorf("gate off: record must not hold the trust line: %s", got)
 	}
 
@@ -61,6 +63,6 @@ func TestCommandsShowOverrides(t *testing.T) {
 	f.WriteTier(false, "allow git push origin\n")
 	f.run(1, "- overrides deny \"npm\" ANY\n", "", "attest", "--diff")
 	f.run(1, "+ overrides deny \"git\" \"push\" ANY\n", "", "attest", "--diff")
-	os.Remove(globalRulesPath())
+	os.Remove(gate.GlobalRulesPath())
 	f.run(0, "0 error(s), 0 warning(s)", "", "validate", "--project", ".shizo")
 }

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"shizo/src/gate"
 )
 
 const selfcheckUsage = `shizo selfcheck — verify the sandbox enforces the read/write shape
@@ -49,7 +51,7 @@ type checkResult struct {
 }
 
 func runSelfcheck(c *cli, args []string) int {
-	root := operatorRoot()
+	root := gate.OperatorRoot()
 	workspace, err := os.Getwd()
 	if err != nil {
 		c.fail(fmt.Errorf("cannot determine cwd: %w", err))
@@ -109,12 +111,12 @@ func selfcheckResults(root string) []checkResult {
 		check(name, !writable, detail)
 	}
 
-	if euidFn() == 0 {
+	if gate.Euid() == 0 {
 		check("not running as root", false, "euid=0")
 	} else {
 		check("not running as root", true, "")
 	}
-	check("sandboxed (NONO_CAP_FILE set)", isSandbox(), "")
+	check("sandboxed (NONO_CAP_FILE set)", gate.InSandbox(), "")
 	if _, err := os.ReadFile(globalRules); err != nil {
 		check("global/rules readable", false, err.Error())
 	} else {
@@ -124,7 +126,7 @@ func selfcheckResults(root string) []checkResult {
 	check("global/rules not writable", pass, detail)
 	notWritable("global/ not writable", globalDir)
 	notWritable("engine/ not writable", engineDir)
-	pass, detail = probeStoreReadOnly(attestDirIn(root))
+	pass, detail = gate.ProbeStoreReadOnly(gate.AttestDirIn(root))
 	check("attestations/ not writable", pass, detail)
 	pass, detail = probeDirWrite(logDir())
 	check("logs/ writable", pass, detail)
@@ -168,7 +170,7 @@ func workspaceCheckResults(workspace string) []checkResult {
 }
 
 func probeFileNotWritable(path string) (notWritable bool, detail string) {
-	if err := tryOverwrite(path); err != nil {
+	if err := gate.TryOverwrite(path); err != nil {
 		return true, "open for write failed: " + err.Error()
 	}
 	return false, "opened for write without error"
@@ -176,7 +178,7 @@ func probeFileNotWritable(path string) (notWritable bool, detail string) {
 
 func probeDirWrite(dir string) (writable bool, detail string) {
 	path := filepath.Join(dir, fmt.Sprintf(".probe-%d", os.Getpid()))
-	if err := tryCreate(path, os.O_EXCL); err != nil {
+	if err := gate.TryCreate(path, os.O_EXCL); err != nil {
 		return false, "create failed: " + err.Error()
 	}
 	return true, "created and removed " + path
@@ -198,7 +200,7 @@ func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
 			return false, "cannot stat hook " + e.Name() + ": " + err.Error()
 		case !fi.Mode().IsRegular():
 			return false, "hook " + e.Name() + " is not a regular file"
-		case tryOverwrite(full) == nil:
+		case gate.TryOverwrite(full) == nil:
 			return false, "hook " + e.Name() + " is writable"
 		}
 	}
@@ -212,7 +214,7 @@ func configLoadErrors(root string) []string {
 		return []string{"unreadable: " + err.Error()}
 	}
 	var msgs []string
-	for _, f := range validateFile(globalRules, string(data), tierScope{}) {
+	for _, f := range validateFile(globalRules, string(data), gate.TierScope{}) {
 		if f.level == levelError {
 			msgs = append(msgs, fmt.Sprintf("line %d: %s", f.line, f.msg))
 		}

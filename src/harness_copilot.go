@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 type copilotHarness struct{}
@@ -86,12 +88,12 @@ func commandFromArgs(raw json.RawMessage) (string, error) {
 
 func (copilotHarness) Handles(in hookInput) bool { return isBashTool(in.ToolName) }
 
-func (copilotHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outcome) int {
+func (copilotHarness) Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int {
 	// Empty output defers to Copilot's own permission flow (docs/COPILOT.md).
-	if defers(cfg, outcome) || outcome.Kind == kindUndecided && !isBashTool(in.ToolName) {
+	if defers(cfg, outcome) || outcome.Kind == gate.KindUndecided && !isBashTool(in.ToolName) {
 		return 0
 	}
-	if outcome.Kind == kindAllow {
+	if outcome.Kind == gate.KindAllow {
 		io.WriteString(w, `{"permissionDecision":"allow"}`)
 		return 0
 	}

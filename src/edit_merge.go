@@ -8,6 +8,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 var confirmTerminal = func(stdout io.Writer) (in io.Reader, ok bool) {
@@ -34,8 +36,8 @@ func confirm(in io.Reader, stdout io.Writer, question string) bool {
 	return false
 }
 
-func (c *cli) mergeIntoTier(tier tierFile, draft string) int {
-	tier.path = tier.abs
+func (c *cli) mergeIntoTier(tier gate.TierFile, draft string) int {
+	tier.Path = tier.Abs
 	if err := c.confirmMerge(tier, draft); err != nil {
 		edit := *c
 		edit.name = "edit"
@@ -44,26 +46,26 @@ func (c *cli) mergeIntoTier(tier tierFile, draft string) int {
 	return 0
 }
 
-func (c *cli) confirmMerge(tier tierFile, draft string) error {
+func (c *cli) confirmMerge(tier gate.TierFile, draft string) error {
 	in, ok := confirmTerminal(c.stdout)
 	if !ok {
 		return errors.New("no terminal to confirm on: --merge needs stdin and stdout to be one")
 	}
-	before, err := readSnapshot(tier.path)
+	before, err := readSnapshot(tier.Path)
 	if err != nil {
 		return err
 	}
-	if tier.global && !before.exists {
-		return errors.New("no global tier at " + tier.path)
+	if tier.Global && !before.exists {
+		return errors.New("no global tier at " + tier.Path)
 	}
 	merged, err := mergeRules(before.data, draft)
 	if err != nil {
 		return err
 	}
-	if report(c.stdout, validateFile(tier.path+" (merged)", merged, tier.scope())) != 0 {
+	if report(c.stdout, validateFile(tier.Path+" (merged)", merged, tier.Scope())) != 0 {
 		return errors.New("the merged tier has errors; nothing written")
 	}
-	cfg, err := parseTier(merged, tier.scope())
+	cfg, err := gate.ParseTier(merged, tier.Scope())
 	if err != nil {
 		return err
 	}
@@ -75,7 +77,7 @@ func (c *cli) confirmMerge(tier tierFile, draft string) error {
 		fmt.Fprintln(c.stdout, "nothing to merge: the tier already has these rules and is attested")
 		return nil
 	}
-	fmt.Fprintf(c.stdout, "\n--- %s\n+++ merged %s tier %s\n", escapeHidden(from), cfg.tier(), escapeHidden(tier.path))
+	fmt.Fprintf(c.stdout, "\n--- %s\n+++ merged %s tier %s\n", escapeHidden(from), cfg.Tier(), escapeHidden(tier.Path))
 	printDiffLines(c.stdout, newColorer(c.stdout), lines)
 	if len(lines) == 0 {
 		fmt.Fprintln(c.stdout, "(no change: the merge restores the attested rules)")
@@ -85,8 +87,8 @@ func (c *cli) confirmMerge(tier tierFile, draft string) error {
 		return nil
 	}
 
-	err = atomicReplace(tier.path, []byte(merged), before.mode, func() error {
-		now, err := readSnapshot(tier.path)
+	err = atomicReplace(tier.Path, []byte(merged), before.mode, func() error {
+		now, err := readSnapshot(tier.Path)
 		if err == nil && now != before {
 			err = errors.New("the tier changed on disk in the meantime; nothing written, run the command again")
 		}
@@ -97,7 +99,7 @@ func (c *cli) confirmMerge(tier tierFile, draft string) error {
 	}
 	if err := c.attestParsed(tier, cfg); err != nil {
 		flag := ""
-		if tier.global {
+		if tier.Global {
 			flag = " --global"
 		}
 		return fmt.Errorf("the tier is written but not attested (%w); check `shizo attest --diff%s`, then run `shizo attest%s`", err, flag, flag)
@@ -126,22 +128,22 @@ func readSnapshot(path string) (snapshot, error) {
 	return snapshot{true, fi.Mode().Perm(), string(data)}, err
 }
 
-func changesSinceAttested(tier tierFile, cfg *config) (from string, lines []string, err error) {
-	rec, err := readAttestRecord(tier.recordPath())
+func changesSinceAttested(tier gate.TierFile, cfg *gate.Config) (from string, lines []string, err error) {
+	rec, err := gate.ReadAttestRecord(tier.RecordPath())
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		rec, from = attestRecord{}, "no attestation record for "+cfg.tier()+" tier"
+		rec, from = gate.AttestRecord{}, "no attestation record for "+cfg.Tier()+" tier"
 	case err != nil:
 		return "", nil, err
-	case !rec.current() || !rec.intact():
-		rec, from = attestRecord{}, "no usable attestation record for "+cfg.tier()+" tier"
+	case !rec.Current() || !rec.Intact():
+		rec, from = gate.AttestRecord{}, "no usable attestation record for "+cfg.Tier()+" tier"
 	default:
-		from = fmt.Sprintf("attested %s tier (%s by %s)", cfg.tier(), rec.fields["attested-at"], rec.fields["attested-by"])
+		from = fmt.Sprintf("attested %s tier (%s by %s)", cfg.Tier(), rec.Fields["attested-at"], rec.Fields["attested-by"])
 	}
-	lines = pairLines(diffLines(rec.rules, cfg.canonical()))
-	if tier.global {
+	lines = pairLines(diffLines(rec.Rules, cfg.Canonical()))
+	if tier.Global {
 		drift := pathDriftLines(cfg, rec)
-		if rec.fields == nil && len(drift) > 0 {
+		if rec.Fields == nil && len(drift) > 0 {
 			drift = drift[1:]
 		}
 		lines = append(lines, drift...)

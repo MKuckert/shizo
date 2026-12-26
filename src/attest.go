@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"slices"
+
+	"shizo/src/gate"
 )
 
 const attestUsage = `shizo attest — record operator approval of a rule tier.
@@ -39,13 +41,13 @@ func runAttest(c *cli, args []string) int {
 	if global && len(files) > 0 {
 		return c.misuse("FILE is not allowed with --global")
 	}
-	if !diff && isSandbox() {
+	if !diff && gate.InSandbox() {
 		return c.fail(errInSandbox)
 	}
 
-	tier, err := operatorTier(global)
+	tier, err := gate.OperatorTier(global)
 	if len(files) > 0 {
-		tier, err = newTierFile(files[0], false)
+		tier, err = gate.NewTierFile(files[0], false)
 	}
 	if diff {
 		return c.attestDiff(tier, err)
@@ -59,21 +61,21 @@ func runAttest(c *cli, args []string) int {
 	return 0
 }
 
-func (c *cli) attest(tier tierFile) error {
-	cfg, err := tier.read()
+func (c *cli) attest(tier gate.TierFile) error {
+	cfg, err := tier.Read()
 	if err != nil {
 		return err
 	}
 	return c.attestParsed(tier, cfg)
 }
 
-func (c *cli) attestParsed(tier tierFile, cfg *config) error {
-	if err := tier.attest(cfg); err != nil {
+func (c *cli) attestParsed(tier gate.TierFile, cfg *gate.Config) error {
+	if err := tier.Attest(cfg); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.tier(), tier.path, tier.recordPath())))
-	for _, o := range cfg.sortedOverrides() {
-		fmt.Fprintln(c.stdout, escapeHidden(overrideNote(o.global)))
+	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.Tier(), tier.Path, tier.RecordPath())))
+	for _, o := range cfg.SortedOverrides() {
+		fmt.Fprintln(c.stdout, escapeHidden(gate.OverrideNote(o.Global)))
 	}
 	return nil
 }

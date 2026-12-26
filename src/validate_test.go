@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -17,16 +18,16 @@ func TestValidateFile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	global := tierScope{}
-	gated, err := parseTier("project-trust under-cwd\nsandbox nono\n", global)
+	global := gate.TierScope{}
+	gated, err := gate.ParseTier("project-trust under-cwd\nsandbox nono\n", global)
 	if err != nil {
 		t.Fatal(err)
 	}
-	off, underCwd := projectScope(newConfig(), f.Proj+"/.shizo"), projectScope(gated, f.Proj+"/.shizo")
+	off, underCwd := gate.ProjectScope(gate.NewConfig(), f.Proj+"/.shizo"), gate.ProjectScope(gated, f.Proj+"/.shizo")
 	const dead, shadowed = "warning: rule has no effect", "rule is fully shadowed by deny rule"
 	for _, c := range []struct {
 		name, body string
-		sc         tierScope
+		sc         gate.TierScope
 		want       []string
 	}{
 		{"clean", "returntype decision\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY\nask rm HAS -rf\n", global, nil},
@@ -67,14 +68,14 @@ func TestValidateFile(t *testing.T) {
 }
 
 func TestDenyShadowsAllow(t *testing.T) {
-	lit := func(s string) ruleToken { return ruleToken{text: s, kind: tokLiteral} }
-	any := ruleToken{kind: tokANY}
-	has := ruleToken{kind: tokHAS}
-	mk := func(toks ...ruleToken) rule { return rule{tokens: toks} }
+	lit := func(s string) gate.RuleToken { return gate.RuleToken{Text: s, Kind: gate.TokLiteral} }
+	any := gate.RuleToken{Kind: gate.TokANY}
+	has := gate.RuleToken{Kind: gate.TokHAS}
+	mk := func(toks ...gate.RuleToken) gate.Rule { return gate.Rule{Tokens: toks} }
 
 	cases := []struct {
 		name string
-		a, d rule
+		a, d gate.Rule
 		want bool
 	}{
 		{"prefix+any shadows", mk(lit("git"), lit("push"), lit("--force")), mk(lit("git"), lit("push"), any), true},
@@ -122,7 +123,7 @@ func TestRunValidate(t *testing.T) {
 
 func TestLintTrustDir(t *testing.T) {
 	file := testenv.WriteFile(t, t.TempDir(), "afile", "x")
-	if got := lintTrustDir(file, tierScope{}); len(got) != 1 || !strings.Contains(got[0], "not a directory") {
+	if got := lintTrustDir(file, gate.TierScope{}); len(got) != 1 || !strings.Contains(got[0], "not a directory") {
 		t.Errorf("got %q", got)
 	}
 }
@@ -152,12 +153,12 @@ func TestValidateWarnsAboutBlockedProjectRules(t *testing.T) {
 		{"no sandbox", "dangerously-none", "deny npm ANY", "allow npm test", blocked + `"deny npm ANY": allow npm test`},
 		{"no sandbox, HAS", "dangerously-none", "deny git HAS -c", "allow git -c ANY", blocked + `"deny git HAS -c": allow git -c ANY`},
 	} {
-		global, err := parseTier("sandbox "+c.sandbox+"\n"+c.global, tierScope{})
+		global, err := gate.ParseTier("sandbox "+c.sandbox+"\n"+c.global, gate.TierScope{})
 		if err != nil {
 			t.Fatal(err)
 		}
 		var got []string
-		for _, f := range validateFile("x", "# project\n"+c.project, projectScope(global, "/p/.shizo")) {
+		for _, f := range validateFile("x", "# project\n"+c.project, gate.ProjectScope(global, "/p/.shizo")) {
 			got = append(got, fmt.Sprintf("%d %s: %s", f.line, f.level, f.msg))
 		}
 		if strings.Join(got, "; ") != c.want {
@@ -179,16 +180,16 @@ func TestValidateNamesTheLineTheHookDenies(t *testing.T) {
 	for _, line := range []string{"deny tool ANY reason", "deny tool ANY reason \"a\x1b[2Kb\"", "allow tool ANY reason \"a\"", "deny tool ANY reason \"a"} {
 		f := newFixture(t)
 		f.WriteTier(true, good+line+"\n")
-		denied, _ := decide("git status", f.Proj, loadPolicy(f.Root, f.Proj), currentEnviron())
-		got := validateFile("rules", good+line+"\n", tierScope{})
-		if len(got) != 1 || got[0].line != 3 || got[0].level != levelError || got[0].msg != denied.Reason || denied.Kind != kindDeny {
+		denied, _ := gate.Decide("git status", f.Proj, gate.LoadPolicy(f.Root, f.Proj), gate.CurrentEnviron())
+		got := validateFile("rules", good+line+"\n", gate.TierScope{})
+		if len(got) != 1 || got[0].line != 3 || got[0].level != levelError || got[0].msg != denied.Reason || denied.Kind != gate.KindDeny {
 			t.Errorf("%q: %+v, want one error on line 3: %+v", line, got, denied)
 		}
 	}
 }
 
 func TestValidateStarterRules(t *testing.T) {
-	for _, f := range validateFile("starter", testenv.ReadFile(t, "../conf/global-rules.starter"), tierScope{}) {
+	for _, f := range validateFile("starter", testenv.ReadFile(t, "../conf/global-rules.starter"), gate.TierScope{}) {
 		if !strings.Contains(f.msg, "trusted directory does not exist") {
 			t.Errorf("line %d: %s", f.line, f.msg)
 		}

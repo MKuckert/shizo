@@ -3,10 +3,12 @@ package main
 import (
 	"path/filepath"
 	"slices"
+
+	"shizo/src/gate"
 )
 
 type tierRule struct {
-	rule
+	gate.Rule
 	tier        string
 	overridable bool
 }
@@ -14,27 +16,27 @@ type tierRule struct {
 func assess(o option, onFile []tierRule) option {
 	replaced, kept := splitReplaced(o.rule, onFile)
 	var notes []string
-	need := strictness[o.rule.action]
+	need := gate.Strictness[o.rule.Action]
 	for _, r := range replaced {
-		need = max(need, strictness[r.action])
-		notes = append(notes, "replaces: "+renderRule(r.rule))
+		need = max(need, gate.Strictness[r.Action])
+		notes = append(notes, "replaces: "+gate.RenderRule(r.Rule))
 	}
 	overridden, kept := splitOverridden(o.rule, kept)
 	for _, r := range overridden {
-		if !slices.ContainsFunc(r.overriddenBy, func(e rule) bool { return covers(e, o.rule) }) {
-			need = max(need, strictness[r.action])
+		if !slices.ContainsFunc(r.OverriddenBy, func(e gate.Rule) bool { return gate.Covers(e, o.rule) }) {
+			need = max(need, gate.Strictness[r.Action])
 		}
-		notes = append(notes, overrideNote(r.rule))
+		notes = append(notes, gate.OverrideNote(r.Rule))
 	}
 	if o.covered = coveringRule(o.rule, need, kept); o.covered != nil {
 		return o
 	}
 	notes = append(notes, o.notes...)
-	for _, verb := range []string{verbDeny, verbAsk} {
-		label := map[string]string{verbDeny: "still denied: ", verbAsk: "still asked: "}[verb]
+	for _, verb := range []string{gate.VerbDeny, gate.VerbAsk} {
+		label := map[string]string{gate.VerbDeny: "still denied: ", gate.VerbAsk: "still asked: "}[verb]
 		for _, r := range kept {
-			if r.action == verb && strictness[verb] > strictness[o.rule.action] && overlaps(r.rule, o.rule) && !liftedWithin(r.rule, o.rule) {
-				notes = append(notes, label+renderTokens(r.rule))
+			if r.Action == verb && gate.Strictness[verb] > gate.Strictness[o.rule.Action] && overlaps(r.Rule, o.rule) && !liftedWithin(r.Rule, o.rule) {
+				notes = append(notes, label+gate.RenderTokens(r.Rule))
 			}
 		}
 	}
@@ -42,11 +44,11 @@ func assess(o option, onFile []tierRule) option {
 	return o
 }
 
-func splitReplaced(opt rule, onFile []tierRule) (replaced, kept []tierRule) {
+func splitReplaced(opt gate.Rule, onFile []tierRule) (replaced, kept []tierRule) {
 	for _, r := range onFile {
-		if r.tier != "project" || r.key() != opt.key() {
+		if r.tier != "project" || r.Key() != opt.Key() {
 			kept = append(kept, r)
-		} else if r.action != opt.action {
+		} else if r.Action != opt.Action {
 			replaced = append(replaced, r)
 		}
 	}
@@ -56,9 +58,9 @@ func splitReplaced(opt rule, onFile []tierRule) (replaced, kept []tierRule) {
 	return replaced, kept
 }
 
-func splitOverridden(opt rule, onFile []tierRule) (overridden, kept []tierRule) {
+func splitOverridden(opt gate.Rule, onFile []tierRule) (overridden, kept []tierRule) {
 	for _, r := range onFile {
-		if r.overridable && overrides(opt, r.rule) {
+		if r.overridable && gate.Overrides(opt, r.Rule) {
 			overridden = append(overridden, r)
 		} else {
 			kept = append(kept, r)
@@ -67,20 +69,20 @@ func splitOverridden(opt rule, onFile []tierRule) (overridden, kept []tierRule) 
 	return overridden, kept
 }
 
-func liftedWithin(global, opt rule) bool {
+func liftedWithin(global, opt gate.Rule) bool {
 	both := opt
-	both.stdinOnly = global.stdinOnly || opt.stdinOnly
-	if cmd := global.tokens[0]; cmd.kind == tokLiteral && filepath.IsAbs(cmd.text) {
-		both.tokens = append([]ruleToken{cmd}, opt.tokens[1:]...)
+	both.StdinOnly = global.StdinOnly || opt.StdinOnly
+	if cmd := global.Tokens[0]; cmd.Kind == gate.TokLiteral && filepath.IsAbs(cmd.Text) {
+		both.Tokens = append([]gate.RuleToken{cmd}, opt.Tokens[1:]...)
 	}
-	return slices.ContainsFunc(global.overriddenBy, func(e rule) bool { return covers(e, global) || covers(e, both) })
+	return slices.ContainsFunc(global.OverriddenBy, func(e gate.Rule) bool { return gate.Covers(e, global) || gate.Covers(e, both) })
 }
 
-func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
-	for _, verb := range verbsByPrecedence {
+func coveringRule(opt gate.Rule, need int, onFile []tierRule) *tierRule {
+	for _, verb := range gate.VerbsByPrecedence {
 		for _, r := range onFile {
-			partlyOverridden := slices.ContainsFunc(r.overriddenBy, func(e rule) bool { return overlaps(e, opt) })
-			if r.action == verb && strictness[verb] >= need && covers(r.rule, opt) && !partlyOverridden {
+			partlyOverridden := slices.ContainsFunc(r.OverriddenBy, func(e gate.Rule) bool { return overlaps(e, opt) })
+			if r.Action == verb && gate.Strictness[verb] >= need && gate.Covers(r.Rule, opt) && !partlyOverridden {
 				return &r
 			}
 		}
@@ -88,28 +90,28 @@ func coveringRule(opt rule, need int, onFile []tierRule) *tierRule {
 	return nil
 }
 
-func overlaps(have, opt rule) bool {
-	words, haveOpen, _ := ruleShape(have)
-	argv, open, _ := ruleShape(opt)
+func overlaps(have, opt gate.Rule) bool {
+	words, haveOpen, _ := gate.RuleShape(have)
+	argv, open, _ := gate.RuleShape(opt)
 	if len(argv) == 0 {
-		tailMayReachCommand := len(words) < len(opt.tokens)
-		return haveOpen || tailMayReachCommand || matchRule(words, words[0], true, opt)
+		tailMayReachCommand := len(words) < len(opt.Tokens)
+		return haveOpen || tailMayReachCommand || gate.MatchRule(words, words[0], true, opt)
 	}
 	resolved := argv[0]
-	if len(words) > 0 && matchCmdToken(resolved, words[0]) {
+	if len(words) > 0 && gate.MatchCmdToken(resolved, words[0]) {
 		resolved = words[0]
 	}
-	if len(words) > 0 && !matchCmdToken(words[0], resolved) {
+	if len(words) > 0 && !gate.MatchCmdToken(words[0], resolved) {
 		return false
 	}
 	switch {
 	case !open:
-		return matchRule(argv, resolved, true, have)
+		return gate.MatchRule(argv, resolved, true, have)
 	case !haveOpen:
-		return matchRule(words, resolved, true, opt)
+		return gate.MatchRule(words, resolved, true, opt)
 	}
 	for i := range min(len(words), len(argv)) {
-		if !matchTok(i, words[i], argv[i], resolved) {
+		if !gate.MatchTok(i, words[i], argv[i], resolved) {
 			return false
 		}
 	}

@@ -6,32 +6,24 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
 type fixture struct {
 	*testenv.Env
-	env      environ
 	stdin    string
 	out, err string
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{Env: testenv.New(t)}
-	f.env = environ{path: f.Bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
-	return f
+	return &fixture{Env: testenv.New(t)}
 }
 
-func trustGate(gate string) *config {
-	cfg := newConfig()
-	cfg.projectTrust = gate
-	return cfg
-}
-
-func (f *fixture) tier(global bool) tierFile {
+func (f *fixture) tier(global bool) gate.TierFile {
 	f.Helper()
-	tier, err := operatorTier(global)
+	tier, err := gate.OperatorTier(global)
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -41,9 +33,9 @@ func (f *fixture) tier(global bool) tierFile {
 func (f *fixture) attest(global bool) {
 	f.Helper()
 	tier := f.tier(global)
-	cfg, err := tier.read()
+	cfg, err := tier.Read()
 	if err == nil {
-		err = tier.attest(cfg)
+		err = tier.Attest(cfg)
 	}
 	if err != nil {
 		f.Fatal(err)
@@ -61,39 +53,21 @@ func (f *fixture) install(global, project string) *fixture {
 	return f
 }
 
-func (f *fixture) load() *config {
-	return loadConfig(globalRulesPath(), projectRulesPathFor(f.Proj), f.Root)
-}
-
-func (f *fixture) loads() *config {
+func (f *fixture) loads() {
 	f.Helper()
-	cfg := f.load()
-	if cfg.denyAll {
-		f.Fatal(cfg.denyReason)
-	}
-	return cfg
-}
-
-func (f *fixture) denies(reason string) {
-	f.Helper()
-	if cfg := f.load(); !cfg.denyAll || !strings.Contains(cfg.denyReason, reason) {
-		f.Errorf("denyAll = %v (%s), want %q", cfg.denyAll, cfg.denyReason, reason)
+	cfg := gate.LoadPolicy(f.Root, f.Proj)
+	if got, _ := gate.Decide("echo", f.Proj, cfg, gate.Environ{Sandboxed: true}); got.Kind != gate.KindAllow {
+		f.Fatal(got.Reason)
 	}
 }
 
-func (f *fixture) decides(want OutcomeKind, commands ...string) {
+func (f *fixture) record(global bool) gate.AttestRecord {
 	f.Helper()
-	f.decidesBecause(want, "", commands...)
-}
-
-func (f *fixture) decidesBecause(want OutcomeKind, reason string, commands ...string) {
-	f.Helper()
-	cfg := f.loads()
-	for _, c := range commands {
-		if got, _ := decide(f.Expand(c), f.Proj, cfg, f.env); got.Kind != want || !strings.Contains(got.Reason, reason) {
-			f.Errorf("%q: got %s (%s), want %s (%s)", c, got.Kind, got.Reason, want, reason)
-		}
+	rec, err := gate.ReadAttestRecord(f.tier(global).RecordPath())
+	if err != nil {
+		f.Fatal(err)
 	}
+	return rec
 }
 
 func (f *fixture) run(rc int, out, err string, args ...string) {

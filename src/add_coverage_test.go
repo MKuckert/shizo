@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -92,7 +93,7 @@ func assessed(t *testing.T, global, project, opt string) string {
 	}
 	o := assess(option{rule: l.rule}, onFile)
 	if o.covered != nil {
-		return "hidden by " + o.covered.tier + ": " + renderRule(o.covered.rule)
+		return "hidden by " + o.covered.tier + ": " + gate.RenderRule(o.covered.Rule)
 	}
 	return strings.Join(o.notes, "; ")
 }
@@ -145,7 +146,7 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 	quoteAll := func(in []string) string {
 		out := []string{}
 		for _, w := range in {
-			q, _ := quoteLiteral(w)
+			q, _ := gate.QuoteLiteral(w)
 			out = append(out, q)
 		}
 		return strings.Join(out, " ")
@@ -208,7 +209,7 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 				shown++
 			}
 			for range 12 {
-				head, open, flag := ruleShape(o.rule)
+				head, open, flag := gate.RuleShape(o.rule)
 				cmd := slices.Clone(head)
 				if open {
 					cmd = append(cmd, some(2)...)
@@ -224,13 +225,13 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 				if rng.IntN(3) == 0 {
 					line += " < /dev/null"
 				}
-				was, _ := decide(line, "/p", before, env)
-				is, logs := decide(line, "/p", after, env)
+				was, _ := gate.Decide(line, "/p", before, env)
+				is, logs := gate.Decide(line, "/p", after, env)
 				if o.covered != nil && was.Kind != is.Kind {
 					t.Fatalf("%q is hidden because of %q, but turns %q from %s to %s\nglobal:\n%s\nproject:\n%s",
-						o.line(), renderRule(o.covered.rule), line, was.Kind, is.Kind, global, project)
+						o.line(), gate.RenderRule(o.covered.Rule), line, was.Kind, is.Kind, global, project)
 				}
-				if o.covered == nil && o.rule.action != "deny" && is.Kind == kindDeny &&
+				if o.covered == nil && o.rule.Action != "deny" && is.Kind == gate.KindDeny &&
 					strings.HasPrefix(is.Reason, "denied by rule") && !strings.Contains(notes, "still denied:") {
 					t.Fatalf("%q has no note that %q is still denied by %q\nglobal:\n%s\nproject:\n%s",
 						o.line(), line, logs[0].Rule, global, project)

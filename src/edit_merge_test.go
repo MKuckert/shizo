@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -48,7 +49,7 @@ func (f *fixture) merge(rc int, out, err, draft, answer string, before func(), a
 
 func (f *fixture) holds(global bool, want string) {
 	f.Helper()
-	got, err := os.ReadFile(f.tier(global).path)
+	got, err := os.ReadFile(f.tier(global).Path)
 	if string(got) != f.Expand(want) || err != nil && !os.IsNotExist(err) {
 		f.Errorf("tier = %q (%v), want %q", got, err, want)
 	}
@@ -56,9 +57,9 @@ func (f *fixture) holds(global bool, want string) {
 
 func (f *fixture) attested(global bool) {
 	f.Helper()
-	cfg, err := f.tier(global).read()
+	cfg, err := f.tier(global).Read()
 	if err == nil {
-		err = checkRecord(cfg, f.record(global), os.Getenv("PATH"))
+		err = gate.CheckRecord(cfg, f.record(global), os.Getenv("PATH"))
 	}
 	if err != nil {
 		f.Errorf("not attested: %s", err)
@@ -103,16 +104,16 @@ func TestRunEditMerge(t *testing.T) {
 			if c.tier != "" {
 				f.WriteTier(false, c.tier)
 			}
-			before, _ := readAttestRecord(f.tier(false).recordPath())
+			before, _ := gate.ReadAttestRecord(f.tier(false).RecordPath())
 			f.merge(0, "", "", c.draft, c.answer, nil)
-			_, diff, _ := strings.Cut(f.out, "+++ merged project tier "+f.tier(false).path+"\n")
+			_, diff, _ := strings.Cut(f.out, "+++ merged project tier "+f.tier(false).Path+"\n")
 			diff, _, _ = strings.Cut(diff, "\nWrite and attest")
 			if diff != f.Expand(c.diff) {
 				t.Errorf("diff:\n%s\nwant:\n%s", diff, f.Expand(c.diff))
 			}
 			f.holds(false, c.want)
 			if strings.Contains(f.out, "declined") {
-				if after, _ := readAttestRecord(f.tier(false).recordPath()); !reflect.DeepEqual(before, after) {
+				if after, _ := gate.ReadAttestRecord(f.tier(false).RecordPath()); !reflect.DeepEqual(before, after) {
 					t.Error("declining changed the record")
 				}
 				return
@@ -134,7 +135,7 @@ func TestRunEditMergeNothingToDo(t *testing.T) {
 func TestRunEditMergeGlobal(t *testing.T) {
 	f := newMergeFixture(t)
 	f.attest(true)
-	path := f.tier(true).path
+	path := f.tier(true).Path
 	testenv.Chmod(t, 0o600, path)
 	f.Setenv("PATH", "/nowhere")
 	f.merge(0, "+ deny \"rm\" ANY\n- PATH $BIN\n+ PATH \n", "", "deny rm ANY\n", "y\n", nil, "--global")
@@ -145,7 +146,7 @@ func TestRunEditMergeGlobal(t *testing.T) {
 		t.Errorf("mode = %v, want 0600", fi.Mode())
 	}
 
-	os.Remove(f.tier(true).recordPath())
+	os.Remove(f.tier(true).RecordPath())
 	f.Setenv("PATH", f.Bin)
 	f.merge(0, "+ sandbox nono\n+ stdin \n+ project-trust under-cwd\n+ trust $BIN\n+ deny \"rm\" ANY\n+ PATH $BIN\n\n", "",
 		"deny rm ANY\n", "n\n", nil, "--global")
@@ -184,14 +185,14 @@ func TestRunEditMergeTierChangedMeanwhile(t *testing.T) {
 			once := false
 			f.merge(1, "", "edit: ", "ask a\n", "y\n", func() {
 				if !once {
-					if err := c.change(f.tier(false).path); err != nil {
+					if err := c.change(f.tier(false).Path); err != nil {
 						t.Fatal(err)
 					}
 				}
 				once = true
 			})
 			f.holds(false, c.want)
-			if testenv.Exists(f.tier(false).recordPath()) {
+			if testenv.Exists(f.tier(false).RecordPath()) {
 				t.Error("an aborted merge must not attest")
 			}
 			if left, _ := filepath.Glob(".shizo-*"); len(left) > 0 {
@@ -215,9 +216,9 @@ func TestRunEditMergeRefuses(t *testing.T) {
 		{name: "malformed draft", tier: "allow ls\n", draft: "ask 'a\n", wantErr: "draft line 1"},
 		{name: "malformed tier", tier: "allow ls\nbogus\n", draft: "ask a\n", wantErr: "has errors"},
 		{name: "missing global tier", draft: "ask a\n", args: []string{"--global"}, wantErr: "no global tier",
-			setup: func(f *fixture) { os.Remove(f.tier(true).path) }},
+			setup: func(f *fixture) { os.Remove(f.tier(true).Path) }},
 		{name: "linked tier", draft: "ask a\n", wantErr: "not a regular file",
-			setup: func(f *fixture) { os.Symlink(f.tier(true).path, f.tier(false).path) }},
+			setup: func(f *fixture) { os.Symlink(f.tier(true).Path, f.tier(false).Path) }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newMergeFixture(t)
@@ -227,12 +228,12 @@ func TestRunEditMergeRefuses(t *testing.T) {
 			if c.setup != nil {
 				c.setup(f)
 			}
-			before, _ := os.ReadFile(f.tier(false).path)
-			global, _ := os.ReadFile(f.tier(true).path)
+			before, _ := os.ReadFile(f.tier(false).Path)
+			global, _ := os.ReadFile(f.tier(true).Path)
 			f.merge(1, "", c.wantErr, c.draft, "y\n", func() { t.Error("asked anyway") }, c.args...)
 			f.holds(false, string(before))
 			f.holds(true, string(global))
-			if testenv.Exists(attestDirIn(f.Root)) {
+			if testenv.Exists(gate.AttestDirIn(f.Root)) {
 				t.Error("a refused merge must not attest")
 			}
 		})
@@ -260,7 +261,7 @@ func TestRunEditMergeAttestFails(t *testing.T) {
 	block()
 	f.merge(1, "", "", "allow ls\n", "y\n", nil)
 	f.holds(false, "")
-	os.Remove(attestDirIn(f.Root))
+	os.Remove(gate.AttestDirIn(f.Root))
 	f.merge(1, "", "written but not attested", "allow ls\n", "y\n", block)
 	f.holds(false, "allow ls\n")
 }
@@ -268,7 +269,7 @@ func TestRunEditMergeAttestFails(t *testing.T) {
 func TestRunEditMergeUnusableRecord(t *testing.T) {
 	for _, field := range []string{"norm-version", "schema", "rules-hash"} {
 		f := newMergeFixture(t).install("", "allow rm ANY\n")
-		f.TamperRecord(f.tier(false).recordPath(), field, "0")
+		f.TamperRecord(f.tier(false).RecordPath(), field, "0")
 		f.merge(0, "no usable attestation record", "", "ask a\n", "n\n", nil)
 		if !strings.Contains(f.out, "+ allow \"rm\" ANY\n") {
 			t.Errorf("%s: the diff must show every rule: %s", field, f.out)

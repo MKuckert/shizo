@@ -1,4 +1,4 @@
-package main
+package gate
 
 import (
 	"math/rand/v2"
@@ -13,7 +13,7 @@ const nonoGlobal = "sandbox nono\ntrust $BIN\n"
 
 func newOverrides(t *testing.T, global, project string) *fixture {
 	t.Helper()
-	testenv.Swap(t, &euidFn, func() int { return 1000 })
+	testenv.Swap(t, &Euid, func() int { return 1000 })
 	f := newFixture(t)
 	f.Exe("git", "npm", "python3")
 	return f.install(global, project)
@@ -66,18 +66,18 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newOverrides(t, nonoGlobal+c.global+"\n", c.project+"\n")
-			f.decides(kindAllow, c.allow...)
+			f.decides(KindAllow, c.allow...)
 			for _, cmd := range c.ask {
-				if got, _ := decide(cmd, f.Proj, f.loads(), f.env); got.Kind != kindAsk && got.Kind != kindUndecided {
+				if got, _ := Decide(cmd, f.Proj, f.loads(), f.env); got.Kind != KindAsk && got.Kind != KindUndecided {
 					t.Errorf("%q: got %s (%s), want ask", cmd, got.Kind, got.Reason)
 				}
 			}
-			f.decides(kindDeny, c.deny...)
+			f.decides(KindDeny, c.deny...)
 
 			f.WriteTier(true, strings.Replace(nonoGlobal, "nono", "dangerously-none", 1)+c.global+"\n")
-			own, err := f.tier(false).read()
-			if err != nil || len(own.overrides) > 0 {
-				t.Errorf("dangerously-none: overrides %v, error %v", own.overrides, err)
+			own, err := f.tier(false).Read()
+			if err != nil || len(own.Overrides) > 0 {
+				t.Errorf("dangerously-none: overrides %v, error %v", own.Overrides, err)
 			}
 		})
 	}
@@ -85,18 +85,18 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 
 func TestOverridesKeepReasonAndStdinDirective(t *testing.T) {
 	f := newOverrides(t, "stdin ask\n"+nonoGlobal+"deny npm ANY reason \"ask first\"\n", "allow npm test\n")
-	f.decidesBecause(kindDeny, "denied by rule: deny npm ANY — ask first", "npm install")
-	f.decidesBecause(kindAsk, "downgraded by stdin directive", "npm test < x")
+	f.decidesBecause(KindDeny, "denied by rule: deny npm ANY — ask first", "npm install")
+	f.decidesBecause(KindAsk, "downgraded by stdin directive", "npm test < x")
 
 	f.WriteTier(false, "")
 	f.attest(false)
-	f.decides(kindDeny, "npm test")
+	f.decides(KindDeny, "npm test")
 }
 
 func TestNoOverridesWithoutSandbox(t *testing.T) {
 	f := newOverrides(t, "sandbox dangerously-none\ntrust $BIN\ndeny npm ANY\nask git ANY\n", "allow npm test\nask npm ANY\nallow git ANY\n")
-	f.decides(kindDeny, "npm test", "npm install")
-	f.decides(kindAsk, "git log")
+	f.decides(KindDeny, "npm test", "npm install")
+	f.decides(KindAsk, "git log")
 }
 
 func TestOverridesNeedAttestation(t *testing.T) {
@@ -124,7 +124,7 @@ func TestOverridesNeedAttestation(t *testing.T) {
 			} else {
 				f.denies("project rules changed since attestation")
 				f.attest(false)
-				f.decides(kindAllow, "npm test && npm test")
+				f.decides(KindAllow, "npm test && npm test")
 			}
 		})
 	}
@@ -134,15 +134,15 @@ func TestOverridesInCanonicalForm(t *testing.T) {
 	const project = "allow npm test\nallow git push ANY\nallow STDIN python3 'a b'\n"
 	form := func(global string) []string {
 		t.Helper()
-		cfg, err := parseTier("sandbox nono\n"+global, tierScope{})
+		cfg, err := ParseTier("sandbox nono\n"+global, TierScope{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		own, err := parseTier(project, projectScope(cfg, "/repo/.shizo"))
+		own, err := ParseTier(project, ProjectScope(cfg, "/repo/.shizo"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return own.canonical()
+		return own.Canonical()
 	}
 	plain := form("")
 	if got := form("deny git push HAS --force\nallow npm ANY\ndeny npm install\n"); !slices.Equal(got, plain) {
@@ -171,32 +171,32 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 		}
 		return out
 	}
-	randomRule := func(action string) rule {
-		r := newRule(action, append([]string{pick(append([]string{"git", "npm"}, paths...))}, some(2)...))
-		anyTok := ruleToken{kind: tokANY}
+	randomRule := func(action string) Rule {
+		r := NewRule(action, append([]string{pick(append([]string{"git", "npm"}, paths...))}, some(2)...))
+		anyTok := RuleToken{Kind: TokANY}
 		switch rng.IntN(6) {
 		case 0, 1:
-			r.tokens = append(r.tokens, anyTok)
+			r.Tokens = append(r.Tokens, anyTok)
 		case 2, 3:
-			r.tokens = append(r.tokens, ruleToken{kind: tokHAS}, ruleToken{text: pick(flags)})
+			r.Tokens = append(r.Tokens, RuleToken{Kind: TokHAS}, RuleToken{Text: pick(flags)})
 		case 4:
-			r.tokens = slices.Insert(r.tokens, rng.IntN(len(r.tokens)+1), anyTok)
+			r.Tokens = slices.Insert(r.Tokens, rng.IntN(len(r.Tokens)+1), anyTok)
 		}
-		r.stdinOnly = rng.IntN(4) == 0
+		r.StdinOnly = rng.IntN(4) == 0
 		return r
 	}
-	commandFor := func(r rule) []string {
+	commandFor := func(r Rule) []string {
 		var argv []string
-		for i, tok := range r.tokens {
+		for i, tok := range r.Tokens {
 			switch {
-			case tok.kind == tokANY:
+			case tok.Kind == TokANY:
 				argv = append(argv, some(3)...)
-			case tok.kind == tokHAS:
+			case tok.Kind == TokHAS:
 				argv = append(argv, some(2)...)
-			case i > 0 && r.tokens[i-1].kind == tokHAS:
-				argv = append(append(argv, pick([]string{tok.text, tok.text + "=1", tok.text + "1", "-r" + strings.TrimLeft(tok.text, "-")})), some(1)...)
+			case i > 0 && r.Tokens[i-1].Kind == TokHAS:
+				argv = append(append(argv, pick([]string{tok.Text, tok.Text + "=1", tok.Text + "1", "-r" + strings.TrimLeft(tok.Text, "-")})), some(1)...)
 			default:
-				argv = append(argv, tok.text)
+				argv = append(argv, tok.Text)
 			}
 		}
 		return argv
@@ -204,8 +204,8 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 
 	overriding, matching := 0, 0
 	for range 40000 {
-		global, project := randomRule(pick([]string{verbDeny, verbAsk})), randomRule(pick([]string{verbAsk, verbAllow}))
-		if !overrides(project, global) {
+		global, project := randomRule(pick([]string{VerbDeny, VerbAsk})), randomRule(pick([]string{VerbAsk, VerbAllow}))
+		if !Overrides(project, global) {
 			continue
 		}
 		overriding++
@@ -215,17 +215,54 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 				resolved = argv[0]
 			}
 			stdinFed := rng.IntN(2) == 0
-			if len(argv) == 0 || !matchRule(argv, resolved, stdinFed, project) {
+			if len(argv) == 0 || !MatchRule(argv, resolved, stdinFed, project) {
 				continue
 			}
 			matching++
-			if !matchRule(argv, resolved, stdinFed, global) {
+			if !MatchRule(argv, resolved, stdinFed, global) {
 				t.Fatalf("%q overrides %q, which does not match %q (%s, stdin %v)",
-					renderRule(project), renderRule(global), argv, resolved, stdinFed)
+					RenderRule(project), RenderRule(global), argv, resolved, stdinFed)
 			}
 		}
 	}
 	if overriding < 500 || matching < 3000 {
 		t.Errorf("too few cases: %d overriding pairs, %d matching commands", overriding, matching)
+	}
+}
+
+func TestCovers(t *testing.T) {
+	for _, c := range []struct {
+		have, opt string
+		want      bool
+	}{
+		{"git ANY", "git push", true},
+		{"git ANY", "git push ANY", true},
+		{"git ANY", "git HAS -f", true},
+		{"git push", "git push", true},
+		{"git push", "git push ANY", false},
+		{"git ANY", "ANY", false},
+		{"git HAS -f", "git push HAS -f", true},
+		{"git HAS -f", "git push -f ANY", true},
+		{"git HAS -f", "git push ANY", false},
+		{"ANY push", "git push", true},
+		{"ANY push", "push", false},
+		{"ANY push", "git push ANY", false},
+		{"git ANY push", "git push", true},
+	} {
+		if got := Covers(mkRule(t, c.have), mkRule(t, c.opt)); got != c.want {
+			t.Errorf("%q covers %q: %v, want %v", c.have, c.opt, got, c.want)
+		}
+	}
+}
+
+func TestOverridesNeedAWeakerVerb(t *testing.T) {
+	verbs := []string{VerbAllow, VerbAsk, VerbDeny}
+	for i, project := range verbs {
+		for j, global := range verbs {
+			words := []string{"npm", "test"}
+			if got := Overrides(NewRule(project, words), NewRule(global, words)); got != (i < j) {
+				t.Errorf("%s over %s: %v", project, global, got)
+			}
+		}
 	}
 }

@@ -1,18 +1,19 @@
-package main
+package gate
 
 import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"shizo/src/testenv"
 )
 
-func (f *fixture) record(global bool) attestRecord {
+func (f *fixture) record(global bool) AttestRecord {
 	f.Helper()
-	rec, err := readAttestRecord(f.tier(global).recordPath())
+	rec, err := ReadAttestRecord(f.tier(global).RecordPath())
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -22,22 +23,25 @@ func (f *fixture) record(global bool) attestRecord {
 func TestAttestRecordRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "x.attest")
 	fields := map[string]string{
-		"schema": attestSchema, "tier": "global", "norm-version": normVersion,
+		"schema": attestSchema, "tier": "global", "norm-version": NormVersion,
 		"rules-path": "/repo/.shizo", "rules-hash": "sha256:deadbeef",
 		"attested-at": "2026-09-09T12:34:56Z", "attested-by": "me@host",
 		"normalized-path": "/usr/bin:/bin",
 	}
-	if err := writeAttestRecord(path, attestRecord{fields, []string{"allow git status ANY"}}); err != nil {
+	if err := writeAttestRecord(path, AttestRecord{fields, []string{"allow git status ANY"}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := readAttestRecord(path)
+	got, err := ReadAttestRecord(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for k, v := range fields {
-		if got.fields[k] != v {
-			t.Errorf("field %q: got %q, want %q", k, got.fields[k], v)
+		if got.Fields[k] != v {
+			t.Errorf("field %q: got %q, want %q", k, got.Fields[k], v)
 		}
+	}
+	if !slices.Equal(got.Rules, []string{"allow git status ANY"}) {
+		t.Errorf("rules = %q", got.Rules)
 	}
 	if data := testenv.ReadFile(t, path); !strings.Contains(data, "\nrules\nallow git status ANY\n") {
 		t.Errorf("advisory rules block missing from record:\n%s", data)
@@ -54,9 +58,9 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 		want   string
 	}{
 		{"attested", func(f *fixture) {}, ""},
-		{"global not attested", func(f *fixture) { os.Remove(f.tier(true).recordPath()) }, "run `shizo attest --global`"},
-		{"project not attested", func(f *fixture) { os.Remove(f.tier(false).recordPath()) }, "run `shizo attest`"},
-		{"no project tier", func(f *fixture) { os.Remove(f.tier(false).path) }, ""},
+		{"global not attested", func(f *fixture) { os.Remove(f.tier(true).RecordPath()) }, "run `shizo attest --global`"},
+		{"project not attested", func(f *fixture) { os.Remove(f.tier(false).RecordPath()) }, "run `shizo attest`"},
+		{"no project tier", func(f *fixture) { os.Remove(f.tier(false).Path) }, ""},
 		{"global rule added", func(f *fixture) { f.WriteTier(true, global+"allow git push ANY\n") }, globalChanged},
 		{"global reason changed", func(f *fixture) { f.WriteTier(true, strings.Replace(global, "ask first", "just do it", 1)) }, globalChanged},
 		{"global reason dropped", func(f *fixture) { f.WriteTier(true, strings.Replace(global, ` reason "ask first"`, "", 1)) }, globalChanged},
@@ -70,8 +74,8 @@ func TestLoadConfigNeedsAttestation(t *testing.T) {
 			f.WriteTier(false, project)
 		}, projectChanged},
 		{"ignored project trust added", func(f *fixture) { f.WriteTier(false, project+"trust /tmp/evil\n") }, ""},
-		{"norm-version", func(f *fixture) { f.TamperRecord(f.tier(true).recordPath(), "norm-version", "999") }, "mismatch — re-attest"},
-		{"schema", func(f *fixture) { f.TamperRecord(f.tier(false).recordPath(), "schema", "999") }, "mismatch — re-attest"},
+		{"norm-version", func(f *fixture) { f.TamperRecord(f.tier(true).RecordPath(), "norm-version", "999") }, "mismatch — re-attest"},
+		{"schema", func(f *fixture) { f.TamperRecord(f.tier(false).RecordPath(), "schema", "999") }, "mismatch — re-attest"},
 		{"PATH drift", func(f *fixture) { f.Setenv("PATH", "/nowhere") }, "PATH (trust-dir subset) changed"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -105,7 +109,7 @@ func TestProbeStoreReadOnly(t *testing.T) {
 	}
 	check := func(dir string, want bool, detail string) {
 		t.Helper()
-		if ok, got := probeStoreReadOnly(dir); ok != want || !strings.Contains(got, detail) {
+		if ok, got := ProbeStoreReadOnly(dir); ok != want || !strings.Contains(got, detail) {
 			t.Errorf("got %v (%s), want %v (%s)", ok, got, want, detail)
 		}
 	}
@@ -135,11 +139,51 @@ func TestProbeStoreSparesLinkedFile(t *testing.T) {
 		if err := os.Symlink(victim, filepath.Join(root, fmt.Sprintf("%s-%d", name, os.Getpid()))); err != nil {
 			t.Fatal(err)
 		}
-		if ok, _ := probeStoreReadOnly(filepath.Join(root, "attestations")); ok {
+		if ok, _ := ProbeStoreReadOnly(filepath.Join(root, "attestations")); ok {
 			t.Errorf("%s: a writable store must not pass", name)
 		}
 	}
 	if got := testenv.ReadFile(t, victim); got != "keep" {
 		t.Errorf("a probe changed the linked file to %q", got)
+	}
+}
+
+func TestLoadPolicyInSandboxNeedsReadOnlyStore(t *testing.T) {
+	testenv.NeedsNonRoot(t)
+	f := newFixture(t).install("sandbox nono\n", "")
+	t.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
+	f.denies("attestation store is writable in-sandbox: attestations/ is writable (overwrite succeeded)")
+	testenv.Chmod(t, 0o444, f.tier(true).RecordPath())
+	testenv.Chmod(t, 0o555, AttestDirIn(f.Root), f.Root)
+	f.loads()
+}
+
+func TestReadGlobalAttestation(t *testing.T) {
+	f := newFixture(t)
+	fails := func(want string) {
+		t.Helper()
+		if _, _, err := ReadGlobalAttestation(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("got %v, want %q", err, want)
+		}
+	}
+	fails("global rules unreadable")
+	f.WriteTier(true, "wat is this\n")
+	fails("global rules failed to normalize")
+	f.WriteTier(true, "sandbox nono\nallow git status\n")
+	fails("run `shizo attest --global`")
+	f.attest(true)
+	cfg, rec, err := ReadGlobalAttestation()
+	if err != nil || len(cfg.Rules[VerbAllow]) != 1 || !rec.Intact() {
+		t.Fatalf("got %+v, %+v, %v", cfg, rec, err)
+	}
+	f.TamperRecord(f.tier(true).RecordPath(), "rules", `allow "rm" ANY`)
+	if _, rec, _ := ReadGlobalAttestation(); rec.Intact() {
+		t.Error("a record with other rules must not be intact")
+	}
+}
+
+func TestReadMissingTier(t *testing.T) {
+	if _, err := newFixture(t).tier(false).Read(); err == nil || !strings.Contains(err.Error(), "unreadable") {
+		t.Errorf("got %v", err)
 	}
 }

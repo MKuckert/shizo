@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -18,15 +19,15 @@ func newHook(t *testing.T, global, project string) *fixture {
 	// Root bypasses file permissions, so chmod can't simulate a read-only
 	// attestation store (docs/ARCHITECTURE.md "Residual risks").
 	sandbox, capFile := "nono", "/tmp/fake-cap"
-	if euidFn() == 0 {
+	if gate.Euid() == 0 {
 		sandbox, capFile = "dangerously-none", ""
 	}
 	f := newFixture(t).install("sandbox "+sandbox+"\ntrust $BIN\n"+global, project)
 	f.Exe("git")
 	testenv.Swap(t, &hookRootFn, func() string { return f.Root })
-	records, _ := filepath.Glob(filepath.Join(attestDirIn(f.Root), "*"))
+	records, _ := filepath.Glob(filepath.Join(gate.AttestDirIn(f.Root), "*"))
 	testenv.Chmod(t, 0o444, records...)
-	testenv.Chmod(t, 0o555, attestDirIn(f.Root), f.Root)
+	testenv.Chmod(t, 0o555, gate.AttestDirIn(f.Root), f.Root)
 	t.Setenv("NONO_CAP_FILE", capFile)
 	return f
 }
@@ -90,36 +91,36 @@ const (
 // without updatedInput (docs/CODEX.md "Decisions"). Copilot merges the stdout
 // JSON with the exit-2 deny, so the reason survives (docs/COPILOT.md "Decisions").
 func TestEmit(t *testing.T) {
-	decision, automode := &config{returnMode: "decision"}, &config{returnMode: "automode"}
+	decision, automode := &gate.Config{ReturnMode: "decision"}, &gate.Config{ReturnMode: "automode"}
 	for _, c := range []struct {
 		h       Harness
-		cfg     *config
+		cfg     *gate.Config
 		tool    string
-		outcome Outcome
+		outcome gate.Outcome
 		want    answer
 	}{
-		{claudeHarness{}, decision, "Bash", Outcome{kindAllow, "why"}, answer{decision: "allow", reason: "why"}},
-		{claudeHarness{}, decision, "Bash", Outcome{kindAsk, "why"}, answer{decision: "ask", reason: "why"}},
-		{claudeHarness{}, decision, "Bash", Outcome{kindUndecided, "why"}, answer{decision: "ask", reason: "why"}},
-		{claudeHarness{}, decision, "Bash", Outcome{kindDeny, "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
-		{claudeHarness{}, automode, "Bash", Outcome{kindUndecided, "why"}, answer{raw: "defer"}},
-		{claudeHarness{}, automode, "Bash", Outcome{kindAsk, "why"}, answer{decision: "ask", reason: "why"}},
-		{claudeHarness{}, automode, "Bash", Outcome{kindDeny, "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{claudeHarness{}, decision, "Bash", gate.Outcome{Kind: gate.KindAllow, Reason: "why"}, answer{decision: "allow", reason: "why"}},
+		{claudeHarness{}, decision, "Bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{decision: "ask", reason: "why"}},
+		{claudeHarness{}, decision, "Bash", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{decision: "ask", reason: "why"}},
+		{claudeHarness{}, decision, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{raw: "defer"}},
+		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{decision: "ask", reason: "why"}},
+		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
 
-		{codexHarness{}, nil, "Bash", Outcome{kindAllow, "why"}, answer{decision: "allow", updated: map[string]any{"command": "git push"}}},
-		{codexHarness{}, nil, "Bash", Outcome{kindDeny, "why"}, answer{decision: "deny", reason: "why"}},
-		{codexHarness{}, nil, "Bash", Outcome{kindAsk, "why"}, answer{decision: "deny", reason: codexAsks + "why"}},
-		{codexHarness{}, nil, "Bash", Outcome{kindUndecided, "why"}, answer{decision: "deny", reason: codexNoRule + "why"}},
-		{codexHarness{}, nil, "Bash", Outcome{kindDeny, ""}, answer{decision: "deny", reason: "denied by shizo"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindAllow, Reason: "why"}, answer{decision: "allow", updated: map[string]any{"command": "git push"}}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{decision: "deny", reason: "why"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{decision: "deny", reason: codexAsks + "why"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{decision: "deny", reason: codexNoRule + "why"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: ""}, answer{decision: "deny", reason: "denied by shizo"}},
 
-		{copilotHarness{}, decision, "bash", Outcome{kindAllow, "why"}, answer{decision: "allow"}},
-		{copilotHarness{}, decision, "bash", Outcome{kindDeny, "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
-		{copilotHarness{}, decision, "bash", Outcome{kindAsk, "why"}, answer{rc: 2, decision: "deny", reason: copilotAsks + "why"}},
-		{copilotHarness{}, decision, "bash", Outcome{kindUndecided, "why"}, answer{rc: 2, decision: "deny", reason: copilotNoRule + "why"}},
-		{copilotHarness{}, automode, "bash", Outcome{kindUndecided, "why"}, answer{}},
-		{copilotHarness{}, automode, "bash", Outcome{kindAsk, "why"}, answer{rc: 2, decision: "deny", reason: copilotAsks + "why"}},
-		{copilotHarness{}, decision, "view", Outcome{kindUndecided, "why"}, answer{}},
-		{copilotHarness{}, decision, "bash", Outcome{kindDeny, ""}, answer{rc: 2, decision: "deny", reason: "denied by shizo"}},
+		{copilotHarness{}, decision, "bash", gate.Outcome{Kind: gate.KindAllow, Reason: "why"}, answer{decision: "allow"}},
+		{copilotHarness{}, decision, "bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{copilotHarness{}, decision, "bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{rc: 2, decision: "deny", reason: copilotAsks + "why"}},
+		{copilotHarness{}, decision, "bash", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{rc: 2, decision: "deny", reason: copilotNoRule + "why"}},
+		{copilotHarness{}, automode, "bash", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{}},
+		{copilotHarness{}, automode, "bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{rc: 2, decision: "deny", reason: copilotAsks + "why"}},
+		{copilotHarness{}, decision, "view", gate.Outcome{Kind: gate.KindUndecided, Reason: "why"}, answer{}},
+		{copilotHarness{}, decision, "bash", gate.Outcome{Kind: gate.KindDeny, Reason: ""}, answer{rc: 2, decision: "deny", reason: "denied by shizo"}},
 	} {
 		in := hookInput{ToolName: c.tool}
 		in.ToolInput.Command = "git push"
@@ -262,7 +263,7 @@ func TestHookPreflightDenies(t *testing.T) {
 		"no log directory": func(f *fixture) { f.Setenv("HOME", testenv.WriteFile(f.T, f.TempDir(), "home", "x")) },
 		"writable store": func(f *fixture) {
 			testenv.NeedsNonRoot(f.T)
-			testenv.Chmod(f.T, 0o755, attestDirIn(f.Root))
+			testenv.Chmod(f.T, 0o755, gate.AttestDirIn(f.Root))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

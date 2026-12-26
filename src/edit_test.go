@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -33,7 +34,7 @@ func TestRunEdit(t *testing.T) {
 			f.WriteTier(false, tier)
 			f.Setenv("EDITOR", f.editor(f.Expand(c.editor))+c.flag)
 			f.run(c.rc, c.out, c.err, "edit")
-			if testenv.Exists(f.tier(false).recordPath()) != c.attested {
+			if testenv.Exists(f.tier(false).RecordPath()) != c.attested {
 				t.Errorf("attested = %v, want %v", !c.attested, c.attested)
 			}
 			if c.attested {
@@ -49,7 +50,7 @@ func TestRunEditGlobal(t *testing.T) {
 	f.Setenv("VISUAL", f.editor("exit 0"))
 	f.run(0, "attested global tier", "", "edit", "--global")
 	f.loads()
-	if got := f.record(true).fields; got["normalized-path"] != f.Bin || got["tier"] != "global" {
+	if got := f.record(true).Fields; got["normalized-path"] != f.Bin || got["tier"] != "global" {
 		t.Errorf("record = %q", got)
 	}
 }
@@ -69,7 +70,7 @@ func TestRunEditRefuses(t *testing.T) {
 	if testenv.Exists(filepath.Join(f.Root, "editor-ran")) {
 		t.Error("editor must not run inside the sandbox")
 	}
-	if _, err := os.Stat(attestDirIn(f.Root)); !os.IsNotExist(err) {
+	if _, err := os.Stat(gate.AttestDirIn(f.Root)); !os.IsNotExist(err) {
 		t.Error("a refused edit must not write a record")
 	}
 }

@@ -1,4 +1,4 @@
-package main
+package gate
 
 import (
 	"path/filepath"
@@ -8,16 +8,16 @@ import (
 	"shizo/src/testenv"
 )
 
-func summary(cfg *config) string {
+func summary(cfg *Config) string {
 	var out []string
-	for _, l := range cfg.canonical() {
+	for _, l := range cfg.Canonical() {
 		switch l {
 		case "returntype decision", "sandbox nono", "stdin ", "project-trust off":
 		default:
 			out = append(out, l)
 		}
 	}
-	for _, l := range cfg.ignoredTexts() {
+	for _, l := range cfg.IgnoredTexts() {
 		out = append(out, "ignored: "+l)
 	}
 	return strings.Join(out, "\n")
@@ -77,9 +77,9 @@ ignored: trust ''`},
 
 func TestLoadConfigRelativeProjectPath(t *testing.T) {
 	f := newFixture(t).install("project-trust under-cwd\nsandbox nono\n", "trust bin\n")
-	cfg := loadConfig(globalRulesPath(), ".shizo", f.Root)
-	if want := filepath.Join(f.Proj, "bin"); cfg.denyAll || len(cfg.trusted) != 1 || cfg.trusted[0] != want {
-		t.Errorf("trusted = %q (%s), want %s", cfg.trusted, cfg.denyReason, want)
+	cfg := loadConfig(GlobalRulesPath(), ".shizo", f.Root)
+	if want := filepath.Join(f.Proj, "bin"); cfg.denyAll || len(cfg.Trusted) != 1 || cfg.Trusted[0] != want {
+		t.Errorf("trusted = %q (%s), want %s", cfg.Trusted, cfg.denyReason, want)
 	}
 }
 
@@ -116,7 +116,7 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 		f.denies(c.want)
 	}
 	f.WriteTier(true, "sandbox nono\n")
-	testenv.Swap(t, &euidFn, func() int { return 0 })
+	testenv.Swap(t, &Euid, func() int { return 0 })
 	f.denies("non-root")
 }
 
@@ -146,7 +146,7 @@ func TestLoadConfigDeniesBadDefault(t *testing.T) {
 func TestLoadConfigUnreadableProjectRules(t *testing.T) {
 	f := newFixture(t).install("sandbox dangerously-none\n", "")
 	f.loads()
-	testenv.WriteFile(t, f.tier(false).abs, "file", "")
+	testenv.WriteFile(t, f.tier(false).Abs, "file", "")
 	f.denies("project rules unreadable")
 }
 
@@ -161,7 +161,7 @@ func TestTrailingComment(t *testing.T) {
 		{"allow tool '#'", []string{"allow", "tool", "#"}},
 	}
 	for _, c := range cases {
-		toks, err := parseRuleWords(c.line)
+		toks, err := ParseRuleWords(c.line)
 		if err != nil {
 			t.Fatalf("%q: %v", c.line, err)
 		}
@@ -169,8 +169,8 @@ func TestTrailingComment(t *testing.T) {
 			t.Fatalf("%q: got %d tokens %+v, want %v", c.line, len(toks), toks, c.want)
 		}
 		for i, w := range c.want {
-			if toks[i].text != w {
-				t.Errorf("%q: token %d = %q, want %q", c.line, i, toks[i].text, w)
+			if toks[i].Text != w {
+				t.Errorf("%q: token %d = %q, want %q", c.line, i, toks[i].Text, w)
 			}
 		}
 	}
@@ -178,16 +178,16 @@ func TestTrailingComment(t *testing.T) {
 
 func TestProjectTrustRootBaseDir(t *testing.T) {
 	for _, line := range []string{"trust bin", "trust /bin"} {
-		cfg, err := parseTier(line, tierScope{true, trustGate(gateUnderCwd), "/"})
-		if err != nil || len(cfg.trusted) != 1 || cfg.trusted[0] != "/bin" {
+		cfg, err := ParseTier(line, TierScope{true, trustGate(gateUnderCwd), "/"})
+		if err != nil || len(cfg.Trusted) != 1 || cfg.Trusted[0] != "/bin" {
 			t.Errorf("%s: %+v (%v), want /bin trusted", line, cfg, err)
 		}
 	}
 }
 
-func parseRules(t *testing.T, body string) *config {
+func parseRules(t *testing.T, body string) *Config {
 	t.Helper()
-	cfg, err := parseTier(body, tierScope{project: true, global: newConfig()})
+	cfg, err := ParseTier(body, TierScope{Project: true, Global: NewConfig()})
 	if err != nil {
 		t.Fatalf("%q: %s", body, err)
 	}
@@ -213,9 +213,9 @@ func TestRuleReason(t *testing.T) {
 	}
 	for _, c := range cases {
 		cfg := parseRules(t, c.line)
-		r := append(cfg.rules[verbDeny], cfg.rules[verbAsk]...)[0]
-		if r.raw != c.line || r.text != c.text || r.reason != c.reason || len(r.tokens) != c.tokens {
-			t.Errorf("%q: text %q, reason %q, %d tokens; want %q, %q, %d", c.line, r.text, r.reason, len(r.tokens), c.text, c.reason, c.tokens)
+		r := append(cfg.Rules[VerbDeny], cfg.Rules[VerbAsk]...)[0]
+		if r.Raw != c.line || r.Text != c.text || r.Reason != c.reason || len(r.Tokens) != c.tokens {
+			t.Errorf("%q: text %q, reason %q, %d tokens; want %q, %q, %d", c.line, r.Text, r.Reason, len(r.Tokens), c.text, c.reason, c.tokens)
 		}
 	}
 }
@@ -261,7 +261,7 @@ func TestBadReasonDenyAll(t *testing.T) {
 		`allow tool reason x`,
 		`ask tool ANY reason text`,
 	} {
-		_, err := parseTier(good+line+"\n", tierScope{})
+		_, err := ParseTier(good+line+"\n", TierScope{})
 		if err == nil {
 			t.Fatalf("%q: no error", line)
 		}
@@ -280,12 +280,12 @@ func TestBadReasonDenyAll(t *testing.T) {
 }
 
 func TestReasonWordInDirective(t *testing.T) {
-	cfg, err := parseTier("trust reason\n", tierScope{true, trustGate(gateUnderCwd), "/repo"})
+	cfg, err := ParseTier("trust reason\n", TierScope{true, trustGate(gateUnderCwd), "/repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.trusted) != 1 || cfg.trusted[0] != "/repo/reason" {
-		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.trusted, cfg.ignored)
+	if len(cfg.Trusted) != 1 || cfg.Trusted[0] != "/repo/reason" {
+		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.Trusted, cfg.Ignored)
 	}
 }
 
@@ -305,8 +305,26 @@ func TestRootDeniedUnderNono(t *testing.T) {
 		mode string
 		deny bool
 	}{{0, "nono", true}, {0, "dangerously-none", false}, {1000, "nono", false}} {
-		if err := rootBlocksNono(c.euid, c.mode); (err != nil) != c.deny {
+		if err := RootBlocksNono(c.euid, c.mode); (err != nil) != c.deny {
 			t.Errorf("euid %d under %s: %v, want a deny: %v", c.euid, c.mode, err, c.deny)
+		}
+	}
+}
+
+func TestLoadPolicyNeedsAbsoluteProjectDir(t *testing.T) {
+	f := newFixture(t).install("sandbox dangerously-none\n", "")
+	for _, dir := range []string{"", ".", "sub"} {
+		got, logs := Decide("echo", f.Proj, LoadPolicy(f.Root, dir), f.env)
+		if got.Kind != KindDeny || !strings.Contains(got.Reason, "project directory is missing or not absolute") || logs != nil {
+			t.Errorf("%q: %+v", dir, got)
+		}
+	}
+}
+
+func TestSkipLine(t *testing.T) {
+	for line, want := range map[string]bool{"": true, " \t": true, "# x": true, "  # x": true, "allow a # x": false} {
+		if got := SkipLine(line); got != want {
+			t.Errorf("%q: %v", line, got)
 		}
 	}
 }

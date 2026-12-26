@@ -1,12 +1,12 @@
-package main
+package gate
 
 import (
 	"cmp"
 	"strings"
 )
 
-func quoteLiteral(s string) (word string, ok bool) {
-	if !printable(strings.ReplaceAll(s, "\t", " ")) {
+func QuoteLiteral(s string) (word string, ok bool) {
+	if !Printable(strings.ReplaceAll(s, "\t", " ")) {
 		return "", false
 	}
 	bare := func(c rune) bool {
@@ -20,20 +20,20 @@ func quoteLiteral(s string) (word string, ok bool) {
 	default:
 		word = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(s) + `"`
 	}
-	toks, err := parseRuleWords("allow x " + word)
-	return word, err == nil && len(toks) == 3 && toks[2].kind == tokLiteral && toks[2].text == s
+	toks, err := ParseRuleWords("allow x " + word)
+	return word, err == nil && len(toks) == 3 && toks[2].Kind == TokLiteral && toks[2].Text == s
 }
 
 func isKeyword(s string) bool {
-	toks, err := parseRuleWords("allow " + s)
-	return err != nil || len(toks) != 2 || toks[1].kind != tokLiteral
+	toks, err := ParseRuleWords("allow " + s)
+	return err != nil || len(toks) != 2 || toks[1].Kind != TokLiteral
 }
 
-func renderRule(r rule) string { return r.action + " " + renderTokens(r) }
+func RenderRule(r Rule) string { return r.Action + " " + RenderTokens(r) }
 
-func renderTokens(r rule) string {
+func RenderTokens(r Rule) string {
 	return r.format(func(text string) string {
-		word, _ := quoteLiteral(text)
+		word, _ := QuoteLiteral(text)
 		return cmp.Or(word, "'"+text+"'")
 	})
 }

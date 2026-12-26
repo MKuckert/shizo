@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -211,7 +212,7 @@ func TestRunAddRefuses(t *testing.T) {
 
 func TestRunAddWarnsRoot(t *testing.T) {
 	f := newAdd(t, "", "")
-	testenv.Swap(t, &euidFn, func() int { return 0 })
+	testenv.Swap(t, &gate.Euid, func() int { return 0 })
 	f.add(0, "every command stays denied until this is fixed: sandbox nono requires a non-root user", io.EOF,
 		[]string{"--allow", "--exact", "git push"}, "\n")
 }

@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"strings"
+
+	"shizo/src/gate"
+)
 
 const (
 	modeANY   = "ANY"
@@ -9,20 +13,20 @@ const (
 )
 
 type option struct {
-	rule    rule
+	rule    gate.Rule
 	mode    string
 	flag    string
 	notes   []string
 	covered *tierRule
 }
 
-func (o option) line() string { return renderRule(o.rule) }
+func (o option) line() string { return gate.RenderRule(o.rule) }
 
 func ruleOptions(action, cmd string, argv []string) []option {
 	words := append([]string{cmd}, argv[1:]...)
 	fits := 0
 	for fits < len(words) {
-		if _, ok := quoteLiteral(words[fits]); !ok {
+		if _, ok := gate.QuoteLiteral(words[fits]); !ok {
 			break
 		}
 		fits++
@@ -30,17 +34,17 @@ func ruleOptions(action, cmd string, argv []string) []option {
 
 	var out []option
 	for n := fits; n > 0; n-- {
-		o := option{mode: modeANY, rule: newRule(action, words[:n], ruleToken{kind: tokANY})}
+		o := option{mode: modeANY, rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokANY})}
 		if n == 1 {
 			o.notes = []string{"any use of " + cmd}
 		}
 		out = append(out, o)
 	}
-	if action != verbAllow {
+	if action != gate.VerbAllow {
 		out = append(out, flagOptions(action, words, fits)...)
 	}
 	if fits == len(words) {
-		out = append(out, option{mode: modeExact, rule: newRule(action, words)})
+		out = append(out, option{mode: modeExact, rule: gate.NewRule(action, words)})
 	}
 	return out
 }
@@ -50,13 +54,13 @@ func flagOptions(action string, words []string, fits int) []option {
 	seen := map[string]bool{}
 	for i, w := range words[1:] {
 		for _, flag := range flagSpellings(w) {
-			if _, ok := quoteLiteral(flag); !ok || seen[flag] {
+			if _, ok := gate.QuoteLiteral(flag); !ok || seen[flag] {
 				continue
 			}
 			seen[flag] = true
 			for n := min(i+1, fits); n > 0; n-- {
 				out = append(out, option{mode: modeHAS, flag: flag,
-					rule: newRule(action, words[:n], ruleToken{kind: tokHAS}, ruleToken{text: flag})})
+					rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokHAS}, gate.RuleToken{Text: flag})})
 			}
 		}
 	}

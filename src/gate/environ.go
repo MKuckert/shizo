@@ -1,23 +1,23 @@
-package main
+package gate
 
 import "os"
 
-type environ struct {
+type Environ struct {
 	path      string
 	tmpdirs   []string
-	sandboxed bool
+	Sandboxed bool
 	probe     pathProbe
 }
 
-func isSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
+func InSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
 
-func currentEnviron() environ {
-	env := environ{
+func CurrentEnviron() Environ {
+	env := Environ{
 		path:      os.Getenv("PATH"),
 		tmpdirs:   []string{"/tmp", os.Getenv("TMPDIR")},
-		sandboxed: isSandbox(),
+		Sandboxed: InSandbox(),
 	}
-	if env.sandboxed {
+	if env.Sandboxed {
 		env.probe = newPathProbe(createProbeFile)
 	}
 	return env

@@ -6,11 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	shizo "shizo"
 	"strings"
 	"syscall"
 	"testing"
 
-	shizo "shizo"
 	"shizo/src/testenv"
 )
 
