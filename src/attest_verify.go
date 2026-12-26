@@ -47,6 +47,9 @@ func (c *config) canonical() []string {
 		slices.Sort(rules)
 		lines = append(lines, rules...)
 	}
+	for _, o := range c.sortedOverrides() {
+		lines = append(lines, "overrides "+overrideID(o.global))
+	}
 	return lines
 }
 

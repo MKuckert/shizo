@@ -16,7 +16,7 @@ func TestValidateFile(t *testing.T) {
 		}
 	}
 	global := tierScope{}
-	off, underCwd := tierScope{true, "off", f.proj}, tierScope{true, "under-cwd", f.proj}
+	off, underCwd := tierScope{true, newConfig(), f.proj}, tierScope{true, trustGate(gateUnderCwd), f.proj}
 	const dead, shadowed = "warning: rule has no effect", "rule is fully shadowed by deny rule"
 	for _, c := range []struct {
 		name, body string

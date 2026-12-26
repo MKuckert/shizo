@@ -176,7 +176,7 @@ func TestTrailingComment(t *testing.T) {
 
 func TestProjectTrustRootBaseDir(t *testing.T) {
 	for _, line := range []string{"trust bin", "trust /bin"} {
-		cfg, err := parseTier(line, tierScope{true, gateUnderCwd, "/"})
+		cfg, err := parseTier(line, tierScope{true, trustGate(gateUnderCwd), "/"})
 		if err != nil || len(cfg.trusted) != 1 || cfg.trusted[0] != "/bin" {
 			t.Errorf("%s: %+v (%v), want /bin trusted", line, cfg, err)
 		}
@@ -185,7 +185,7 @@ func TestProjectTrustRootBaseDir(t *testing.T) {
 
 func parseRules(t *testing.T, body string) *config {
 	t.Helper()
-	cfg, err := parseTier(body, tierScope{project: true})
+	cfg, err := parseTier(body, tierScope{project: true, global: newConfig()})
 	if err != nil {
 		t.Fatalf("%q: %s", body, err)
 	}
@@ -279,11 +279,23 @@ func TestBadReasonDenyAll(t *testing.T) {
 }
 
 func TestReasonWordInDirective(t *testing.T) {
-	cfg, err := parseTier("trust reason\n", tierScope{true, gateUnderCwd, "/repo"})
+	cfg, err := parseTier("trust reason\n", tierScope{true, trustGate(gateUnderCwd), "/repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(cfg.trusted) != 1 || cfg.trusted[0] != "/repo/reason" {
 		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.trusted, cfg.ignored)
 	}
+}
+
+func TestProjectTierSizeLimit(t *testing.T) {
+	const rule = "allow ls ANY\n"
+	fits := rule + strings.Repeat("#", maxProjectTier-len(rule))
+	f := newFixture(t).install("sandbox nono\n", fits)
+	f.loads()
+	f.write(false, fits+"#")
+	const reason = "project rules are larger than 256 KiB"
+	f.denies(reason)
+	f.run(1, "", reason, "attest")
+	f.run(1, "error: "+reason, "", "validate", "--project", ".shizo")
 }

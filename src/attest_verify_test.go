@@ -6,8 +6,8 @@ import (
 )
 
 func TestCanonicalForm(t *testing.T) {
-	project := tierScope{true, gateUnderCwd, "/repo"}
-	closed := tierScope{true, gateOff, "/repo"}
+	project := tierScope{true, trustGate(gateUnderCwd), "/repo"}
+	closed := tierScope{true, newConfig(), "/repo"}
 	form := func(rules string, sc tierScope) string {
 		t.Helper()
 		cfg, err := parseTier(rules, sc)
@@ -76,9 +76,9 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 			"allow git status ANY\nask STDIN bash HAS -c\ndeny git reset HAS --hard # note\ndeny tool 'ANY' 'reason' \"a b\"\n",
 			tierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
 		{"project", "trust reason\ndeny git push ANY\nallow tool 'reason'\n",
-			tierScope{true, gateUnderCwd, "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
+			tierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
 		{"project with default deny", "default deny\ntrust reason\ndeny git push ANY\nallow tool 'reason'\n",
-			tierScope{true, gateUnderCwd, "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
+			tierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
 	}
 	for _, c := range cases {
 		cfg, err := parseTier(c.body, c.sc)

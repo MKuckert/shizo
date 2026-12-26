@@ -71,23 +71,54 @@ func TestAssess(t *testing.T) {
 		{"replaced deny over a broader ask", "ask git ANY", "deny git push ANY", "allow git push ANY", "replaces: deny git push ANY; still asked: git ANY"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, onFile, err := parseTiers("sandbox nono\n"+c.global, c.project, "/p/.shizo")
-			if err != nil {
-				t.Fatal(err)
-			}
-			l, err := parseRuleLine(c.opt)
-			if err != nil {
-				t.Fatal(err)
-			}
-			o := assess(option{rule: l.rule}, onFile)
-			got := strings.Join(o.notes, "; ")
-			if o.covered != nil {
-				got = hidden + o.covered.tier + ": " + renderRule(o.covered.rule)
-			}
-			if got != c.want {
+			if got := assessed(t, "sandbox dangerously-none\n"+c.global, c.project, c.opt); got != c.want {
 				t.Errorf("got  %q\nwant %q", got, c.want)
 			}
 		})
+	}
+}
+
+func assessed(t *testing.T, global, project, opt string) string {
+	t.Helper()
+	_, onFile, err := parseTiers(global, project, "/p/.shizo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := parseRuleLine(opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := assess(option{rule: l.rule}, onFile)
+	if o.covered != nil {
+		return "hidden by " + o.covered.tier + ": " + renderRule(o.covered.rule)
+	}
+	return strings.Join(o.notes, "; ")
+}
+
+func TestAssessOverrides(t *testing.T) {
+	const npm, lifts = "deny npm ANY", "overrides global: deny npm ANY"
+	for _, c := range []struct{ name, global, project, opt, want string }{
+		{"allow over deny", npm, "", "allow npm test", lifts},
+		{"ask over deny", npm, "", "ask npm test", lifts},
+		{"deny is not lifted by deny", npm, "", "deny npm test", "hidden by global: deny npm ANY"},
+		{"a global ask does not hide a lifted deny", npm + "\nask npm test", "", "ask npm test", lifts},
+		{"a project deny still hides", npm, "deny npm ANY", "allow npm test", "hidden by project: deny npm ANY"},
+		{"not within", "deny npm run ANY", "", "allow npm ANY", "still denied: npm run ANY"},
+		{"one of two lifted", npm + "\ndeny npm HAS -g", "", "allow npm install ANY", lifts + "; still denied: npm HAS -g"},
+		{"lifted before", npm, "allow npm ANY", "allow npm test", "hidden by project: allow npm ANY"},
+		{"lifted before, now stricter", npm, "allow npm ANY", "deny npm test", ""},
+		{"lifted before in part", npm, "allow npm test", "deny npm ANY", ""},
+		{"lifted before elsewhere", npm, "allow npm test", "deny npm install", "hidden by global: deny npm ANY"},
+		{"lifted as a whole before", "deny npm run ANY", "allow npm run ANY", "allow npm ANY", ""},
+		{"lifted before for piped input", "deny STDIN npm ANY", "allow STDIN npm x ANY", "allow npm x ANY", ""},
+		{"lifted before in part for piped input", "deny STDIN npm ANY", "allow STDIN npm x", "allow npm x ANY", "still denied: STDIN npm ANY"},
+		{"lifted before by path", "deny /bin/npm ANY", "allow /bin/npm test", "allow npm test", ""},
+		{"replaces the rule that lifted", npm, "allow npm test", "deny npm test", "replaces: allow npm test"},
+		{"global allow is not lifted", "allow npm ANY", "", "allow npm test", "hidden by global: allow npm ANY"},
+	} {
+		if got := assessed(t, "sandbox nono\n"+c.global, c.project, c.opt); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
 	}
 }
 

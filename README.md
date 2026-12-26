@@ -29,7 +29,7 @@ shizo turns both into rules, so you only see the commands that need your judgmen
 ```text
 Bash call ──▶ parse ──▶ resolve each program ──▶ match rules ──▶ allow / ask / deny
               │         │                        │
-              │         │                        └ any deny wins; no match asks
+              │         │                        └ a deny wins; no match asks
               │         └ must be in a trusted directory
               └ variables, eval, heredocs, … deny
 ```
@@ -86,9 +86,10 @@ deny  git push ANY reason "ask the operator to push"
 deny  STDIN python3 ANY           # python3 fed by a pipe or redirect
 ```
 
-A deny always beats an ask, and an ask beats an allow, whatever the order. A project can
-add rules but never override a global deny. The [rules reference](docs/RULES.md) has the
-syntax and tested recipes.
+A deny beats an ask, and an ask beats an allow, whatever the order. A project can add
+rules of its own. They [override](docs/RULES.md#project-overrides) a stricter global
+rule only if they lie entirely within it and you have approved them. The [rules
+reference](docs/RULES.md) has the syntax and tested recipes.
 
 ## Supported harnesses
 

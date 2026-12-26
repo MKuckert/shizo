@@ -521,7 +521,7 @@ func TestProjectTier(t *testing.T) {
 		)
 	})
 	t.Run("keeps denials", func(t *testing.T) {
-		f := setup(t, gated, "trust .\nallow tool ANY\nallow blocked ANY\nallow env ANY\nallow export ANY\n")
+		f := setup(t, gated, "trust .\nallow ANY\nallow env ANY\nallow export ANY\n")
 		for _, name := range []string{"tool", "blocked", "env", "export"} {
 			mkExe(t, f.proj, name)
 		}
@@ -738,6 +738,13 @@ func TestStarterRules(t *testing.T) {
 			t.Errorf("%s: got %s (%s), want %s", cmd, got.Kind, got.Reason, want)
 		}
 	}
+}
+
+func TestStarterRulesKeepForcePushesDenied(t *testing.T) {
+	starter := strings.Replace(readFile(t, "../conf/global-rules.starter"), "trust /bin\n", "trust $BIN\n", 1)
+	f := newOverrides(t, starter, "allow git push ANY\n")
+	f.decides(kindAllow, "git push", "git push origin main")
+	f.decidesBecause(kindDeny, "force pushes", "git push --force", "git push -f", "git push -uf origin", "git push --force-with-lease=main")
 }
 
 func TestPolicyProbesPathOnlyUnderNono(t *testing.T) {

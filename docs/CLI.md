@@ -58,8 +58,9 @@ $ shizo validate --project .shizo
 ```
 
 An error means that the hook would deny every command. Warnings point out rules that do
-nothing and trusted directories that are missing or lead out of the project. They don't
-affect the exit code.
+nothing and trusted directories that are missing or lead out of the project. A note such as
+`overrides global: deny npm ANY` names a global rule that the project
+[overrides](RULES.md#project-overrides). Neither affects the exit code.
 
 ## add
 
@@ -98,6 +99,8 @@ you type `y`.
   this one. For a bundle such as `-rf`, you can pick single letters, since `HAS -rf`
   misses `-r -f`.
 - A program given by its path gets a rule with its absolute path.
+- A note `overrides global: …` marks a rule that lifts a
+  [stricter global one](RULES.md#project-overrides).
 - Rules that would change nothing are left out. If none remains, or no rule can change
   the result, `add` says why and exits 1:
 
@@ -129,7 +132,8 @@ shizo attest [FILE]                   # a project tier, by default ./.shizo
 shizo attest --diff [--global | FILE] # what changed since the last approval
 ```
 
-See [Attestation](ATTESTATION.md).
+After attesting a project tier, it prints one line for each global rule that the project
+overrides. See [Attestation](ATTESTATION.md).
 
 ## selfcheck
 

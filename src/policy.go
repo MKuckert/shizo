@@ -184,7 +184,7 @@ func (cl *cmdLog) applyRules(cfg *config, shown string) {
 	for _, verb := range verbsByPrecedence {
 		var matched []rule
 		for _, r := range cfg.rules[verb] {
-			if matchRule(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed, r) {
+			if r.applies(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed) {
 				matched = append(matched, r)
 			}
 		}

@@ -115,7 +115,7 @@ func (t tierFile) scope() tierScope {
 	if t.global {
 		return tierScope{}
 	}
-	return projectScope(installedGate(), t.abs)
+	return projectScope(installedGlobal(), t.abs)
 }
 
 func (t tierFile) read() (*config, error) {
@@ -126,12 +126,12 @@ func (t tierFile) read() (*config, error) {
 	return parseTier(string(data), t.scope())
 }
 
-func installedGate() string {
+func installedGlobal() *config {
 	data, _ := os.ReadFile(globalRulesPath())
 	if cfg, _ := parseTier(string(data), tierScope{}); cfg != nil {
-		return cfg.projectTrust
+		return cfg
 	}
-	return gateOff
+	return newConfig()
 }
 
 func (t tierFile) attest(cfg *config) error {

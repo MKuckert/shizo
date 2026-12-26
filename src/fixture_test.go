@@ -31,6 +31,12 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
+func trustGate(gate string) *config {
+	cfg := newConfig()
+	cfg.projectTrust = gate
+	return cfg
+}
+
 func swap[T any](t *testing.T, p *T, v T) {
 	old := *p
 	*p = v

@@ -56,8 +56,8 @@ _Avoid_: level, scope, config
 The required file `~/.shizo/global/rules`. It applies to every project.
 
 **Project tier**:
-The optional `.shizo` in the **project directory**. It adds **rules** but can't override
-a global **deny**.
+The optional `.shizo` in the **project directory**. It adds **rules** and
+can **override** global ones.
 
 **Trusted directory**:
 A directory whose programs may run if a **rule** allows them. Programs elsewhere are
@@ -71,6 +71,12 @@ directory**. It needs the global `project-trust under-cwd`.
 **Default deny**:
 The **directive** `default deny` of a **project tier**. It turns the **verdict** for
 **unmatched** commands into **deny**.
+
+**Override**:
+A **project tier**'s **rule** that lifts a stricter **rule** of the **global tier** for the
+commands it matches, because it lies entirely within it. It needs `sandbox nono` and is part
+of the **attestation**.
+_Avoid_: exception, exemption
 
 **Reason**:
 The text shown with a decision. A `deny` or `ask` **rule** can add its own with
