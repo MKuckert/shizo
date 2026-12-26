@@ -2,7 +2,6 @@ package gate
 
 import (
 	"cmp"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -269,12 +268,4 @@ func contained(target, cwd string, tmpdirs []string) bool {
 	}
 	target = filepath.Clean(target)
 	return Within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return Within(target, dir) })
-}
-
-func Within(path, base string) bool {
-	if base == "" {
-		return false
-	}
-	base = filepath.Clean(base)
-	return path == base || strings.HasPrefix(path, base+string(os.PathSeparator))
 }

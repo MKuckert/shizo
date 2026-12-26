@@ -131,8 +131,8 @@ the limits.
     redirect denies. Reading is not restricted.
 13. **Aggregate and report.** The verdicts become one decision and one log record.
 
-The code is in `src/policy.go`, `src/extract.go`, `src/boundary.go`, `src/resolve.go`,
-`src/path_probe.go`, `src/match.go`, and `src/override.go`.
+The code is the package `src/gate`; [Packages](ARCHITECTURE.md#packages) shows how its
+files depend on each other.
 
 ## Aggregation
 

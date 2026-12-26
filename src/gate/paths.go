@@ -3,6 +3,7 @@ package gate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func OperatorRoot() string {
@@ -21,4 +22,12 @@ func ProjectRulesPathFor(dir string) string {
 		return ""
 	}
 	return filepath.Join(dir, ".shizo")
+}
+
+func Within(path, base string) bool {
+	if base == "" {
+		return false
+	}
+	base = filepath.Clean(base)
+	return path == base || strings.HasPrefix(path, base+string(os.PathSeparator))
 }
