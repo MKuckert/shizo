@@ -1,4 +1,3 @@
-// Package testenv sets up the directories and files that the tests of shizo's packages share.
 package testenv
 
 import (
@@ -132,4 +131,44 @@ func Needs(t *testing.T, ok bool, why string) {
 func NeedsNonRoot(t *testing.T) {
 	t.Helper()
 	Needs(t, os.Geteuid() != 0, "root bypasses file permissions, and sandbox nono denies everything as root")
+}
+
+var MalformedReasonRules = []string{
+	`deny tool ANY reason`,
+	`deny tool ANY reason # "text"`,
+	`deny tool ANY reason ""`,
+	`deny tool ANY reason '  '`,
+	`deny tool ANY reason text`,
+	`deny tool ANY reason te"xt"`,
+	`deny tool ANY reason "a"'b'`,
+	`deny tool ANY reason"a"`,
+	`deny tool reason'a'`,
+	`deny tool ANY reason"a"'b'`,
+	`deny tool ANY reason"a"b`,
+	`deny tool ANY reason$'a'`,
+	`deny tool ANY reason "a" b`,
+	`deny tool ANY reason "a" "b"`,
+	`deny tool ANY reason "a" reason "b"`,
+	`deny tool ANY reason reason "a"`,
+	`deny tool reason "a" ANY`,
+	`deny tool reason "a" HAS -x`,
+	`deny tool HAS reason "a"`,
+	`deny reason "a"`,
+	`deny reason ANY`,
+	`deny STDIN reason "a"`,
+	`deny tool ANY reason "$x"`,
+	`deny tool ANY reason "$(x)"`,
+	"deny tool ANY reason \"`x`\"",
+	`deny tool ANY reason $'a'`,
+	`deny tool ANY reason $"a"`,
+	`deny tool ANY reason "a`,
+	"deny tool ANY reason \"a\x1b[2Kb\"",
+	"deny tool ANY reason \"a\rb\"",
+	"deny tool ANY reason \"a\u202eb\"",
+	"deny tool ANY reason \"a\u2028b\"",
+	"deny tool ANY reason \"a\x9bb\"",
+	`allow tool ANY reason "a"`,
+	`allow tool reason`,
+	`allow tool reason x`,
+	`ask tool ANY reason text`,
 }

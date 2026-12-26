@@ -1,5 +1,3 @@
-// Command mutants plants small bugs in packages, one at a time, and lists those
-// their own tests do not notice (docs/tooling/CI.md "Mutation testing").
 package main
 
 import (

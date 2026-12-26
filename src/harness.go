@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
 
 	"shizo/src/gate"
@@ -123,4 +126,24 @@ func probeLogDir() string {
 		return fmt.Sprintf("shizo: log directory %s is not writable, so decisions cannot be logged. Add a nono write grant for it (or fix its permissions). Refusing to run unlogged.", dir)
 	}
 	return ""
+}
+
+var hookRootFn = passwdHookRoot
+
+func passwdHookRoot() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(u.HomeDir, ".shizo")
+}
+
+type hookEnv struct {
+	workingDir       string
+	claudeProjectDir string
+}
+
+func currentHookEnv() hookEnv {
+	wd, _ := os.Getwd()
+	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
 }

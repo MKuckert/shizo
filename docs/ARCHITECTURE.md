@@ -1,7 +1,8 @@
 # Architecture
 
 shizo is a static policy layer in front of the shell tool of coding agents. This page
-explains the assumptions and decisions behind it, and what it does not protect against.
+explains the assumptions and decisions behind it, what it does not protect against, and
+how the code is divided.
 What happens to a single command is described in [Evaluation](EVALUATION.md);
 [Rules](RULES.md) and the [glossary](GLOSSARY.md) cover the language.
 
@@ -266,8 +267,8 @@ diagrams, an arrow means "uses":
    ┌─ hook ─────────────────┐   ┌─ operator commands ──────────┐
    │ harness*.go   adapters │   │ add, edit, attest, validate  │
    │ log.go        log      │◀──│ test, selfcheck, info        │
-   └─────────────┬──────────┘   │ install, docs                │
-                 │              └────────────┬─────────────────┘
+   │ paths.go      layout   │   │ install, docs                │
+   └─────────────┬──────────┘   └────────────┬─────────────────┘
                  └─────────────┬─────────────┘
                                ▼
    ┌─ src/gate ──────────────────────────────────────────────────┐
@@ -281,10 +282,11 @@ diagrams, an arrow means "uses":
   and a test lists every package `gate` may import; `net` and `os/exec` are not among
   them. The code that decides can be read and tested without the menus and installers
   around it.
-- **The hook doesn't use the operator commands.** Only `shizo test` goes the other way:
-  it reads the same payloads and prints the same log lines as the hook.
+- **The hook doesn't use the operator commands.** Some of them use the hook's files:
+  `shizo test` reads the same payloads and prints the same log lines, and `info` and
+  `selfcheck` look up the same log directory.
 - **A decision is made in one place.** `gate.Decide` answers for the hook, for
-  `shizo test`, and for the preview of `shizo add`. Adapters only translate the result.
+  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision.
 - **Tooling works on parsed rules.** `add`, `edit --merge`, and `validate` use the parser
   and the matching of the hook, so what they show is what the hook does. The price is
   that `gate` exports the parts of a rule, not only the decision.
@@ -309,10 +311,10 @@ Within `gate`, `policy.go` puts the steps of the [evaluation](EVALUATION.md) tog
 | Part | Answers | Uses |
 | --- | --- | --- |
 | command | Which programs would Bash start, with which arguments? | only the shell parser |
-| program | Which file is behind a name, and can the agent replace it? | command, for the placeholders of unresolved words |
+| program | Which file is behind a name, and can the agent replace it? | command, for the placeholders of unresolved words and the flags of `test` |
 | rule | Does this rule match these arguments? | nothing |
 | tiers | Which rules apply, and did the operator approve them? | command, to read the words of a rule as Bash would; program, for the trusted `PATH` entries and the sandbox check; rule |
 
-The files of the tiers stay together because they depend on each other in a circle:
-loading the rules checks their attestation, the attestation hashes the rules together
-with the overrides, and the overrides follow from the loaded rules.
+Apart from `paths.go`, the files of the tiers depend on each other in a circle, so they
+stay together: loading the rules checks their attestation, the attestation hashes the
+rules together with the overrides, and the overrides follow from the loaded rules.

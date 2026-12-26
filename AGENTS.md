@@ -112,11 +112,11 @@ In `src/`:
 
 | File            | Responsibility                                             |
 | --------------- | ---------------------------------------------------------- |
-| `main.go`       | process entry; `shizo hook <event>` and where the hook takes its paths from |
+| `main.go`       | process entry; routes `shizo hook <event>` and the operator commands |
 | `cli.go`        | operator side: help text, subcommand routing, and the flag parser all subcommands share |
-| `paths.go`      | install layout only the tooling needs: engine, logs        |
+| `paths.go`      | install layout that `gate` does not need: engine, logs     |
 | `log.go`        | decision log records; written after the decision           |
-| `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver |
+| `harness.go`    | harness interface (Parse/Handles/Emit) + registry; shared `runHarness` driver; where the hook takes its paths from |
 | `harness_claude.go` | Claude Code adapter — the reference envelope (`hook pretooluse`) |
 | `harness_codex.go`  | Codex adapter — always exit 0, decision in JSON; ask maps to deny |
 | `harness_copilot.go` | Copilot CLI adapter — dual payload format; ask maps to deny (#3590) |
@@ -151,7 +151,7 @@ Elsewhere:
 | `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
 | `tools/mutants/` | plants small bugs in a package and lists those its own tests miss; `make mutants` (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
-| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; every file in `src/gate` must be `critical` (`docs/tooling/CI.md`) |
+| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; every file in `src/gate` except tests must be `critical` (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)
@@ -192,7 +192,7 @@ Elsewhere:
   has the full list; comments in `conf/` are documentation for operators.
 - Keep matching/extraction functions **pure** (no I/O) — that is what makes them
   testable. In `src/gate`, I/O lives in `rules.go`, `attest_record.go`, `resolve.go`,
-  `path_probe.go`, and `environ.go`.
+  `path_probe.go`, `environ.go`, and `paths.go`.
 - Never log or echo secrets. `SHIZO_DEBUG` mirrors raw hook JSON (attacker-
   controlled command text, argv secrets) to `logs/stdin.log` — keep it unset by
   default and never commit that file.

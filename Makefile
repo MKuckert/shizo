@@ -41,7 +41,6 @@ test:
 complexity:
 	go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 20 -test=false src tools cmd
 
-# FILES="src/gate/policy.go src/merge.go" tests only those files or packages.
 mutants:
 	@go run ./tools/mutants $(or $(FILES),src/gate src)
 

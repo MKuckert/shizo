@@ -39,7 +39,6 @@ var unmarked = []string{
 	"/src/install.go",
 	"/src/install_skill.go",
 	"/src/terminal_*.go",
-	"/src/testenv/",
 	"/src/test.go",
 	"/src/validate.go",
 }

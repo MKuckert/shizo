@@ -26,12 +26,14 @@ test in `src` would catch is therefore listed as missed: the gate has to be test
 it is.
 
 `.github/workflows/mutants.yml` runs it every week and on demand, with one job per
-package, and puts the lists in the job summaries. It never fails because of a missed bug: some change nothing that
-matters, such as a shortcut that only saves time. Read the list for `src/gate` first, then the
-other files marked `critical` in `.reviewmap.json`, and add a test case where a missed
-bug could loosen the gate. `FILES` limits a run to packages or files: `make mutants
-FILES=src/gate` after a change to the gate, or `make mutants
-FILES="src/gate/policy.go src/merge.go"`. Like the tests, it needs a non-root user.
+package, and puts the lists in the job summaries. It never fails because of a missed
+bug: some change nothing that matters, such as a shortcut that only saves time. Read the
+list for `src/gate` first, then the other files marked `critical` in `.reviewmap.json`,
+and add a test case where a missed bug could loosen the gate.
+
+`FILES` limits a run to packages or files: `make mutants FILES=src/gate` after a change
+to the gate, or `make mutants FILES="src/gate/policy.go src/merge.go"`. Like the tests,
+it needs a non-root user.
 
 ## Review Map
 
@@ -68,14 +70,15 @@ its own review, and a new entry counts only after it is merged. Keep in mind:
   files stay out of the map because Review Map calls every listed file sensitive,
   even at `low`.
 - Only a renamed file's new path is checked, so update the entry with the rename.
-- Every file in `src/gate` must be `critical`; `make test` fails otherwise.
+- Every file in `src/gate` except tests must be `critical`; `make test` fails otherwise.
 - Watched files are marked as a whole, so one help text in a critical file marks the
   file. Keep code that decides in `src/gate`, and code that only parses flags, prints or
   explains out of the watched files in `src`: `main.go` is watched, `cli.go` is not.
 - Inline warnings come only from general and `custom` rules. A new `t.Skip` counts
   as a test being switched off. Tests that need something from their environment call
-  `testenv.Needs` instead; new calls are listed as `medium`, so check
-  that the condition really tests the environment.
+  `testenv.Needs` or `testenv.NeedsNonRoot` instead; new calls, and changes to the
+  conditions there, are listed as `medium`, so check that they really test the
+  environment.
 
 The action is pinned to a commit, because it can write to pull requests. Read the
 changes before moving the pin.

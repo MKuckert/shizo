@@ -27,12 +27,6 @@ func TestDispatchHook(t *testing.T) {
 	}
 }
 
-func TestPasswdHookRoot(t *testing.T) {
-	if root := passwdHookRoot(); !filepath.IsAbs(root) || !strings.HasSuffix(root, "/.shizo") {
-		t.Errorf("passwdHookRoot = %q, want an absolute path to .shizo", root)
-	}
-}
-
 func TestRunDeniesChangeablePathEntry(t *testing.T) {
 	testenv.NeedsNonRoot(t)
 	f := newHook(t, "allow git status ANY\nallow cp ANY\nallow mkdir ANY\n", "")

@@ -413,3 +413,9 @@ func TestUnusableProjectDirDenies(t *testing.T) {
 		}
 	})
 }
+
+func TestPasswdHookRoot(t *testing.T) {
+	if root := passwdHookRoot(); !filepath.IsAbs(root) || !strings.HasSuffix(root, "/.shizo") {
+		t.Errorf("passwdHookRoot = %q, want an absolute path to .shizo", root)
+	}
+}

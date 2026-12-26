@@ -177,7 +177,7 @@ func TestCommandsRefuseLargeProjectTier(t *testing.T) {
 
 func TestValidateNamesTheLineTheHookDenies(t *testing.T) {
 	const good = "sandbox dangerously-none\nallow git status ANY\n"
-	for _, line := range []string{"deny tool ANY reason", "deny tool ANY reason \"a\x1b[2Kb\"", "allow tool ANY reason \"a\"", "deny tool ANY reason \"a"} {
+	for _, line := range testenv.MalformedReasonRules {
 		f := newFixture(t)
 		f.WriteTier(true, good+line+"\n")
 		denied, _ := gate.Decide("git status", f.Proj, gate.LoadPolicy(f.Root, f.Proj), gate.CurrentEnviron())

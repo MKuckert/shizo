@@ -37,6 +37,7 @@
     "src/merge.go": "high",
     "src/selfcheck.go": "medium",
     "src/log.go": "medium",
+    "src/testenv/testenv.go": "medium",
     ".claude/settings.json": "high",
     "/.shizo": "high",
     ".claude/agents/": "high",
@@ -69,10 +70,10 @@
     {
       "id": "needs-added",
       "title": "A test may now be skipped",
-      "why": "testenv.Needs() skips the test when its condition is false.",
+      "why": "Needs() skips the test when its condition is false.",
       "check": "The condition tests the environment and is not simply false.",
-      "pattern": "\\btestenv\\.Needs\\(t,",
-      "paths": ["src/**/*_test.go"],
+      "pattern": "\\bNeeds(NonRoot)?\\(t\\b",
+      "paths": ["src/**/*_test.go", "src/testenv/testenv.go"],
       "severity": "medium"
     }
   ],
