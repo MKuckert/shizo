@@ -148,7 +148,7 @@ Elsewhere:
 | --------------- | ---------------------------------------------------------- |
 | `docs.go`       | root-level embed of `docs/*.md` (served by `shizo docs`) and `skills/shizo/SKILL.md` (served by `shizo install claude-skill`/`agents-skill`) |
 | `skills/shizo/SKILL.md` | the shizo agent skill; canonical location for `npx skills add MKuckert/shizo`; `.claude/skills/shizo` symlinks it so the repo dogfoods it |
-| `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, PR link, failure report (separate `main` package) |
+| `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, tasks for idle runs, PR link, proposals, failure report (separate `main` package) |
 | `tools/mutants/` | plants small bugs in a package and lists those its own tests miss; `make mutants` (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
 | `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; every file in `src/gate` except tests must be `critical` (`docs/tooling/CI.md`) |
@@ -215,4 +215,4 @@ The five default triage labels, each named after its role (`needs-triage`, `need
 
 ### Agent loop
 
-`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended, on the maintainer's machine. See `docs/agents/agent-loop.md`. If your prompt asks for a run of the cloud agent loop, follow `docs/agents/cloud-loop.md`; no other session needs it.
+`tools/agent-loop.sh` turns one approved `ready-for-agent` issue into one PR, unattended, on the maintainer's machine. Without one, it looks for an improvement itself. See `docs/agents/agent-loop.md`. If your prompt asks for a run of the cloud agent loop, follow `docs/agents/cloud-loop.md`; no other session needs it.

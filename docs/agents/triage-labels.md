@@ -12,4 +12,6 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 
 When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
 
+`agent-idea` is not a triage role. It marks the issues and pull requests that came from an [idle run](agent-loop.md#idle-runs) of the agent loop. Keep it on rejected ones, so that the loop doesn't suggest them again.
+
 Edit the "Label in our tracker" column to match whatever vocabulary you actually use.

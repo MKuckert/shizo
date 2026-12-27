@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -39,7 +40,7 @@ func main() {
 
 func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: agentloop pick|link|fail --repo OWNER/NAME [flags] ...")
+		fmt.Fprintln(stderr, "usage: agentloop pick|link|fail|propose --repo OWNER/NAME [flags] ...")
 		return exitUsage
 	}
 	fs := flag.NewFlagSet("agentloop "+args[0], flag.ContinueOnError)
@@ -66,15 +67,13 @@ func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 		if len(rest) != 0 || len(allow) == 0 {
 			return usage(stderr, args[0])
 		}
-		var picked *issue
-		if picked, err = c.pick(allow); err == nil {
-			err = json.NewEncoder(stdout).Encode(map[string]any{
-				"number": picked.Number, "title": picked.Title, "body": picked.Body,
-			})
+		var picked *task
+		if picked, err = c.pick(allow, time.Now()); err == nil {
+			err = json.NewEncoder(stdout).Encode(picked)
 		}
 	case "link":
 		n, ok := issueNumber(rest, 1)
-		if !ok || *head == "" {
+		if len(rest) != 0 && !ok || *head == "" {
 			return usage(stderr, args[0])
 		}
 		err = c.link(*head, n)
@@ -84,6 +83,11 @@ func run(args []string, gh ghFunc, stdout, stderr io.Writer) int {
 			return usage(stderr, args[0])
 		}
 		err = c.fail(n, rest[1])
+	case "propose":
+		if len(rest) != 1 {
+			return usage(stderr, args[0])
+		}
+		err = c.propose(rest[0])
 	default:
 		return usage(stderr, args[0])
 	}
@@ -156,15 +160,30 @@ type pull struct {
 	} `json:"head"`
 }
 
-func (c client) link(head string, n int) error {
+func (c client) openPull(head string) (*pull, error) {
 	var pulls []pull
 	if err := c.getJSON(c.path("/pulls?state=open&head=%s:%s", c.repo.Owner, head), &pulls); err != nil {
-		return err
+		return nil, err
 	}
 	if len(pulls) == 0 {
-		return fmt.Errorf("%w: no open PR from %s", errNothing, head)
+		return nil, fmt.Errorf("%w: no open PR from %s", errNothing, head)
 	}
-	p := pulls[0]
+	return &pulls[0], nil
+}
+
+func (c client) markIdea(n int) error {
+	_, err := c.gh("-X", "POST", c.path("/issues/%d/labels", n), "-f", "labels[]="+labelIdea)
+	return err
+}
+
+func (c client) link(head string, n int) error {
+	p, err := c.openPull(head)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return c.markIdea(p.Number)
+	}
 	if body, changed := linkedBody(p.Body, n); changed {
 		if _, err := c.gh("-X", "PATCH", c.path("/pulls/%d", p.Number), "-f", "body="+body); err != nil {
 			return err

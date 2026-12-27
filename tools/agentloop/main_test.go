@@ -45,6 +45,8 @@ func (f *fakeGH) gh(args ...string) ([]byte, error) {
 
 const (
 	pullsPath  = "repos/MKuckert/shizo/pulls?state=open&per_page=100&page=1"
+	openPath   = "repos/MKuckert/shizo/issues?state=open&per_page=100&page=1"
+	ideasPath  = "repos/MKuckert/shizo/issues?state=closed&labels=agent-idea&per_page=100&page=1"
 	issuesPath = "repos/MKuckert/shizo/issues?state=open&labels=ready-for-agent&per_page=100&page=1"
 )
 
@@ -143,10 +145,11 @@ func TestUsage(t *testing.T) {
 		append([]string{"pick", "--labelers", " , "}, r...),
 		append([]string{"pick", "--labelers", "a", "extra"}, r...),
 		append([]string{"link", "7"}, r...),
-		append([]string{"link", "--head", "b"}, r...),
+		append([]string{"link"}, r...),
 		append([]string{"link", "--head", "b", "x"}, r...),
 		append([]string{"fail", "7"}, r...),
 		append([]string{"fail", "0", "m"}, r...),
+		append([]string{"propose"}, r...),
 	}
 	for _, args := range tests {
 		var out, errb bytes.Buffer
