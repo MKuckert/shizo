@@ -232,7 +232,7 @@ func splitSegments(command, cwd string, cfg *gate.Config, env gate.Environ) ([]s
 	_, now := gate.Decide(command, cwd, cfg, env)
 
 	hopeless := gate.DenialOutsideSegments(command, cwd, env)
-	if best.Kind == gate.KindDeny && !slices.ContainsFunc(possible, func(cl gate.CmdLog) bool { return cl.Decision == gate.VerbDeny }) {
+	if best.Kind == gate.KindDeny && !slices.ContainsFunc(possible, func(cl gate.CmdLog) bool { return cl.Kind == gate.KindDeny }) {
 		hopeless = best.Reason
 	}
 	if hopeless != "" {
@@ -242,8 +242,8 @@ func splitSegments(command, cwd string, cfg *gate.Config, env gate.Environ) ([]s
 	var segs []segment
 	for i, cl := range possible {
 		s := segment{argv: cl.Tokens(), shown: cmp.Or(strings.Join(cl.Argv, " "), "<assignment>"),
-			verdict: now[i].Decision, resolved: cl.Resolved, stdinFed: cl.StdinFed}
-		if cl.Decision == gate.VerbDeny {
+			verdict: now[i].Kind.String(), resolved: cl.Resolved, stdinFed: cl.StdinFed}
+		if cl.Kind == gate.KindDeny {
 			s.blocked = cl.Reason()
 		} else if s.resolved == "builtin" {
 			s.blocked = "safe builtin, always allowed without a rule"

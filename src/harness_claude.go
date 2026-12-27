@@ -32,7 +32,7 @@ func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome g
 			"permissionDecisionReason": outcome.Reason,
 		},
 	})
-	if outcome.Kind == gate.KindDeny {
+	if outcome.Kind.Denies() {
 		return 2
 	}
 	return 0

@@ -12,15 +12,25 @@ import (
 type OutcomeKind int
 
 const (
-	KindAllow OutcomeKind = iota
-	KindUndecided
+	KindDeny OutcomeKind = iota
 	KindAsk
-	KindDeny
+	KindUndecided
+	KindAllow
 )
 
 func (k OutcomeKind) String() string {
-	return map[OutcomeKind]string{KindAllow: VerbAllow, KindUndecided: VerbAsk, KindAsk: VerbAsk, KindDeny: VerbDeny}[k]
+	switch k {
+	case KindAllow:
+		return VerbAllow
+	case KindUndecided, KindAsk:
+		return VerbAsk
+	}
+	return VerbDeny
 }
+
+func (k OutcomeKind) Denies() bool { return k.String() == VerbDeny }
+
+func (k OutcomeKind) MarshalText() ([]byte, error) { return []byte(k.String()), nil }
 
 type Outcome struct {
 	Kind   OutcomeKind
@@ -31,20 +41,19 @@ const defaultDenyReason = "this project denies unmatched commands; " +
 	"use an allowed command, or continue without it and tell the user at the end"
 
 type CmdLog struct {
-	Argv     []string `json:"argv"`
-	Resolved string   `json:"resolved,omitempty"`
-	Decision string   `json:"decision"`
-	Rule     string   `json:"rule,omitempty"`
-	StdinFed bool     `json:"stdin_fed,omitempty"`
+	Argv     []string    `json:"argv"`
+	Resolved string      `json:"resolved,omitempty"`
+	Kind     OutcomeKind `json:"decision"`
+	Rule     string      `json:"rule,omitempty"`
+	StdinFed bool        `json:"stdin_fed,omitempty"`
 
 	cmd     extractedCmd
-	kind    OutcomeKind
 	reasons []segmentReason
 }
 
 func (cl CmdLog) Tokens() []string { return cl.cmd.argv }
 
-func (cl CmdLog) Reason() string { return joinReasons([]CmdLog{cl}, cl.kind) }
+func (cl CmdLog) Reason() string { return joinReasons([]CmdLog{cl}, cl.Kind) }
 
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
@@ -70,7 +79,7 @@ func Decide(command, cwd string, cfg *Config, env Environ) (Outcome, []CmdLog) {
 	for _, cmd := range ex.commands {
 		cl := CmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed, cmd: cmd}
 		cl.decide(cfg, cwd, env, cdPresent)
-		kind = max(kind, cl.kind)
+		kind = min(kind, cl.Kind)
 		logs = append(logs, cl)
 	}
 
@@ -80,7 +89,10 @@ func Decide(command, cwd string, cfg *Config, env Environ) (Outcome, []CmdLog) {
 			kind, reason = KindDeny, denied
 		}
 	}
-	return Outcome{kind, cmp.Or(reason, "all commands allowed")}, logs
+	if kind == KindAllow {
+		reason = "all commands allowed"
+	}
+	return Outcome{kind, reason}, logs
 }
 
 func analyze(command string) (ex extraction, deny string) {
@@ -117,7 +129,7 @@ func DenialOutsideSegments(command, cwd string, env Environ) string {
 type segmentReason struct{ text, reason string }
 
 func (cl *CmdLog) settle(kind OutcomeKind, reasons ...segmentReason) {
-	cl.kind, cl.Decision, cl.reasons = kind, kind.String(), reasons
+	cl.Kind, cl.reasons = kind, reasons
 }
 
 func (cl *CmdLog) deny(text string) { cl.settle(KindDeny, segmentReason{text: text}) }
@@ -126,7 +138,7 @@ func joinReasons(logs []CmdLog, kind OutcomeKind) string {
 	var parts []string
 	seenText, seenReason := map[string]bool{}, map[string]bool{}
 	for _, cl := range logs {
-		if cl.Decision != kind.String() {
+		if cl.Kind.String() != kind.String() {
 			continue
 		}
 		for _, r := range cl.reasons {
