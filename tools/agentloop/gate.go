@@ -17,7 +17,7 @@ const (
 	labelFailClosed    = "area:fail-closed"
 )
 
-var excludedLabels = []string{"needs-triage", "needs-info", labelReadyForHuman, "wontfix"}
+var excludedLabels = []string{labelNeedsTriage, "needs-info", labelReadyForHuman, "wontfix"}
 
 type label struct {
 	Name string `json:"name"`

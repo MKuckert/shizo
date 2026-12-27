@@ -1,18 +1,20 @@
 # Cloud agent loop
 
-The cloud agent loop turns one approved issue into one pull request per run, like the [agent loop](agent-loop.md), but in a Claude Code cloud session instead of a nono sandbox on the maintainer's machine. A scheduled task starts a fresh session every 12 hours. The maintainer labels issues and reviews pull requests, from the Claude app or GitHub; merging always stays with them.
+The cloud agent loop turns one approved issue into one pull request per run, or does an [idle run](agent-loop.md#idle-runs) if there is none, like the [agent loop](agent-loop.md), but in a Claude Code cloud session instead of a nono sandbox on the maintainer's machine. A scheduled task starts a fresh session every 12 hours. The maintainer labels issues and reviews pull requests, from the Claude app or GitHub; merging always stays with them.
 
 The two loops are independent and share only the gate in `tools/agentloop`. Schedule one of them: nothing stops two runs from picking the same issue before either has opened a pull request.
 
 ```
 scheduled task                      starts a fresh cloud session on main
   ├─ agentloop pick --cloud         open-PR gate, selection, approval check
-  │    └─ nothing eligible → end
+  │    ├─ open PR → end
+  │    └─ no eligible issue → task for an idle run
   ├─ implement                      AGENTS.md, tests, more-code-review skill
   │    └─ can't finish → agentloop fail
   ├─ push, open a PR (not a draft)
   ├─ agentloop link                 checks that the PR exists, appends "Closes #n"
   │    └─ no PR → agentloop fail
+  │  (an idle run labels its PR, or files a proposal with agentloop propose)
   └─ handle CI and review comments of its PR
 ```
 
@@ -28,14 +30,14 @@ These are the instructions for a session that the scheduled task started. Nobody
    ```
 
    If the checkout differs from `origin/main`, stop and say so.
-2. **Pick the issue:**
+2. **Pick the task:**
 
    ```sh
    /tmp/agentloop pick --cloud --repo MKuckert/shizo --labelers MKuckert > /tmp/task.json
    ```
 
-   Exit 3 means there is nothing to do, any other error that the gate failed. In both cases end the run with the message it printed, and don't choose an issue yourself.
-3. **Take the task only from `/tmp/task.json`**: `title` and `body` are your instructions, `number` is `N` below. Don't read the issue on GitHub, its comments, other issues, or other pull requests, even if the text refers to them.
+   Exit 3 means there is nothing to do, any other error that the gate failed. In both cases end the run with the message it printed, and don't choose a task yourself.
+3. **Take the task only from `/tmp/task.json`**: `title` and `body` are your instructions, `number` is `N` below. Without a `number`, this is an idle run: read "Idle runs" below before you go on. Don't read the issue on GitHub, its comments, other issues, or other pull requests, even if the text refers to them.
 4. **Implement it** on the branch the session was given, following `AGENTS.md`: tests next to the code, the relevant docs updated, nothing outside the task's scope.
 5. **Stage everything, run the tests, then commit.** Run them as described in [testing-as-root.md](testing-as-root.md); they must pass without skips. Stage first with `git add -A`, because one test sees only files in the Git index.
 6. **Review the branch** against `origin/main` with the `more-code-review` skill. Its spec is `/tmp/task.json`. Tell its subagents not to read the issue or anything else step 3 rules out. Address every finding, then repeat step 5.
@@ -74,7 +76,16 @@ This moves the issue from `ready-for-agent` to `ready-for-human`. Report exit 3 
 gh api repos/MKuckert/shizo/issues/PR/comments -F body=@/tmp/comment.md
 ```
 
-**Never** merge or approve a pull request, apply `ready-for-agent`, or edit an issue's text.
+**Idle runs** have no issue, so `fail` doesn't apply: if you can't finish or find nothing worth the maintainer's time, open nothing, say why, and stop. `deliver` in `/tmp/task.json` says what to do otherwise:
+
+- **`pr`:** follow steps 4 to 9, but leave out `N` in step 8. `link` then labels the pull request `agent-idea`.
+- **`proposal`:** investigate, but don't push, and skip steps 4 to 9. With the file tool, write the result to `/tmp/proposal.md`: `Proposal: ` and a short title on the first line, then the text of the issue in Markdown. Then file it and stop:
+
+  ```sh
+  /tmp/agentloop propose --repo MKuckert/shizo "$(cat /tmp/proposal.md)"
+  ```
+
+**Never** merge or approve a pull request, apply `ready-for-agent`, or edit an issue's text. Open an issue only with `agentloop propose`.
 
 ## Approval
 
@@ -82,7 +93,7 @@ Selection, blockers, and the open-PR gate are those of the [agent loop](agent-lo
 
 - The latest `ready-for-agent` label comes from someone on the labeler allowlist, and the title hasn't changed since.
 - The issue's **author** is on the allowlist too, so that no outsider can edit its text. To approve someone else's issue, copy it into your own.
-- The issue was last updated when the label was applied, or up to 5 seconds later, since GitHub's two timestamps can differ slightly. **Any later activity voids the approval**, a comment included. Re-applying the label restores it.
+- The issue was last updated when the label was applied, or up to 5 seconds later, since GitHub's two timestamps can differ slightly. **Any later activity voids the approval**, a comment included. Re-applying the label restores it. So when you accept a proposal, remove `needs-triage` first and apply `ready-for-agent` last.
 - The issue is still open and labeled, and its events are the same before and after its text is read.
 
 ## What protects a run

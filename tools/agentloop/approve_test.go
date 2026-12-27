@@ -8,6 +8,12 @@ import (
 	"testing"
 )
 
+func withNoIdeas(resp map[string]string) map[string]string {
+	out := map[string]string{openPath: `[]`, ideasPath: `[]`}
+	maps.Copy(out, resp)
+	return out
+}
+
 func TestPick(t *testing.T) {
 	two := "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "," +
 		issueJSON(2, "2026-02-01T00:00:00Z", labelReady) + "]"
@@ -31,7 +37,7 @@ func TestPick(t *testing.T) {
 			pullsPath: `[{"number":9,"draft":true,"head":{"ref":"agent/run-1"}}]`, issuesPath: two,
 			eventsPath(1): ownerLabeled, gql(1): notEdited,
 		}, nil, exitNothing, 0},
-		{"no issues", map[string]string{pullsPath: `[]`, issuesPath: `[]`}, nil, exitNothing, 0},
+		{"no issues", map[string]string{pullsPath: `[]`, issuesPath: `[]`}, nil, 0, 0},
 		{"picks oldest approved", map[string]string{
 			pullsPath: `[]`, issuesPath: two,
 			eventsPath(1): ownerLabeled, gql(1): notEdited,
@@ -45,11 +51,11 @@ func TestPick(t *testing.T) {
 			pullsPath: `[]`, issuesPath: two,
 			eventsPath(1): strangerLbl, gql(1): notEdited,
 			eventsPath(2): strangerLbl, gql(2): notEdited,
-		}, nil, exitNothing, 0},
+		}, nil, 0, 0},
 		{"edited after labeling", map[string]string{
 			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
 			eventsPath(1): ownerLabeled, gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"b","lastEditedAt":"2026-04-01T00:00:00Z"}}}}`,
-		}, nil, exitNothing, 0},
+		}, nil, 0, 0},
 		{"body blocker open", map[string]string{
 			pullsPath: `[]`, issuesPath: two,
 			eventsPath(1): ownerLabeled, gql(1): blockedBody,
@@ -73,7 +79,7 @@ func TestPick(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &fakeGH{resp: tt.resp, fail: tt.fail}
+			f := &fakeGH{resp: withNoIdeas(tt.resp), fail: tt.fail}
 			var out, errb bytes.Buffer
 			code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb)
 			if code != tt.code {
@@ -85,12 +91,15 @@ func TestPick(t *testing.T) {
 				}
 				return
 			}
-			var got struct {
-				Number      int
-				Title, Body string
-			}
+			var got task
 			if err := json.Unmarshal(out.Bytes(), &got); err != nil {
 				t.Fatal(err)
+			}
+			if tt.want == 0 {
+				if got.Number != 0 || got.Kind == "issue" || strings.Contains(out.String(), "snap") {
+					t.Errorf("picked %+v, want an idle task", got)
+				}
+				return
 			}
 			if got.Number != tt.want || got.Title != "snap title" || !strings.HasSuffix(got.Body, "snap body") {
 				t.Errorf("picked %+v, want #%d", got, tt.want)
@@ -104,14 +113,18 @@ func TestPickRelabelDuringCheck(t *testing.T) {
 		`{"event":"labeled","actor":{"login":"MKuckert"},"label":{"name":"ready-for-agent"},"created_at":"2026-03-02T00:00:00Z"}]`
 	f := &fakeGH{
 		resp: map[string]string{
+			openPath: `[]`, ideasPath: `[]`,
 			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
 			gql(1): `{"data":{"repository":{"issue":{"title":"t","body":"fixed","lastEditedAt":"2026-03-01T12:00:00Z"}}}}`,
 		},
 		seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}},
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != exitNothing {
-		t.Fatalf("exit %d, want %d; stdout %q", code, exitNothing, out.String())
+	if code := run([]string{"pick", "--repo", "MKuckert/shizo", "--labelers", "MKuckert"}, f.gh, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if strings.Contains(out.String(), `"number"`) {
+		t.Errorf("picked %s", out.String())
 	}
 	if !strings.Contains(errb.String(), "changed while it was being checked") {
 		t.Errorf("stderr %q", errb.String())
@@ -147,6 +160,7 @@ func TestPickCloud(t *testing.T) {
 	relabeled := "[" + strings.Trim(ownerLabeled, "[]") + "," + strings.Trim(ownerLabeled, "[]") + "]"
 	base := func(changes map[string]string) map[string]string {
 		resp := map[string]string{
+			openPath: `[]`, ideasPath: `[]`,
 			pullsPath: `[]`, issuesPath: "[" + issueJSON(1, "2026-01-01T00:00:00Z", labelReady) + "]",
 			eventsPath(1): ownerLabeled, issuePath: approved,
 		}
@@ -159,20 +173,21 @@ func TestPickCloud(t *testing.T) {
 		seq  map[string][]string
 		fail string
 		code int
+		idle bool
 	}{
 		{name: "approved", resp: base(nil)},
 		{name: "open PR", resp: base(map[string]string{pullsPath: `[{"number":9}]`}), code: exitNothing},
-		{name: "labeled by a stranger", resp: base(map[string]string{eventsPath(1): strangerLbl}), code: exitNothing},
+		{name: "labeled by a stranger", resp: base(map[string]string{eventsPath(1): strangerLbl}), idle: true},
 		{name: "written by a stranger", resp: base(map[string]string{
-			issuePath: strings.Replace(approved, `"MKuckert"`, `"mallory"`, 1)}), code: exitNothing},
+			issuePath: strings.Replace(approved, `"MKuckert"`, `"mallory"`, 1)}), idle: true},
 		{name: "commented on later", resp: base(map[string]string{
-			issuePath: strings.Replace(approved, "2026-03-01T", "2026-03-02T", 1)}), code: exitNothing},
+			issuePath: strings.Replace(approved, "2026-03-01T", "2026-03-02T", 1)}), idle: true},
 		{name: "blocker in the body", resp: base(map[string]string{
 			issuePath:                       strings.Replace(approved, "snap body", "Blocked by: #5", 1),
-			"repos/MKuckert/shizo/issues/5": `{"state":"open"}`}), code: exitNothing},
+			"repos/MKuckert/shizo/issues/5": `{"state":"open"}`}), idle: true},
 		{name: "changed while being read", resp: base(nil),
-			seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}}, code: exitNothing},
-		{name: "empty answer", resp: base(map[string]string{issuePath: `{}`}), code: exitNothing},
+			seq: map[string][]string{eventsPath(1): {ownerLabeled, relabeled}}, idle: true},
+		{name: "empty answer", resp: base(map[string]string{issuePath: `{}`}), idle: true},
 		{name: "API error fails closed", resp: base(nil), fail: issuePath, code: exitError},
 	}
 	for _, tt := range tests {
@@ -183,7 +198,7 @@ func TestPickCloud(t *testing.T) {
 			if code != tt.code {
 				t.Fatalf("exit %d, want %d; stderr: %s", code, tt.code, errb.String())
 			}
-			if got := strings.Contains(out.String(), "snap body"); got != (tt.code == 0) {
+			if got := strings.Contains(out.String(), "snap body"); got != (tt.code == 0 && !tt.idle) {
 				t.Errorf("stdout %q", out.String())
 			}
 			for _, call := range f.calls {

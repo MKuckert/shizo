@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func (c client) pick(labelers []string) (*issue, error) {
+func (c client) pick(labelers []string, now time.Time) (*task, error) {
 	open, err := getPages[pull](c, c.path("/pulls?state=open"))
 	if err != nil {
 		return nil, err
@@ -29,9 +29,9 @@ func (c client) pick(labelers []string) (*issue, error) {
 			fmt.Fprintf(c.log, "agentloop: skip #%d: %s\n", cand.Number, reason)
 			continue
 		}
-		return picked, nil
+		return &task{Number: picked.Number, Kind: "issue", Deliver: deliverPR, Title: picked.Title, Body: picked.Body}, nil
 	}
-	return nil, fmt.Errorf("%w: no eligible issue", errNothing)
+	return c.idle(labelers, now)
 }
 
 // GitHub's issue events only append, so an unchanged log means no relabel or
