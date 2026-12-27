@@ -6,19 +6,19 @@ import (
 	"strings"
 )
 
-type TokKind string
+type TokenKind string
 
 const (
-	TokLiteral TokKind = ""
-	TokANY     TokKind = "ANY"
-	TokHAS     TokKind = "HAS"
-	tokSTDIN   TokKind = "STDIN"
-	tokREASON  TokKind = "reason"
+	TokenLiteral TokenKind = ""
+	TokenANY     TokenKind = "ANY"
+	TokenHAS     TokenKind = "HAS"
+	tokenSTDIN   TokenKind = "STDIN"
+	tokenREASON  TokenKind = "reason"
 )
 
 type RuleToken struct {
 	Text   string
-	Kind   TokKind
+	Kind   TokenKind
 	quoted bool
 	Pos    int
 	End    int
@@ -30,7 +30,13 @@ const (
 	VerbDeny  = "deny"
 )
 
-var VerbsByPrecedence = []string{VerbDeny, VerbAsk, VerbAllow}
+var verbsByPrecedence = []string{VerbDeny, VerbAsk, VerbAllow}
+
+type Rules map[string][]Rule
+
+func (rs Rules) ByPrecedence() []Rule {
+	return slices.Concat(rs[VerbDeny], rs[VerbAsk], rs[VerbAllow])
+}
 
 type Rule struct {
 	Action    string
@@ -39,6 +45,7 @@ type Rule struct {
 	Text      string
 	Reason    string
 	StdinOnly bool
+	Project   bool
 
 	OverriddenBy []Rule
 }
@@ -55,10 +62,10 @@ func NewRule(action string, words []string, rest ...RuleToken) Rule {
 func (r Rule) format(quote func(string) string) string {
 	var parts []string
 	if r.StdinOnly {
-		parts = append(parts, string(tokSTDIN))
+		parts = append(parts, string(tokenSTDIN))
 	}
 	for _, t := range r.Tokens {
-		if t.Kind == TokLiteral {
+		if t.Kind == TokenLiteral {
 			parts = append(parts, quote(t.Text))
 		} else {
 			parts = append(parts, string(t.Kind))
@@ -67,35 +74,35 @@ func (r Rule) format(quote func(string) string) string {
 	return strings.Join(parts, " ")
 }
 
-func (r Rule) Split() (head, rest []RuleToken) {
-	i := slices.IndexFunc(r.Tokens, func(t RuleToken) bool { return t.Kind != TokLiteral })
+func (r Rule) split() (head, rest []RuleToken) {
+	i := slices.IndexFunc(r.Tokens, func(t RuleToken) bool { return t.Kind != TokenLiteral })
 	if i < 0 {
 		i = len(r.Tokens)
 	}
 	return r.Tokens[:i], r.Tokens[i:]
 }
 
-func MatchCmdToken(tok, resolved string) bool {
+func matchCommand(tok, resolved string) bool {
 	if strings.ContainsRune(tok, '/') {
 		return tok == resolved
 	}
 	return tok == filepath.Base(resolved)
 }
 
-func MatchTok(i int, tok, argv, resolved string) bool {
+func matchToken(i int, tok, argv, resolved string) bool {
 	if i == 0 {
-		return MatchCmdToken(tok, resolved)
+		return matchCommand(tok, resolved)
 	}
 	return tok == argv
 }
 
-func MatchRule(argv []string, resolved string, stdinFed bool, r Rule) bool {
-	head, rest := r.Split()
+func matchRule(argv []string, resolved string, stdinFed bool, r Rule) bool {
+	head, rest := r.split()
 	if r.StdinOnly && !stdinFed || len(argv) < len(head) {
 		return false
 	}
 	for i, t := range head {
-		if !MatchTok(i, t.Text, argv[i], resolved) {
+		if !matchToken(i, t.Text, argv[i], resolved) {
 			return false
 		}
 	}
@@ -103,7 +110,7 @@ func MatchRule(argv []string, resolved string, stdinFed bool, r Rule) bool {
 	switch {
 	case len(rest) == 0:
 		return len(argv) == 0
-	case rest[0].Kind == TokHAS:
+	case rest[0].Kind == TokenHAS:
 		return hasFlag(argv, rest[1].Text)
 	}
 	tail := rest[1:]

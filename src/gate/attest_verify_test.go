@@ -8,14 +8,14 @@ import (
 
 func TestCanonicalForm(t *testing.T) {
 	project := TierScope{true, trustGate(gateUnderCwd), "/repo"}
-	closed := TierScope{true, NewConfig(), "/repo"}
+	closed := TierScope{true, newTier(), "/repo"}
 	form := func(rules string, sc TierScope) string {
 		t.Helper()
-		cfg, err := ParseTier(rules, sc)
+		tier, err := ParseTier(rules, sc)
 		if err != nil {
 			t.Fatalf("%q: %s", rules, err)
 		}
-		return strings.Join(cfg.Canonical(), "\n")
+		return strings.Join(tier.Canonical(), "\n")
 	}
 	for _, c := range []struct {
 		name, a, b string
@@ -82,18 +82,18 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 			TierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
 	}
 	for _, c := range cases {
-		cfg, err := ParseTier(c.body, c.sc)
+		tier, err := ParseTier(c.body, c.sc)
 		if err != nil {
 			t.Fatalf("%s: %s", c.name, err)
 		}
-		if got := hashCanonical(cfg.Canonical()); got != c.want {
-			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, cfg.Canonical())
+		if got := hashCanonical(tier.Canonical()); got != c.want {
+			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, tier.Canonical())
 		}
 	}
 }
 
 func TestNormalizedPathKeepsTrustedDirectories(t *testing.T) {
-	if got := NormalizedPath("/usr/bin:/evil::/bin/:/usr/bin", []string{"/bin", "/usr/bin"}); got != "/usr/bin:/bin:/usr/bin" {
+	if got := normalizedPath("/usr/bin:/evil::/bin/:/usr/bin", []string{"/bin", "/usr/bin"}); got != "/usr/bin:/bin:/usr/bin" {
 		t.Errorf("got %q", got)
 	}
 }

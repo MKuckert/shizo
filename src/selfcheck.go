@@ -94,6 +94,8 @@ func selfcheckExitCode(results []checkResult, strict bool) int {
 	return 0
 }
 
+var euid = os.Geteuid
+
 func selfcheckResults(root string) []checkResult {
 	globalDir := filepath.Join(root, "global")
 	globalRules := filepath.Join(globalDir, "rules")
@@ -111,7 +113,7 @@ func selfcheckResults(root string) []checkResult {
 		check(name, !writable, detail)
 	}
 
-	if gate.Euid() == 0 {
+	if euid() == 0 {
 		check("not running as root", false, "euid=0")
 	} else {
 		check("not running as root", true, "")
@@ -169,8 +171,25 @@ func workspaceCheckResults(workspace string) []checkResult {
 	return out
 }
 
+func tryOverwrite(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		f.Close()
+	}
+	return err
+}
+
+func tryCreate(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err == nil {
+		f.Close()
+		os.Remove(path)
+	}
+	return err
+}
+
 func probeFileNotWritable(path string) (notWritable bool, detail string) {
-	if err := gate.TryOverwrite(path); err != nil {
+	if err := tryOverwrite(path); err != nil {
 		return true, "open for write failed: " + err.Error()
 	}
 	return false, "opened for write without error"
@@ -178,7 +197,7 @@ func probeFileNotWritable(path string) (notWritable bool, detail string) {
 
 func probeDirWrite(dir string) (writable bool, detail string) {
 	path := filepath.Join(dir, fmt.Sprintf(".probe-%d", os.Getpid()))
-	if err := gate.TryCreate(path, os.O_EXCL); err != nil {
+	if err := tryCreate(path); err != nil {
 		return false, "create failed: " + err.Error()
 	}
 	return true, "created and removed " + path
@@ -200,7 +219,7 @@ func probeHooksDirNotWritable(dir string) (notWritable bool, detail string) {
 			return false, "cannot stat hook " + e.Name() + ": " + err.Error()
 		case !fi.Mode().IsRegular():
 			return false, "hook " + e.Name() + " is not a regular file"
-		case gate.TryOverwrite(full) == nil:
+		case tryOverwrite(full) == nil:
 			return false, "hook " + e.Name() + " is writable"
 		}
 	}

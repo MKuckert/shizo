@@ -46,11 +46,8 @@ func TestRuleOptions(t *testing.T) {
 				if err != nil || l.rule.Key() != o.rule.Key() || l.rule.Action != c.action {
 					t.Errorf("%s does not read back as itself: %v", o.line(), err)
 				}
-				resolved := c.cmd
-				if !strings.Contains(resolved, "/") {
-					resolved = "/usr/bin/" + resolved
-				}
-				if !gate.MatchRule(c.argv, resolved, false, l.rule) {
+				words := append([]string{c.cmd}, c.argv[1:]...)
+				if !l.rule.Overlaps(gate.NewRule(c.action, words)) {
 					t.Errorf("%s does not match the command it was built from", o.line())
 				}
 			}

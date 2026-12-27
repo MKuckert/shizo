@@ -67,7 +67,7 @@ func runValidate(c *cli, args []string) int {
 		case err != nil:
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
 		case t.project:
-			findings = append(findings, validateProject(t.file, string(data))...)
+			findings = append(findings, validateFile(t.file, string(data), gate.ProjectScope(gate.InstalledGlobal(), t.file))...)
 		default:
 			findings = append(findings, validateFile(t.file, string(data), gate.TierScope{})...)
 		}
@@ -75,59 +75,46 @@ func runValidate(c *cli, args []string) int {
 	return report(c.stdout, findings)
 }
 
-func validateProject(file, content string) []finding {
-	sc := gate.ProjectScope(gate.InstalledGlobal(), file)
-	if err := gate.CheckSize(content, sc); err != nil {
-		return []finding{{file, 0, levelError, err.Error()}}
-	}
-	return validateFile(file, content, sc)
-}
-
 func validateFile(file, content string, sc gate.TierScope) []finding {
-	cfg := gate.NewConfig()
 	var out []finding
 	add := func(line int, lvl level, msg string) { out = append(out, finding{file, line, lvl, msg}) }
 
+	tier, lines, err := gate.ParseLines(content, sc)
+	if err != nil {
+		add(0, levelError, err.Error())
+	}
+	if tier == nil {
+		return out
+	}
 	ruleLine := map[string]int{}
 	trustLine := map[string]int{}
 	firstLine := map[string]int{}
-	for i, line := range strings.Split(content, "\n") {
-		if gate.SkipLine(line) {
+	for _, l := range lines {
+		if l.Err != nil {
+			add(l.No, levelError, l.Err.Error())
 			continue
 		}
-		line, trusted := strings.TrimSpace(line), len(cfg.Trusted)
-		if err := gate.ParseLine(cfg, line, sc); err != nil {
-			add(i+1, levelError, err.Error())
-			continue
-		}
-		ruleLine[line] = i + 1
-		if len(cfg.Trusted) > trusted {
-			trustLine[cfg.Trusted[trusted]] = i + 1
-		}
-		verb, _, _ := strings.Cut(line, " ")
-		if first, repeated := firstLine[line]; !repeated {
-			firstLine[line] = i + 1
-		} else if slices.Contains(gate.VerbsByPrecedence, verb) {
-			add(i+1, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, line))
+		ruleLine[l.Text], trustLine[l.Trust] = l.No, l.No
+		verb, _, _ := strings.Cut(l.Text, " ")
+		if first, repeated := firstLine[l.Text]; !repeated {
+			firstLine[l.Text] = l.No
+		} else if slices.Contains([]string{gate.VerbAllow, gate.VerbAsk, gate.VerbDeny}, verb) {
+			add(l.No, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, l.Text))
 		}
 	}
 
-	if !sc.Project && cfg.SandboxMode == "" {
-		add(0, levelError, gate.ErrNoSandbox.Error())
-	}
-	for _, r := range slices.Concat(cfg.Rules[gate.VerbDeny], cfg.Rules[gate.VerbAsk], cfg.Rules[gate.VerbAllow]) {
-		for _, msg := range lintRule(r, cfg) {
+	for _, r := range tier.Rules.ByPrecedence() {
+		for _, msg := range lintRule(r, tier) {
 			add(ruleLine[r.Raw], levelWarn, msg)
 		}
 	}
 	if sc.Project {
-		cfg.FindOverrides(sc.Global)
-		lintOverrides(cfg, sc.Global, func(r gate.Rule, lvl level, msg string) { add(ruleLine[r.Raw], lvl, msg) })
+		lintOverrides(tier, sc.Global, func(r gate.Rule, lvl level, msg string) { add(ruleLine[r.Raw], lvl, msg) })
 	}
-	for _, ig := range cfg.Ignored {
+	for _, ig := range tier.Ignored {
 		add(ruleLine[ig.Text], levelWarn, ig.Reason+": "+ig.Text)
 	}
-	for _, dir := range cfg.Trusted {
+	for _, dir := range tier.Trusted {
 		for _, msg := range lintTrustDir(dir, sc) {
 			add(trustLine[dir], levelWarn, msg)
 		}
@@ -136,60 +123,45 @@ func validateFile(file, content string, sc gate.TierScope) []finding {
 	return out
 }
 
-func lintRule(r gate.Rule, cfg *gate.Config) []string {
+func lintRule(r gate.Rule, tier *gate.Tier) []string {
 	var out []string
-	if r.Tokens[0].Kind == gate.TokLiteral {
-		switch base := filepath.Base(r.Tokens[0].Text); {
-		case gate.UncondDeny[base]:
-			out = append(out, fmt.Sprintf("rule has no effect: %q is unconditionally denied: %s", base, r.Raw))
-		case gate.SafeBuiltins[base]:
-			out = append(out, fmt.Sprintf("rule has no effect: %q is a safe builtin (always allowed before rules): %s", base, r.Raw))
+	if r.Tokens[0].Kind == gate.TokenLiteral {
+		switch name := r.Tokens[0].Text; {
+		case gate.IsUncondDenied(name):
+			out = append(out, fmt.Sprintf("rule has no effect: %q is unconditionally denied: %s", filepath.Base(name), r.Raw))
+		case gate.IsSafeBuiltin(name):
+			out = append(out, fmt.Sprintf("rule has no effect: %q is a safe builtin (always allowed before rules): %s", name, r.Raw))
 		}
 	}
 	if r.Action != gate.VerbDeny {
-		denies := cfg.Rules[gate.VerbDeny]
-		if i := slices.IndexFunc(denies, func(d gate.Rule) bool { return denyShadows(r, d) }); i >= 0 {
+		denies := tier.Rules[gate.VerbDeny]
+		if i := slices.IndexFunc(denies, func(d gate.Rule) bool { return shadows(d, r) }); i >= 0 {
 			out = append(out, fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", r.Action, denies[i].Raw, r.Raw))
 		}
 	}
-	if r.Action == gate.VerbAllow && r.StdinOnly && cfg.StdinDefault == gate.VerbDeny {
+	if r.Action == gate.VerbAllow && r.StdinOnly && tier.StdinDefault == gate.VerbDeny {
 		out = append(out, "STDIN allow rule has no effect under 'stdin deny': "+r.Raw)
 	}
 	return out
 }
 
-func denyShadows(a, d gate.Rule) bool {
-	prefix, rest := d.Split()
-	words, _ := a.Split()
-	exact := len(rest) == 0
-	if d.StdinOnly && !a.StdinOnly || !exact && (rest[0].Kind != gate.TokANY || len(rest) > 1) ||
-		len(words) < len(prefix) || exact && len(a.Tokens) != len(prefix) {
-		return false
-	}
-	for i, t := range prefix {
-		if !gate.MatchTok(i, t.Text, words[i].Text, words[0].Text) {
-			return false
-		}
-	}
-	return true
-}
+func shadows(stricter, r gate.Rule) bool { return stricter.Covers(r) || stricter.Key() == r.Key() }
 
-func lintOverrides(cfg, global *gate.Config, add func(r gate.Rule, lvl level, msg string)) {
-	for _, o := range cfg.SortedOverrides() {
-		add(o.By[0], levelNote, gate.OverrideNote(o.Global))
+func lintOverrides(tier, global *gate.Tier, add func(r gate.Rule, lvl level, msg string)) {
+	for _, o := range tier.SortedOverrides() {
+		add(o.By[0], levelNote, overrideNote(o.Global))
 	}
-	for _, r := range slices.Concat(cfg.Rules[gate.VerbAsk], cfg.Rules[gate.VerbAllow]) {
-		if g := blockingRule(cfg, global, r); g != nil {
+	for _, r := range slices.Concat(tier.Rules[gate.VerbAsk], tier.Rules[gate.VerbAllow]) {
+		if g := blockingRule(tier, global, r); g != nil {
 			add(r, levelWarn, fmt.Sprintf("%s rule has no effect: it doesn't override the stricter global rule %q: %s", r.Action, g.Text, r.Raw))
 		}
 	}
 }
 
-func blockingRule(cfg, global *gate.Config, r gate.Rule) *gate.Rule {
+func blockingRule(tier, global *gate.Tier, r gate.Rule) *gate.Rule {
 	for _, g := range slices.Concat(global.Rules[gate.VerbDeny], global.Rules[gate.VerbAsk]) {
-		lifted := slices.ContainsFunc(cfg.Overrides[gate.OverrideID(g)].By, func(e gate.Rule) bool { return overlaps(e, r) })
-		blocks := gate.Covers(g, r) || denyShadows(r, g) || g.Key() == r.Key()
-		if blocks && !lifted && gate.Strictness[g.Action] > gate.Strictness[r.Action] {
+		lifted := slices.ContainsFunc(tier.OverridersOf(g), func(e gate.Rule) bool { return e.Overlaps(r) })
+		if shadows(g, r) && !lifted && gate.Stricter(g.Action, r.Action) {
 			return &g
 		}
 	}

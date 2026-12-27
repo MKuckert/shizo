@@ -88,9 +88,9 @@ func commandFromArgs(raw json.RawMessage) (string, error) {
 
 func (copilotHarness) Handles(in hookInput) bool { return isBashTool(in.ToolName) }
 
-func (copilotHarness) Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int {
+func (copilotHarness) Emit(w io.Writer, in hookInput, p *gate.Policy, outcome gate.Outcome) int {
 	// Empty output defers to Copilot's own permission flow (docs/COPILOT.md).
-	if defers(cfg, outcome) || outcome.Kind == gate.KindUndecided && !isBashTool(in.ToolName) {
+	if defers(p, outcome) || outcome.Kind == gate.KindUndecided && !isBashTool(in.ToolName) {
 		return 0
 	}
 	if outcome.Kind == gate.KindAllow {

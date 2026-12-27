@@ -286,10 +286,16 @@ diagrams, an arrow means "uses":
   `shizo test` reads the same payloads and prints the same log lines, and `info` and
   `selfcheck` look up the same log directory.
 - **A decision is made in one place.** `gate.Decide` answers for the hook, for
-  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision.
-- **Tooling works on parsed rules.** `add`, `edit --merge`, and `validate` use the parser
-  and the matching of the hook, so what they show is what the hook does. The price is
-  that `gate` exports the parts of a rule, not only the decision.
+  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision,
+  and an outcome that was never set reaches them as a deny.
+- **`gate` tells a tier from a policy.** A `Tier` is one parsed file: what `validate`
+  checks and `attest` records. `Merge` puts the global and the project tier together into
+  a `Policy`, and only a `Policy` can decide.
+- **Tooling asks `gate` about rules and words the answers itself.** `add`, `edit --merge`,
+  and `validate` use the parser of the hook, and `gate` answers whether one rule covers,
+  overlaps, or overrides another, because that depends on how tokens match. So what they
+  show is what the hook does. Which of it is worth a warning, a note, or a menu entry is
+  up to `src`, outside the code that needs the closest review.
 
 Within `gate`, `policy.go` puts the steps of the [evaluation](EVALUATION.md) together:
 

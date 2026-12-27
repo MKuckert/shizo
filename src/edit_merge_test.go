@@ -57,9 +57,9 @@ func (f *fixture) holds(global bool, want string) {
 
 func (f *fixture) attested(global bool) {
 	f.Helper()
-	cfg, err := f.tier(global).Read()
+	tier, err := f.tier(global).Read()
 	if err == nil {
-		err = gate.CheckRecord(cfg, f.record(global), os.Getenv("PATH"))
+		err = gate.CheckRecord(tier, f.record(global))
 	}
 	if err != nil {
 		f.Errorf("not attested: %s", err)
@@ -104,7 +104,7 @@ func TestRunEditMerge(t *testing.T) {
 			if c.tier != "" {
 				f.WriteTier(false, c.tier)
 			}
-			before, _ := gate.ReadAttestRecord(f.tier(false).RecordPath())
+			before, _ := f.tier(false).Record()
 			f.merge(0, "", "", c.draft, c.answer, nil)
 			_, diff, _ := strings.Cut(f.out, "+++ merged project tier "+f.tier(false).Path+"\n")
 			diff, _, _ = strings.Cut(diff, "\nWrite and attest")
@@ -113,7 +113,7 @@ func TestRunEditMerge(t *testing.T) {
 			}
 			f.holds(false, c.want)
 			if strings.Contains(f.out, "declined") {
-				if after, _ := gate.ReadAttestRecord(f.tier(false).RecordPath()); !reflect.DeepEqual(before, after) {
+				if after, _ := f.tier(false).Record(); !reflect.DeepEqual(before, after) {
 					t.Error("declining changed the record")
 				}
 				return
@@ -215,6 +215,7 @@ func TestRunEditMergeRefuses(t *testing.T) {
 		{name: "directive in a global draft", draft: "stdin allow\n", args: []string{"--global"}, wantErr: "draft line 1"},
 		{name: "malformed draft", tier: "allow ls\n", draft: "ask 'a\n", wantErr: "draft line 1"},
 		{name: "malformed tier", tier: "allow ls\nbogus\n", draft: "ask a\n", wantErr: "has errors"},
+		{name: "tier gets too large", tier: "allow ls\n#" + strings.Repeat("x", 256<<10-12) + "\n", draft: "ask a\n", wantErr: "the merged tier has errors; nothing written"},
 		{name: "missing global tier", draft: "ask a\n", args: []string{"--global"}, wantErr: "no global tier",
 			setup: func(f *fixture) { os.Remove(f.tier(true).Path) }},
 		{name: "linked tier", draft: "ask a\n", wantErr: "not a regular file",

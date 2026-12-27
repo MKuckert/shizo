@@ -19,7 +19,7 @@ type Harness interface {
 	// to the session directory (docs/ARCHITECTURE.md "Assumptions").
 	ProjectDir(in hookInput, env hookEnv) string
 	Handles(in hookInput) bool
-	Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int
+	Emit(w io.Writer, in hookInput, p *gate.Policy, outcome gate.Outcome) int
 }
 
 var harnesses = map[string]Harness{
@@ -60,7 +60,7 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 	}
 
 	projectDir := h.ProjectDir(in, currentHookEnv())
-	cfg := gate.LoadPolicy(root, projectDir)
+	policy := gate.LoadPolicy(root, projectDir)
 
 	var outcome gate.Outcome
 	var logs []gate.CmdLog
@@ -70,11 +70,11 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 	case !h.Handles(in):
 		outcome = gate.Outcome{Kind: gate.KindUndecided, Reason: "no shizo policy for tool: " + in.ToolName}
 	default:
-		outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, cfg, gate.CurrentEnviron())
+		outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, policy, gate.CurrentEnviron())
 	}
 
-	logDecision(in, projectDir, outcome, logs, cfg.IgnoredTexts())
-	return h.Emit(stdout, in, cfg, outcome)
+	logDecision(in, projectDir, outcome, logs, policy.Ignored)
+	return h.Emit(stdout, in, policy, outcome)
 }
 
 // A harness may let the tool call proceed on a deny without a reason
@@ -91,8 +91,8 @@ func denyReason(o gate.Outcome, noAsk string) string {
 	return o.Reason
 }
 
-func defers(cfg *gate.Config, o gate.Outcome) bool {
-	return cfg != nil && cfg.ReturnMode == "automode" && o.Kind == gate.KindUndecided
+func defers(p *gate.Policy, o gate.Outcome) bool {
+	return p != nil && p.ReturnMode == "automode" && o.Kind == gate.KindUndecided
 }
 
 func emitJSON(w io.Writer, v any) {

@@ -62,20 +62,22 @@ func runAttest(c *cli, args []string) int {
 }
 
 func (c *cli) attest(tier gate.TierFile) error {
-	cfg, err := tier.Read()
+	parsed, err := tier.Read()
 	if err != nil {
 		return err
 	}
-	return c.attestParsed(tier, cfg)
+	return c.attestParsed(tier, parsed)
 }
 
-func (c *cli) attestParsed(tier gate.TierFile, cfg *gate.Config) error {
-	if err := tier.Attest(cfg); err != nil {
+func (c *cli) attestParsed(tier gate.TierFile, parsed *gate.Tier) error {
+	if err := tier.Attest(parsed); err != nil {
 		return err
 	}
-	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", cfg.Tier(), tier.Path, tier.RecordPath())))
-	for _, o := range cfg.SortedOverrides() {
-		fmt.Fprintln(c.stdout, escapeHidden(gate.OverrideNote(o.Global)))
+	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", parsed.Name(), tier.Path, tier.RecordPath())))
+	for _, o := range parsed.SortedOverrides() {
+		fmt.Fprintln(c.stdout, escapeHidden(overrideNote(o.Global)))
 	}
 	return nil
 }
+
+func overrideNote(global gate.Rule) string { return "overrides global: " + global.String() }

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -210,10 +209,19 @@ func TestRunAddRefuses(t *testing.T) {
 	}
 }
 
-func TestRunAddWarnsRoot(t *testing.T) {
+func TestRunAddInRootDirectory(t *testing.T) {
 	f := newAdd(t, "", "")
-	testenv.Swap(t, &gate.Euid, func() int { return 0 })
-	f.add(0, "every command stays denied until this is fixed: sandbox nono requires a non-root user", io.EOF,
+	t.Chdir("/")
+	f.add(0, "", io.EOF, []string{"--allow", "--exact", f.Bin + "/git push"}, "n\n")
+	if !strings.Contains(f.out, "note: the command is inside this project") {
+		t.Errorf("no note: %s", f.out)
+	}
+}
+
+func TestRunAddWarnsUnusableGlobal(t *testing.T) {
+	f := newAdd(t, "", "")
+	f.TamperRecord(f.tier(true).RecordPath(), "rules-hash", "x")
+	f.add(0, "every command stays denied until this is fixed: global rules changed since attestation", io.EOF,
 		[]string{"--allow", "--exact", "git push"}, "\n")
 }
 

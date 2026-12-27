@@ -13,7 +13,7 @@ import (
 
 func (f *fixture) record(global bool) AttestRecord {
 	f.Helper()
-	rec, err := ReadAttestRecord(f.tier(global).RecordPath())
+	rec, err := readAttestRecord(f.tier(global).RecordPath())
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestAttestRecordRoundTrip(t *testing.T) {
 	if err := writeAttestRecord(path, AttestRecord{fields, []string{"allow git status ANY"}}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ReadAttestRecord(path)
+	got, err := readAttestRecord(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestAttestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLoadConfigNeedsAttestation(t *testing.T) {
+func TestLoadPolicyNeedsAttestation(t *testing.T) {
 	const global = "project-trust under-cwd\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY reason \"ask first\"\n"
 	const project = "deny git push ANY\nask rm ANY reason \"check the path\"\n"
 	const globalChanged, projectChanged = "global rules changed", "project rules changed"
@@ -158,6 +158,33 @@ func TestLoadPolicyInSandboxNeedsReadOnlyStore(t *testing.T) {
 	f.loads()
 }
 
+func TestCheckInstalledGlobal(t *testing.T) {
+	const nono = "sandbox nono\nallow ls\n"
+	for _, c := range []struct {
+		name, attested, installed string
+		euid                      int
+		want                      string
+	}{
+		{"attested", nono, "", 1000, ""},
+		{"root", nono, "", 0, "sandbox nono requires a non-root user"},
+		{"changed", nono, nono + "allow cat\n", 1000, "global rules changed since attestation"},
+		{"never attested", "", nono, 1000, "global rules not attested"},
+		{"missing", "", "", 1000, "global rules unreadable"},
+		{"malformed", nono, "bogus\n", 1000, "global rules failed to normalize"},
+		{"no sandbox", "", "sandbox dangerously-none\n", 0, ""},
+	} {
+		f := newFixture(t).install(c.attested, "")
+		if c.installed != "" {
+			f.WriteTier(true, c.installed)
+		}
+		testenv.Swap(t, &euid, func() int { return c.euid })
+		err := CheckInstalledGlobal()
+		if (err == nil) != (c.want == "") || err != nil && !strings.HasPrefix(err.Error(), c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
 func TestReadGlobalAttestation(t *testing.T) {
 	f := newFixture(t)
 	fails := func(want string) {
@@ -172,9 +199,9 @@ func TestReadGlobalAttestation(t *testing.T) {
 	f.WriteTier(true, "sandbox nono\nallow git status\n")
 	fails("run `shizo attest --global`")
 	f.attest(true)
-	cfg, rec, err := ReadGlobalAttestation()
-	if err != nil || len(cfg.Rules[VerbAllow]) != 1 || !rec.Intact() {
-		t.Fatalf("got %+v, %+v, %v", cfg, rec, err)
+	tier, rec, err := ReadGlobalAttestation()
+	if err != nil || len(tier.Rules[VerbAllow]) != 1 || !rec.Intact() {
+		t.Fatalf("got %+v, %+v, %v", tier, rec, err)
 	}
 	f.TamperRecord(f.tier(true).RecordPath(), "rules", `allow "rm" ANY`)
 	if _, rec, _ := ReadGlobalAttestation(); rec.Intact() {

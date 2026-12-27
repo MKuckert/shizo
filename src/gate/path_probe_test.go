@@ -14,7 +14,7 @@ import (
 
 func probeWithReadOnlyOutside(root string) pathProbe {
 	return newPathProbe(func(dir string) error {
-		if !Within(dir, root) {
+		if !within(dir, root) {
 			return syscall.EACCES
 		}
 		return createProbeFile(dir)

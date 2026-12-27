@@ -65,11 +65,11 @@ func (c *cli) confirmMerge(tier gate.TierFile, draft string) error {
 	if report(c.stdout, validateFile(tier.Path+" (merged)", merged, tier.Scope())) != 0 {
 		return errors.New("the merged tier has errors; nothing written")
 	}
-	cfg, err := gate.ParseTier(merged, tier.Scope())
+	parsed, err := gate.ParseTier(merged, tier.Scope())
 	if err != nil {
 		return err
 	}
-	from, lines, err := changesSinceAttested(tier, cfg)
+	from, lines, err := changesSinceAttested(tier, parsed)
 	if err != nil {
 		return err
 	}
@@ -77,7 +77,7 @@ func (c *cli) confirmMerge(tier gate.TierFile, draft string) error {
 		fmt.Fprintln(c.stdout, "nothing to merge: the tier already has these rules and is attested")
 		return nil
 	}
-	fmt.Fprintf(c.stdout, "\n--- %s\n+++ merged %s tier %s\n", escapeHidden(from), cfg.Tier(), escapeHidden(tier.Path))
+	fmt.Fprintf(c.stdout, "\n--- %s\n+++ merged %s tier %s\n", escapeHidden(from), parsed.Name(), escapeHidden(tier.Path))
 	printDiffLines(c.stdout, newColorer(c.stdout), lines)
 	if len(lines) == 0 {
 		fmt.Fprintln(c.stdout, "(no change: the merge restores the attested rules)")
@@ -97,7 +97,7 @@ func (c *cli) confirmMerge(tier gate.TierFile, draft string) error {
 	if err != nil {
 		return err
 	}
-	if err := c.attestParsed(tier, cfg); err != nil {
+	if err := c.attestParsed(tier, parsed); err != nil {
 		flag := ""
 		if tier.Global {
 			flag = " --global"
@@ -128,21 +128,21 @@ func readSnapshot(path string) (snapshot, error) {
 	return snapshot{true, fi.Mode().Perm(), string(data)}, err
 }
 
-func changesSinceAttested(tier gate.TierFile, cfg *gate.Config) (from string, lines []string, err error) {
-	rec, err := gate.ReadAttestRecord(tier.RecordPath())
+func changesSinceAttested(tier gate.TierFile, parsed *gate.Tier) (from string, lines []string, err error) {
+	rec, err := tier.Record()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		rec, from = gate.AttestRecord{}, "no attestation record for "+cfg.Tier()+" tier"
+		rec, from = gate.AttestRecord{}, "no attestation record for "+parsed.Name()+" tier"
 	case err != nil:
 		return "", nil, err
 	case !rec.Current() || !rec.Intact():
-		rec, from = gate.AttestRecord{}, "no usable attestation record for "+cfg.Tier()+" tier"
+		rec, from = gate.AttestRecord{}, "no usable attestation record for "+parsed.Name()+" tier"
 	default:
-		from = fmt.Sprintf("attested %s tier (%s by %s)", cfg.Tier(), rec.Fields["attested-at"], rec.Fields["attested-by"])
+		from = fmt.Sprintf("attested %s tier (%s by %s)", parsed.Name(), rec.Fields["attested-at"], rec.Fields["attested-by"])
 	}
-	lines = pairLines(diffLines(rec.Rules, cfg.Canonical()))
+	lines = pairLines(diffLines(rec.Rules, parsed.Canonical()))
 	if tier.Global {
-		drift := pathDriftLines(cfg, rec)
+		drift := pathDriftLines(parsed, rec)
 		if rec.Fields == nil && len(drift) > 0 {
 			drift = drift[1:]
 		}

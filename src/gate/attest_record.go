@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func verifyAttestation(global, project *Config, projectPath, root string) error {
+func verifyAttestation(global, project *Tier, projectPath, root string) error {
 	if InSandbox() {
 		if ok, detail := ProbeStoreReadOnly(AttestDirIn(root)); !ok {
 			return errors.New("attestation store is writable in-sandbox: " + detail +
@@ -26,20 +26,37 @@ func verifyAttestation(global, project *Config, projectPath, root string) error 
 	return verifyTier(project, projectAttestPath(root, abs))
 }
 
-func verifyTier(cfg *Config, recordPath string) error {
-	rec, err := ReadAttestRecord(recordPath)
+func verifyTier(tier *Tier, recordPath string) error {
+	rec, err := readAttestRecord(recordPath)
 	if err != nil {
-		return notAttested(cfg, err)
+		return notAttested(tier, err)
 	}
-	return CheckRecord(cfg, rec, os.Getenv("PATH"))
+	return CheckRecord(tier, rec)
 }
 
-func notAttested(cfg *Config, err error) error {
+func CheckRecord(tier *Tier, rec AttestRecord) error {
+	return checkRecord(tier, rec, os.Getenv("PATH"))
+}
+
+func CheckInstalledGlobal() error {
+	global, err := readInstalledGlobal()
+	if err != nil || global.SandboxMode != "nono" {
+		return err
+	}
+	if err := rootBlocksNono(global); err != nil {
+		return err
+	}
+	return verifyTier(global, globalAttestPath(OperatorRoot()))
+}
+
+func (t *Tier) LivePath() string { return normalizedPath(os.Getenv("PATH"), t.Trusted) }
+
+func notAttested(tier *Tier, err error) error {
 	command := "shizo attest"
-	if !cfg.project {
+	if !tier.project {
 		command += " --global"
 	}
-	return fmt.Errorf("%s rules not attested (%w); run `%s`", cfg.Tier(), err, command)
+	return fmt.Errorf("%s rules not attested (%w); run `%s`", tier.Name(), err, command)
 }
 
 func ProbeStoreReadOnly(attestDir string) (ok bool, detail string) {
@@ -51,21 +68,21 @@ func ProbeStoreReadOnly(attestDir string) (ok bool, detail string) {
 		if filepath.Ext(e.Name()) != ".attest" {
 			continue
 		}
-		if TryOverwrite(filepath.Join(attestDir, e.Name())) == nil {
+		if tryOverwrite(filepath.Join(attestDir, e.Name())) == nil {
 			return false, "attestations/ is writable (overwrite succeeded)"
 		}
 		break
 	}
-	if TryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid())), 0) == nil {
+	if tryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid()))) == nil {
 		return false, "attestations/ is writable (create succeeded)"
 	}
-	if TryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid())), 0) == nil {
+	if tryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid()))) == nil {
 		return false, "attestations/ parent is writable (rename attack possible)"
 	}
 	return true, "store is read-only"
 }
 
-func TryOverwrite(path string) error {
+func tryOverwrite(path string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err == nil {
 		f.Close()
@@ -73,8 +90,8 @@ func TryOverwrite(path string) error {
 	return err
 }
 
-func TryCreate(path string, flag int) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|flag, 0o600)
+func tryCreate(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err == nil {
 		f.Close()
 		os.Remove(path)
@@ -111,6 +128,8 @@ func (t TierFile) RecordPath() string {
 	return projectAttestPath(OperatorRoot(), t.Abs)
 }
 
+func (t TierFile) Record() (AttestRecord, error) { return readAttestRecord(t.RecordPath()) }
+
 func (t TierFile) Scope() TierScope {
 	if t.Global {
 		return TierScope{}
@@ -118,7 +137,7 @@ func (t TierFile) Scope() TierScope {
 	return ProjectScope(InstalledGlobal(), t.Abs)
 }
 
-func (t TierFile) Read() (*Config, error) {
+func (t TierFile) Read() (*Tier, error) {
 	data, err := os.ReadFile(t.Path)
 	if err != nil {
 		return nil, fmt.Errorf("unreadable: %s: %w", t.Path, err)
@@ -126,28 +145,28 @@ func (t TierFile) Read() (*Config, error) {
 	return ParseTier(string(data), t.Scope())
 }
 
-func InstalledGlobal() *Config {
+func InstalledGlobal() *Tier {
 	data, _ := os.ReadFile(GlobalRulesPath())
-	if cfg, _ := ParseTier(string(data), TierScope{}); cfg != nil {
-		return cfg
+	if tier, _ := ParseTier(string(data), TierScope{}); tier != nil {
+		return tier
 	}
-	return NewConfig()
+	return newTier()
 }
 
-func (t TierFile) Attest(cfg *Config) error {
+func (t TierFile) Attest(tier *Tier) error {
 	fields := map[string]string{
 		"schema":       attestSchema,
-		"tier":         cfg.Tier(),
+		"tier":         tier.Name(),
 		"norm-version": NormVersion,
 		"rules-path":   t.Abs,
-		"rules-hash":   hashCanonical(cfg.Canonical()),
+		"rules-hash":   hashCanonical(tier.Canonical()),
 		"attested-at":  time.Now().UTC().Format(time.RFC3339),
 		"attested-by":  attestedBy(),
 	}
 	if t.Global {
-		fields["normalized-path"] = NormalizedPath(os.Getenv("PATH"), cfg.Trusted)
+		fields["normalized-path"] = tier.LivePath()
 	}
-	return writeAttestRecord(t.RecordPath(), AttestRecord{fields, cfg.Canonical()})
+	return writeAttestRecord(t.RecordPath(), AttestRecord{fields, tier.Canonical()})
 }
 
 func attestedBy() string {
@@ -180,7 +199,7 @@ func writeAttestRecord(path string, rec AttestRecord) error {
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
-func ReadAttestRecord(path string) (AttestRecord, error) {
+func readAttestRecord(path string) (AttestRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return AttestRecord{}, err
@@ -188,18 +207,26 @@ func ReadAttestRecord(path string) (AttestRecord, error) {
 	return parseAttestRecord(string(data)), nil
 }
 
-func ReadGlobalAttestation() (*Config, AttestRecord, error) {
+func readInstalledGlobal() (*Tier, error) {
 	data, err := os.ReadFile(GlobalRulesPath())
 	if err != nil {
-		return nil, AttestRecord{}, fmt.Errorf("global rules unreadable: %w", err)
+		return nil, fmt.Errorf("global rules unreadable: %w", err)
 	}
-	cfg, err := ParseTier(string(data), TierScope{})
+	tier, err := ParseTier(string(data), TierScope{})
 	if err != nil {
-		return nil, AttestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
+		return nil, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
 	}
-	rec, err := ReadAttestRecord(globalAttestPath(OperatorRoot()))
+	return tier, nil
+}
+
+func ReadGlobalAttestation() (*Tier, AttestRecord, error) {
+	tier, err := readInstalledGlobal()
 	if err != nil {
-		return nil, AttestRecord{}, notAttested(cfg, err)
+		return nil, AttestRecord{}, err
 	}
-	return cfg, rec, nil
+	rec, err := readAttestRecord(globalAttestPath(OperatorRoot()))
+	if err != nil {
+		return nil, AttestRecord{}, notAttested(tier, err)
+	}
+	return tier, rec, nil
 }

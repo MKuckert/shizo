@@ -15,14 +15,14 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{Env: testenv.New(t)}
-	f.env = Environ{path: f.Bin, tmpdirs: []string{"/tmp"}, Sandboxed: true}
+	f.env = Environ{path: f.Bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	return f
 }
 
-func trustGate(gate string) *Config {
-	cfg := NewConfig()
-	cfg.projectTrust = gate
-	return cfg
+func trustGate(gate string) *Tier {
+	tier := newTier()
+	tier.projectTrust = gate
+	return tier
 }
 
 func (f *fixture) tier(global bool) TierFile {
@@ -37,9 +37,9 @@ func (f *fixture) tier(global bool) TierFile {
 func (f *fixture) attest(global bool) {
 	f.Helper()
 	tier := f.tier(global)
-	cfg, err := tier.Read()
+	parsed, err := tier.Read()
 	if err == nil {
-		err = tier.Attest(cfg)
+		err = tier.Attest(parsed)
 	}
 	if err != nil {
 		f.Fatal(err)
@@ -57,23 +57,23 @@ func (f *fixture) install(global, project string) *fixture {
 	return f
 }
 
-func (f *fixture) load() *Config {
+func (f *fixture) load() *Policy {
 	return LoadPolicy(f.Root, f.Proj)
 }
 
-func (f *fixture) loads() *Config {
+func (f *fixture) loads() *Policy {
 	f.Helper()
-	cfg := f.load()
-	if cfg.denyAll {
-		f.Fatal(cfg.denyReason)
+	policy := f.load()
+	if policy.denyAll {
+		f.Fatal(policy.denyReason)
 	}
-	return cfg
+	return policy
 }
 
 func (f *fixture) denies(reason string) {
 	f.Helper()
-	if cfg := f.load(); !cfg.denyAll || !strings.Contains(cfg.denyReason, reason) {
-		f.Errorf("denyAll = %v (%s), want %q", cfg.denyAll, cfg.denyReason, reason)
+	if policy := f.load(); !policy.denyAll || !strings.Contains(policy.denyReason, reason) {
+		f.Errorf("denyAll = %v (%s), want %q", policy.denyAll, policy.denyReason, reason)
 	}
 }
 
@@ -84,9 +84,9 @@ func (f *fixture) decides(want OutcomeKind, commands ...string) {
 
 func (f *fixture) decidesBecause(want OutcomeKind, reason string, commands ...string) {
 	f.Helper()
-	cfg := f.loads()
+	policy := f.loads()
 	for _, c := range commands {
-		if got, _ := Decide(f.Expand(c), f.Proj, cfg, f.env); got.Kind != want || got.Reason == "" || !strings.Contains(got.Reason, reason) {
+		if got, _ := Decide(f.Expand(c), f.Proj, policy, f.env); got.Kind != want || got.Reason == "" || !strings.Contains(got.Reason, reason) {
 			f.Errorf("%q: got %s (%s), want %s (%s)", c, got.Kind, got.Reason, want, reason)
 		}
 	}

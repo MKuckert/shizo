@@ -19,7 +19,7 @@ func newHook(t *testing.T, global, project string) *fixture {
 	// Root bypasses file permissions, so chmod can't simulate a read-only
 	// attestation store (docs/ARCHITECTURE.md "Residual risks").
 	sandbox, capFile := "nono", "/tmp/fake-cap"
-	if gate.Euid() == 0 {
+	if os.Geteuid() == 0 {
 		sandbox, capFile = "dangerously-none", ""
 	}
 	f := newFixture(t).install("sandbox "+sandbox+"\ntrust $BIN\n"+global, project)
@@ -91,10 +91,10 @@ const (
 // without updatedInput (docs/CODEX.md "Decisions"). Copilot merges the stdout
 // JSON with the exit-2 deny, so the reason survives (docs/COPILOT.md "Decisions").
 func TestEmit(t *testing.T) {
-	decision, automode := &gate.Config{ReturnMode: "decision"}, &gate.Config{ReturnMode: "automode"}
+	decision, automode := &gate.Policy{ReturnMode: "decision"}, &gate.Policy{ReturnMode: "automode"}
 	for _, c := range []struct {
 		h       Harness
-		cfg     *gate.Config
+		policy  *gate.Policy
 		tool    string
 		outcome gate.Outcome
 		want    answer
@@ -132,12 +132,12 @@ func TestEmit(t *testing.T) {
 		in := hookInput{ToolName: c.tool}
 		in.ToolInput.Command = "git push"
 		var out bytes.Buffer
-		got := parseAnswer(t, c.h.Emit(&out, in, c.cfg, c.outcome), out.String())
+		got := parseAnswer(t, c.h.Emit(&out, in, c.policy, c.outcome), out.String())
 		if got.decision != "" {
 			got.raw = ""
 		}
 		if !reflect.DeepEqual(got, c.want) {
-			t.Errorf("%T %+v %v:\n got %+v\nwant %+v", c.h, c.cfg, c.outcome, got, c.want)
+			t.Errorf("%T %+v %v:\n got %+v\nwant %+v", c.h, c.policy, c.outcome, got, c.want)
 		}
 	}
 }

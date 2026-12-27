@@ -83,7 +83,7 @@ func TestAssess(t *testing.T) {
 
 func assessed(t *testing.T, global, project, opt string) string {
 	t.Helper()
-	_, onFile, err := parseTiers(global, project, "/p/.shizo")
+	policy, err := parseTiers(global, project, "/p/.shizo")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,9 +91,9 @@ func assessed(t *testing.T, global, project, opt string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := assess(option{rule: l.rule}, onFile)
+	o := assess(option{rule: l.rule}, policy)
 	if o.covered != nil {
-		return "hidden by " + o.covered.tier + ": " + gate.RenderRule(o.covered.Rule)
+		return "hidden by " + describe(*o.covered)
 	}
 	return strings.Join(o.notes, "; ")
 }
@@ -185,17 +185,17 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 		for range rng.IntN(3) {
 			project += opts[rng.IntN(len(opts))].line() + "\n"
 		}
-		before, onFile, err := parseTiers(global, project, "/p/.shizo")
+		before, err := parseTiers(global, project, "/p/.shizo")
 		if err != nil {
 			t.Fatal(err)
 		}
 		for range 6 {
-			o := assess(opts[rng.IntN(len(opts))], onFile)
+			o := assess(opts[rng.IntN(len(opts))], before)
 			merged, err := mergeRules(project, o.line())
 			if err != nil {
 				t.Fatal(err)
 			}
-			after, _, err := parseTiers(global, merged, "/p/.shizo")
+			after, err := parseTiers(global, merged, "/p/.shizo")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -209,13 +209,16 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 				shown++
 			}
 			for range 12 {
-				head, open, flag := gate.RuleShape(o.rule)
-				cmd := slices.Clone(head)
-				if open {
-					cmd = append(cmd, some(2)...)
+				var cmd []string
+				for _, tok := range o.rule.Tokens {
+					if tok.Kind == gate.TokenLiteral {
+						cmd = append(cmd, tok.Text)
+					} else {
+						cmd = append(cmd, some(2)...)
+					}
 				}
-				if flag != "" {
-					cmd = append(cmd, pick([]string{flag, flag + "=1"}))
+				if o.mode == modeHAS {
+					cmd[len(cmd)-1] += pick([]string{"", "=1"})
 					cmd = append(cmd, some(1)...)
 				}
 				if cmd[0] == "git" {
@@ -229,7 +232,7 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 				is, logs := gate.Decide(line, "/p", after, env)
 				if o.covered != nil && was.Kind != is.Kind {
 					t.Fatalf("%q is hidden because of %q, but turns %q from %s to %s\nglobal:\n%s\nproject:\n%s",
-						o.line(), gate.RenderRule(o.covered.Rule), line, was.Kind, is.Kind, global, project)
+						o.line(), describe(*o.covered), line, was.Kind, is.Kind, global, project)
 				}
 				if o.covered == nil && o.rule.Action != "deny" && is.Kind == gate.KindDeny &&
 					strings.HasPrefix(is.Reason, "denied by rule") && !strings.Contains(notes, "still denied:") {
