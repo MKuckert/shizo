@@ -81,7 +81,7 @@ func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 	} else {
 		renderTest(c.stdout, outcome, logs)
 	}
-	if outcome.Kind != gate.KindDeny {
+	if !outcome.Kind.Denies() {
 		return 0
 	}
 	if strings.HasPrefix(outcome.Reason, "sandbox gate:") {

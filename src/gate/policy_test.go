@@ -477,8 +477,8 @@ func TestUnsetOrUnknownKindDenies(t *testing.T) {
 	for kind, want := range map[OutcomeKind]string{
 		KindDeny: "deny", KindAsk: "ask", KindUndecided: "ask", KindAllow: "allow", KindAllow + 1: "deny", -1: "deny",
 	} {
-		if kind.String() != want {
-			t.Errorf("kind %d is %q, want %q", int(kind), kind, want)
+		if kind.String() != want || kind.Denies() != (want == "deny") {
+			t.Errorf("kind %d is %q, denies = %v, want %q", int(kind), kind, kind.Denies(), want)
 		}
 	}
 }

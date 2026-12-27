@@ -28,6 +28,8 @@ func (k OutcomeKind) String() string {
 	return VerbDeny
 }
 
+func (k OutcomeKind) Denies() bool { return k.String() == VerbDeny }
+
 func (k OutcomeKind) MarshalText() ([]byte, error) { return []byte(k.String()), nil }
 
 type Outcome struct {
