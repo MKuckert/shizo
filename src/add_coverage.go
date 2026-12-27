@@ -25,7 +25,7 @@ func assess(o option, p *gate.Policy) option {
 		if !slices.ContainsFunc(r.OverriddenBy, func(e gate.Rule) bool { return e.Covers(o.rule) }) {
 			raise(r.Action)
 		}
-		notes = append(notes, gate.OverrideNote(r))
+		notes = append(notes, overrideNote(r))
 	}
 	if o.covered = coveringRule(o.rule, need, kept); o.covered != nil {
 		return o

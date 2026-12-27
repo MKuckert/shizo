@@ -75,7 +75,9 @@ func (c *cli) attestParsed(tier gate.TierFile, parsed *gate.Tier) error {
 	}
 	fmt.Fprintln(c.stdout, newColorer(c.stdout).success(fmt.Sprintf("attested %s tier %s -> %s", parsed.Name(), tier.Path, tier.RecordPath())))
 	for _, o := range parsed.SortedOverrides() {
-		fmt.Fprintln(c.stdout, escapeHidden(gate.OverrideNote(o.Global)))
+		fmt.Fprintln(c.stdout, escapeHidden(overrideNote(o.Global)))
 	}
 	return nil
 }
+
+func overrideNote(global gate.Rule) string { return "overrides global: " + global.String() }

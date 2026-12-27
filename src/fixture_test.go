@@ -33,9 +33,9 @@ func (f *fixture) tier(global bool) gate.TierFile {
 func (f *fixture) attest(global bool) {
 	f.Helper()
 	tier := f.tier(global)
-	cfg, err := tier.Read()
+	parsed, err := tier.Read()
 	if err == nil {
-		err = tier.Attest(cfg)
+		err = tier.Attest(parsed)
 	}
 	if err != nil {
 		f.Fatal(err)
@@ -55,8 +55,8 @@ func (f *fixture) install(global, project string) *fixture {
 
 func (f *fixture) loads() {
 	f.Helper()
-	cfg := gate.LoadPolicy(f.Root, f.Proj)
-	if got, _ := gate.Decide("echo", f.Proj, cfg, gate.Environ{}.AssumeSandboxed()); got.Kind != gate.KindAllow {
+	policy := gate.LoadPolicy(f.Root, f.Proj)
+	if got, _ := gate.Decide("echo", f.Proj, policy, gate.Environ{}.AssumeSandboxed()); got.Kind != gate.KindAllow {
 		f.Fatal(got.Reason)
 	}
 }

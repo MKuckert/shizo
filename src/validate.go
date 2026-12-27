@@ -135,7 +135,7 @@ func lintRule(r gate.Rule, tier *gate.Tier) []string {
 	}
 	if r.Action != gate.VerbDeny {
 		denies := tier.Rules[gate.VerbDeny]
-		if i := slices.IndexFunc(denies, func(d gate.Rule) bool { return d.Covers(r) }); i >= 0 {
+		if i := slices.IndexFunc(denies, func(d gate.Rule) bool { return shadows(d, r) }); i >= 0 {
 			out = append(out, fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", r.Action, denies[i].Raw, r.Raw))
 		}
 	}
@@ -145,9 +145,11 @@ func lintRule(r gate.Rule, tier *gate.Tier) []string {
 	return out
 }
 
+func shadows(stricter, r gate.Rule) bool { return stricter.Covers(r) || stricter.Key() == r.Key() }
+
 func lintOverrides(tier, global *gate.Tier, add func(r gate.Rule, lvl level, msg string)) {
 	for _, o := range tier.SortedOverrides() {
-		add(o.By[0], levelNote, gate.OverrideNote(o.Global))
+		add(o.By[0], levelNote, overrideNote(o.Global))
 	}
 	for _, r := range slices.Concat(tier.Rules[gate.VerbAsk], tier.Rules[gate.VerbAllow]) {
 		if g := blockingRule(tier, global, r); g != nil {
@@ -159,7 +161,7 @@ func lintOverrides(tier, global *gate.Tier, add func(r gate.Rule, lvl level, msg
 func blockingRule(tier, global *gate.Tier, r gate.Rule) *gate.Rule {
 	for _, g := range slices.Concat(global.Rules[gate.VerbDeny], global.Rules[gate.VerbAsk]) {
 		lifted := slices.ContainsFunc(tier.OverridersOf(g), func(e gate.Rule) bool { return e.Overlaps(r) })
-		if g.Covers(r) && !lifted && gate.Stricter(g.Action, r.Action) {
+		if shadows(g, r) && !lifted && gate.Stricter(g.Action, r.Action) {
 			return &g
 		}
 	}

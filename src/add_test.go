@@ -209,6 +209,15 @@ func TestRunAddRefuses(t *testing.T) {
 	}
 }
 
+func TestRunAddInRootDirectory(t *testing.T) {
+	f := newAdd(t, "", "")
+	t.Chdir("/")
+	f.add(0, "", io.EOF, []string{"--allow", "--exact", f.Bin + "/git push"}, "n\n")
+	if !strings.Contains(f.out, "note: the command is inside this project") {
+		t.Errorf("no note: %s", f.out)
+	}
+}
+
 func TestRunAddWarnsUnusableGlobal(t *testing.T) {
 	f := newAdd(t, "", "")
 	f.TamperRecord(f.tier(true).RecordPath(), "rules-hash", "x")

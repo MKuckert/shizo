@@ -169,6 +169,8 @@ func TestCheckInstalledGlobal(t *testing.T) {
 		{"root", nono, "", 0, "sandbox nono requires a non-root user"},
 		{"changed", nono, nono + "allow cat\n", 1000, "global rules changed since attestation"},
 		{"never attested", "", nono, 1000, "global rules not attested"},
+		{"missing", "", "", 1000, "global rules unreadable"},
+		{"malformed", nono, "bogus\n", 1000, "global rules failed to normalize"},
 		{"no sandbox", "", "sandbox dangerously-none\n", 0, ""},
 	} {
 		f := newFixture(t).install(c.attested, "")
@@ -197,9 +199,9 @@ func TestReadGlobalAttestation(t *testing.T) {
 	f.WriteTier(true, "sandbox nono\nallow git status\n")
 	fails("run `shizo attest --global`")
 	f.attest(true)
-	cfg, rec, err := ReadGlobalAttestation()
-	if err != nil || len(cfg.Rules[VerbAllow]) != 1 || !rec.Intact() {
-		t.Fatalf("got %+v, %+v, %v", cfg, rec, err)
+	tier, rec, err := ReadGlobalAttestation()
+	if err != nil || len(tier.Rules[VerbAllow]) != 1 || !rec.Intact() {
+		t.Fatalf("got %+v, %+v, %v", tier, rec, err)
 	}
 	f.TamperRecord(f.tier(true).RecordPath(), "rules", `allow "rm" ANY`)
 	if _, rec, _ := ReadGlobalAttestation(); rec.Intact() {

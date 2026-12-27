@@ -93,7 +93,7 @@ In `src/gate/`:
 
 | File            | Responsibility                                             |
 | --------------- | ---------------------------------------------------------- |
-| `policy.go` | `Decide()` — the §2 evaluation pipeline, aggregates outcomes |
+| `policy.go` | `Decide()` — the §2 evaluation pipeline, aggregates outcomes; `BestCase()` — what rules could change about a command |
 | `rules.go`      | load/parse global + project rules into a `Tier` each and merge them into a `Policy`; denies all on any load or attestation failure |
 | `match.go` | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
 | `override.go`   | pure comparison of two rules: which covers, overlaps, or is stricter, and which global rules a project rule lifts |

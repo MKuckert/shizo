@@ -39,9 +39,9 @@ func CheckRecord(tier *Tier, rec AttestRecord) error {
 }
 
 func CheckInstalledGlobal() error {
-	global := InstalledGlobal()
-	if global.SandboxMode != "nono" {
-		return nil
+	global, err := readInstalledGlobal()
+	if err != nil || global.SandboxMode != "nono" {
+		return err
 	}
 	if err := rootBlocksNono(global); err != nil {
 		return err
@@ -207,14 +207,22 @@ func readAttestRecord(path string) (AttestRecord, error) {
 	return parseAttestRecord(string(data)), nil
 }
 
-func ReadGlobalAttestation() (*Tier, AttestRecord, error) {
+func readInstalledGlobal() (*Tier, error) {
 	data, err := os.ReadFile(GlobalRulesPath())
 	if err != nil {
-		return nil, AttestRecord{}, fmt.Errorf("global rules unreadable: %w", err)
+		return nil, fmt.Errorf("global rules unreadable: %w", err)
 	}
 	tier, err := ParseTier(string(data), TierScope{})
 	if err != nil {
-		return nil, AttestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
+		return nil, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
+	}
+	return tier, nil
+}
+
+func ReadGlobalAttestation() (*Tier, AttestRecord, error) {
+	tier, err := readInstalledGlobal()
+	if err != nil {
+		return nil, AttestRecord{}, err
 	}
 	rec, err := readAttestRecord(globalAttestPath(OperatorRoot()))
 	if err != nil {

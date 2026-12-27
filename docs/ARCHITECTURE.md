@@ -286,8 +286,8 @@ diagrams, an arrow means "uses":
   `shizo test` reads the same payloads and prints the same log lines, and `info` and
   `selfcheck` look up the same log directory.
 - **A decision is made in one place.** `gate.Decide` answers for the hook, for
-  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision.
-  An outcome that nobody set is a deny.
+  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision,
+  and an outcome that was never set reaches them as a deny.
 - **`gate` tells a tier from a policy.** A `Tier` is one parsed file: what `validate`
   checks and `attest` records. `Merge` puts the global and the project tier together into
   a `Policy`, and only a `Policy` can decide.

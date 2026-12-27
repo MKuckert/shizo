@@ -81,9 +81,9 @@ ignored: trust ''`},
 
 func TestLoadPolicyRelativeProjectPath(t *testing.T) {
 	f := newFixture(t).install("project-trust under-cwd\nsandbox nono\n", "trust bin\n")
-	cfg := loadPolicy(GlobalRulesPath(), ".shizo", f.Root)
-	if want := filepath.Join(f.Proj, "bin"); cfg.denyAll || len(cfg.Trusted) != 1 || cfg.Trusted[0] != want {
-		t.Errorf("trusted = %q (%s), want %s", cfg.Trusted, cfg.denyReason, want)
+	policy := loadPolicy(GlobalRulesPath(), ".shizo", f.Root)
+	if want := filepath.Join(f.Proj, "bin"); policy.denyAll || len(policy.Trusted) != 1 || policy.Trusted[0] != want {
+		t.Errorf("trusted = %q (%s), want %s", policy.Trusted, policy.denyReason, want)
 	}
 }
 
@@ -206,20 +206,20 @@ func TestTrailingComment(t *testing.T) {
 
 func TestProjectTrustRootBaseDir(t *testing.T) {
 	for _, line := range []string{"trust bin", "trust /bin"} {
-		cfg, err := ParseTier(line, TierScope{true, trustGate(gateUnderCwd), "/"})
-		if err != nil || len(cfg.Trusted) != 1 || cfg.Trusted[0] != "/bin" {
-			t.Errorf("%s: %+v (%v), want /bin trusted", line, cfg, err)
+		tier, err := ParseTier(line, TierScope{true, trustGate(gateUnderCwd), "/"})
+		if err != nil || len(tier.Trusted) != 1 || tier.Trusted[0] != "/bin" {
+			t.Errorf("%s: %+v (%v), want /bin trusted", line, tier, err)
 		}
 	}
 }
 
 func parseRules(t *testing.T, body string) *Tier {
 	t.Helper()
-	cfg, err := ParseTier(body, TierScope{Project: true, Global: newTier()})
+	tier, err := ParseTier(body, TierScope{Project: true, Global: newTier()})
 	if err != nil {
 		t.Fatalf("%q: %s", body, err)
 	}
-	return cfg
+	return tier
 }
 
 func TestRuleReason(t *testing.T) {
@@ -240,8 +240,8 @@ func TestRuleReason(t *testing.T) {
 		{`deny tool --reason x`, `deny tool --reason x`, ``, 3},
 	}
 	for _, c := range cases {
-		cfg := parseRules(t, c.line)
-		r := append(cfg.Rules[VerbDeny], cfg.Rules[VerbAsk]...)[0]
+		tier := parseRules(t, c.line)
+		r := append(tier.Rules[VerbDeny], tier.Rules[VerbAsk]...)[0]
 		if r.Raw != c.line || r.Text != c.text || r.Reason != c.reason || len(r.Tokens) != c.tokens {
 			t.Errorf("%q: text %q, reason %q, %d tokens; want %q, %q, %d", c.line, r.Text, r.Reason, len(r.Tokens), c.text, c.reason, c.tokens)
 		}
@@ -270,12 +270,12 @@ func TestBadReasonDenyAll(t *testing.T) {
 }
 
 func TestReasonWordInDirective(t *testing.T) {
-	cfg, err := ParseTier("trust reason\n", TierScope{true, trustGate(gateUnderCwd), "/repo"})
+	tier, err := ParseTier("trust reason\n", TierScope{true, trustGate(gateUnderCwd), "/repo"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Trusted) != 1 || cfg.Trusted[0] != "/repo/reason" {
-		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", cfg.Trusted, cfg.Ignored)
+	if len(tier.Trusted) != 1 || tier.Trusted[0] != "/repo/reason" {
+		t.Errorf("trusted = %q, want /repo/reason (ignored: %+v)", tier.Trusted, tier.Ignored)
 	}
 }
 

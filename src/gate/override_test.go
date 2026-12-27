@@ -134,11 +134,11 @@ func TestOverridesInCanonicalForm(t *testing.T) {
 	const project = "allow npm test\nallow git push ANY\nallow STDIN python3 'a b'\n"
 	form := func(global string) []string {
 		t.Helper()
-		cfg, err := ParseTier("sandbox nono\n"+global, TierScope{})
+		parent, err := ParseTier("sandbox nono\n"+global, TierScope{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		own, err := ParseTier(project, ProjectScope(cfg, "/repo/.shizo"))
+		own, err := ParseTier(project, ProjectScope(parent, "/repo/.shizo"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -248,7 +248,7 @@ func TestCovers(t *testing.T) {
 		{"ANY push", "push", false},
 		{"ANY push", "git push ANY", false},
 		{"git ANY push", "git push", true},
-		{"git ANY push", "git ANY push", true},
+		{"git ANY push", "git ANY push", false},
 		{"git ANY push", "git ANY pull", false},
 		{"git push ANY", "git status ANY", false},
 		{"rm", "rm -rf", false},
@@ -326,6 +326,11 @@ func TestPolicyOverrides(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
+}
+
+func TestEmptyFlagIsNeverOverridden(t *testing.T) {
+	f := newOverrides(t, nonoGlobal+"deny git HAS ''\nallow git ANY\n", "allow git HAS ''\n")
+	f.decides(KindDeny, "git log ''")
 }
 
 func TestStricter(t *testing.T) {

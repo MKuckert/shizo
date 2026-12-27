@@ -57,9 +57,9 @@ func (f *fixture) holds(global bool, want string) {
 
 func (f *fixture) attested(global bool) {
 	f.Helper()
-	cfg, err := f.tier(global).Read()
+	tier, err := f.tier(global).Read()
 	if err == nil {
-		err = gate.CheckRecord(cfg, f.record(global))
+		err = gate.CheckRecord(tier, f.record(global))
 	}
 	if err != nil {
 		f.Errorf("not attested: %s", err)

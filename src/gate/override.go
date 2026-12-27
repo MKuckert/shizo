@@ -41,8 +41,6 @@ func (t *Tier) SortedOverrides() []Override {
 	return out
 }
 
-func OverrideNote(global Rule) string { return "overrides global: " + global.String() }
-
 func (r Rule) overrides(global Rule) bool {
 	return Stricter(global.Action, r.Action) && !hasLeadingOrInnerANY(r) && global.Covers(r)
 }
@@ -76,10 +74,7 @@ func hasLeadingOrInnerANY(r Rule) bool {
 
 func (have Rule) Covers(opt Rule) bool {
 	argv, open, flag := opt.shape()
-	switch {
-	case have.Key() == opt.Key():
-		return true
-	case len(argv) == 0:
+	if len(argv) == 0 {
 		return have.matchesEverything() && (opt.StdinOnly || !have.StdinOnly)
 	}
 	last := have.Tokens[len(have.Tokens)-1].Kind
