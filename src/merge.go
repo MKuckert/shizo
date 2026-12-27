@@ -8,29 +8,31 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 type ruleLine struct {
 	text string
 	off  int
-	toks []ruleToken
-	rule rule
+	toks []gate.RuleToken
+	rule gate.Rule
 }
 
 func parseRuleLine(line string) (ruleLine, error) {
 	trimmed := strings.TrimSpace(line)
-	toks, err := parseRuleWords(trimmed)
+	toks, err := gate.ParseRuleWords(trimmed)
 	if err != nil {
 		return ruleLine{}, fmt.Errorf("malformed rule line: %s (%w)", trimmed, err)
 	}
-	if !startsRule(toks) {
+	if !gate.StartsRule(toks) {
 		return ruleLine{}, errors.New("not an allow, ask, or deny rule: " + trimmed)
 	}
-	r, err := buildRule(toks[0].text, toks[1:], trimmed)
+	r, err := gate.BuildRule(toks[0].Text, toks[1:], trimmed)
 	return ruleLine{text: line, off: strings.Index(line, trimmed), toks: toks, rule: r}, err
 }
 
-func (l ruleLine) end() int { return l.off + l.toks[len(l.toks)-1].end }
+func (l ruleLine) end() int { return l.off + l.toks[len(l.toks)-1].End }
 
 func (l ruleLine) source() string { return l.text[l.off:l.end()] }
 
@@ -40,22 +42,22 @@ func (l ruleLine) with(reason string, d ruleLine) (string, error) {
 	t := l.text
 	splice := func(start, end int, s string) { t = t[:l.off+start] + s + t[l.off+end:] }
 	verb, last, reasonWord := l.toks[0], l.toks[len(l.toks)-1], d.toks[len(d.toks)-1]
-	quoted := d.text[d.off+reasonWord.pos : d.off+reasonWord.end]
+	quoted := d.text[d.off+reasonWord.Pos : d.off+reasonWord.End]
 	switch {
-	case reason == l.rule.reason:
+	case reason == l.rule.Reason:
 	case reason == "":
-		splice(l.toks[len(l.toks)-3].end, last.end, "")
-	case l.rule.reason == "":
-		splice(last.end, last.end, " reason "+quoted)
+		splice(l.toks[len(l.toks)-3].End, last.End, "")
+	case l.rule.Reason == "":
+		splice(last.End, last.End, " reason "+quoted)
 	default:
-		splice(last.pos, last.end, quoted)
+		splice(last.Pos, last.End, quoted)
 	}
-	if l.rule.action != d.rule.action {
-		splice(verb.pos, verb.end, d.rule.action)
+	if l.rule.Action != d.rule.Action {
+		splice(verb.Pos, verb.End, d.rule.Action)
 	}
 
 	got, err := parseRuleLine(t)
-	if err != nil || got.rule.key() != d.rule.key() || got.rule.action != d.rule.action || got.rule.reason != reason {
+	if err != nil || got.rule.Key() != d.rule.Key() || got.rule.Action != d.rule.Action || got.rule.Reason != reason {
 		return "", errors.New("cannot change this rule in place, use plain `shizo edit`: " + l.source())
 	}
 	return t, nil
@@ -64,7 +66,7 @@ func (l ruleLine) with(reason string, d ruleLine) (string, error) {
 func parseDraft(draft string) ([]ruleLine, error) {
 	var out []ruleLine
 	for i, line := range strings.Split(draft, "\n") {
-		if skipLine(line) {
+		if gate.SkipLine(line) {
 			continue
 		}
 		l, err := parseRuleLine(line)
@@ -82,19 +84,19 @@ func parseDraft(draft string) ([]ruleLine, error) {
 }
 
 func addToDraft(rules []ruleLine, l ruleLine) ([]ruleLine, error) {
-	if !printable(strings.ReplaceAll(l.source(), "\t", " ")) {
+	if !gate.Printable(strings.ReplaceAll(l.source(), "\t", " ")) {
 		return nil, errors.New("a rule must not contain control or invisible characters: " + l.source())
 	}
-	at := slices.IndexFunc(rules, func(r ruleLine) bool { return r.rule.key() == l.rule.key() })
+	at := slices.IndexFunc(rules, func(r ruleLine) bool { return r.rule.Key() == l.rule.Key() })
 	if at < 0 {
 		return append(rules, l), nil
 	}
 	first := rules[at].rule
 	switch {
-	case first.action != l.rule.action:
-		return nil, fmt.Errorf("the draft gives this rule two verbs, %s and %s: %s", first.action, l.rule.action, l.source())
-	case l.rule.reason == "" || l.rule.reason == first.reason:
-	case first.reason != "":
+	case first.Action != l.rule.Action:
+		return nil, fmt.Errorf("the draft gives this rule two verbs, %s and %s: %s", first.Action, l.rule.Action, l.source())
+	case l.rule.Reason == "" || l.rule.Reason == first.Reason:
+	case first.Reason != "":
 		return nil, errors.New("the draft gives this rule two reasons: " + l.source())
 	default:
 		rules[at] = l
@@ -116,17 +118,17 @@ func mergeRules(tier, draft string) (string, error) {
 		eol = "\r\n"
 	}
 	for _, d := range rules {
-		settled, err := settleLines(known[d.rule.key()], d)
+		settled, err := settleLines(known[d.rule.Key()], d)
 		if err != nil {
 			return "", err
 		}
 		for i, text := range settled {
 			lines[i], dropped[i] = text, text == ""
 		}
-		if len(known[d.rule.key()]) > 0 {
+		if len(known[d.rule.Key()]) > 0 {
 			continue
 		}
-		if got, err := parseRuleLine(d.source()); err != nil || got.rule.key() != d.rule.key() {
+		if got, err := parseRuleLine(d.source()); err != nil || got.rule.Key() != d.rule.Key() {
 			return "", errors.New("cannot add this rule as written, quote its last argument: " + d.source())
 		}
 		added += d.source() + eol
@@ -148,11 +150,11 @@ func mergeRules(tier, draft string) (string, error) {
 func linesByRule(lines []string) map[string]map[int]ruleLine {
 	out := map[string]map[int]ruleLine{}
 	for i, line := range lines {
-		if skipLine(line) {
+		if gate.SkipLine(line) {
 			continue
 		}
 		if l, err := parseRuleLine(line); err == nil {
-			key := l.rule.key()
+			key := l.rule.Key()
 			if out[key] == nil {
 				out[key] = map[int]ruleLine{}
 			}
@@ -164,19 +166,19 @@ func linesByRule(lines []string) map[string]map[int]ruleLine {
 
 func settleLines(have map[int]ruleLine, d ruleLine) (map[int]string, error) {
 	reason := func(l ruleLine) string {
-		if d.rule.action == verbAllow {
+		if d.rule.Action == gate.VerbAllow {
 			return ""
 		}
-		return cmp.Or(d.rule.reason, l.rule.reason)
+		return cmp.Or(d.rule.Reason, l.rule.Reason)
 	}
-	hasVerb := func(l ruleLine) bool { return l.rule.action == d.rule.action }
+	hasVerb := func(l ruleLine) bool { return l.rule.Action == d.rule.Action }
 
 	changed := false
 	keep := map[string]int{}
 	order := slices.Sorted(maps.Keys(have))
 	for _, i := range order {
 		l := have[i]
-		changed = changed || !hasVerb(l) || l.rule.reason != reason(l)
+		changed = changed || !hasVerb(l) || l.rule.Reason != reason(l)
 		if k, ok := keep[reason(l)]; !ok || !hasVerb(have[k]) && hasVerb(l) {
 			keep[reason(l)] = i
 		}

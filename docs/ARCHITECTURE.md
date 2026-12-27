@@ -1,13 +1,14 @@
 # Architecture
 
 shizo is a static policy layer in front of the shell tool of coding agents. This page
-explains the assumptions and decisions behind it, and what it does not protect against.
+explains the assumptions and decisions behind it, what it does not protect against, and
+how the code is divided.
 What happens to a single command is described in [Evaluation](EVALUATION.md);
 [Rules](RULES.md) and the [glossary](GLOSSARY.md) cover the language.
 
 ```text
 Claude Code, pi, OpenCode ─▶ shizo.sh ─┐            ┌─▶ load rules, check attestations
-Codex ─────────────────────────────────┼─▶ adapter ─┼─▶ decide()
+Codex ─────────────────────────────────┼─▶ adapter ─┼─▶ Decide()
 Copilot CLI ───────────────────────────┘     ▲      └─▶ write log
                                              └──────── decision in the harness's format
 ```
@@ -58,7 +59,7 @@ silently drop the project's denies.
 | A project can deny unmatched commands with `default deny` | In an unattended session, an ask waits until someone returns, while a deny lets the agent go on |
 | `deny` is the only value of `default` | `default allow` would allow every trusted program with any arguments, and `default ask` would say nothing new |
 | Under `automode`, only unmatched commands defer | Explicit rules stay authoritative |
-| One adapter per harness around a common `decide()` | Quirks such as an auto-approved ask stay out of the policy |
+| One adapter per harness around a common `Decide()` | Quirks such as an auto-approved ask stay out of the policy |
 | Rules can carry a reason | The agent learns what to do instead of trying variants |
 
 ### Reading commands
@@ -252,3 +253,68 @@ that several rules together do.
 The binary trusts no directory on its own; your rules have to fit your machine. Don't
 trust directories that others can write to, and note that package managers may install
 programs elsewhere than where their links are.
+
+## Packages
+
+The code that decides is a package of its own, `src/gate`. Everything around it, in
+`src`, brings commands in, carries decisions out, or helps the operator. In both
+diagrams, an arrow means "uses":
+
+```text
+                          src/main.go
+                 ┌─────────────┴─────────────┐
+                 ▼                           ▼
+   ┌─ hook ─────────────────┐   ┌─ operator commands ──────────┐
+   │ harness*.go   adapters │   │ add, edit, attest, validate  │
+   │ log.go        log      │◀──│ test, selfcheck, info        │
+   │ paths.go      layout   │   │ install, docs                │
+   └─────────────┬──────────┘   └────────────┬─────────────────┘
+                 └─────────────┬─────────────┘
+                               ▼
+   ┌─ src/gate ──────────────────────────────────────────────────┐
+   │ command + cwd + rules + environment ─▶ decision and reason  │
+   └───────────────────────────┬─────────────────────────────────┘
+                               ▼
+                     mvdan.cc/sh/v3/syntax
+```
+
+- **`gate` uses nothing from `src`.** The compiler rejects an import in that direction,
+  and a test lists every package `gate` may import; `net` and `os/exec` are not among
+  them. The code that decides can be read and tested without the menus and installers
+  around it.
+- **The hook doesn't use the operator commands.** Some of them use the hook's files:
+  `shizo test` reads the same payloads and prints the same log lines, and `info` and
+  `selfcheck` look up the same log directory.
+- **A decision is made in one place.** `gate.Decide` answers for the hook, for
+  `shizo test`, and for the preview of `shizo add`. Adapters only translate that decision.
+- **Tooling works on parsed rules.** `add`, `edit --merge`, and `validate` use the parser
+  and the matching of the hook, so what they show is what the hook does. The price is
+  that `gate` exports the parts of a rule, not only the decision.
+
+Within `gate`, `policy.go` puts the steps of the [evaluation](EVALUATION.md) together:
+
+```text
+                              policy.go
+        ┌────────────────┬────────┴───────┬────────────────┐
+        ▼                ▼                ▼                ▼
+   ┌─ command ───┐  ┌─ program ─────┐  ┌─ tiers ──────────┐  ┌─ rule ───┐
+   │ extract.go  │  │ resolve.go    │  │ rules.go         │  │ match.go │
+   │ boundary.go │◀─│ path_probe.go │◀─│ override.go      │─▶│          │
+   │             │  │ environ.go    │  │ render.go        │  │          │
+   │             │  │               │  │ attest_record.go │  │          │
+   │             │  │               │  │ attest_verify.go │  │          │
+   │             │  │               │  │ paths.go         │  │          │
+   └──────▲──────┘  └───────────────┘  └────────┬─────────┘  └──────────┘
+          └─────────────────────────────────────┘
+```
+
+| Part | Answers | Uses |
+| --- | --- | --- |
+| command | Which programs would Bash start, with which arguments? | only the shell parser |
+| program | Which file is behind a name, and can the agent replace it? | command, for the placeholders of unresolved words and the flags of `test` |
+| rule | Does this rule match these arguments? | nothing |
+| tiers | Which rules apply, and did the operator approve them? | command, to read the words of a rule as Bash would; program, for the trusted `PATH` entries and the sandbox check; rule |
+
+Apart from `paths.go`, the files of the tiers depend on each other in a circle, so they
+stay together: loading the rules checks their attestation, the attestation hashes the
+rules together with the overrides, and the overrides follow from the loaded rules.

@@ -41,9 +41,8 @@ test:
 complexity:
 	go run github.com/uudashr/gocognit/cmd/gocognit@v1.3.0 -over 20 -test=false src tools cmd
 
-# FILES="policy.go match.go" tests only those files.
 mutants:
-	@go run ./tools/mutants src $(FILES)
+	@go run ./tools/mutants $(or $(FILES),src/gate src)
 
 install: build
 	mkdir -p "$(ENGINE)" "$(GLOBAL)" "$(PREFIX)/logs" "$(PREFIX)/attestations"

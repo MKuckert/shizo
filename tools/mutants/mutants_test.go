@@ -58,7 +58,7 @@ func TestRun(t *testing.T) {
 	check := func(want string, only ...string) {
 		t.Helper()
 		var out strings.Builder
-		if err := run(dir, only, &out); err != nil || out.String() != want {
+		if err := runPackage(dir, only, &out); err != nil || out.String() != want {
 			t.Errorf("%v: %v, got\n%s\nwant\n%s", only, err, out.String(), want)
 		}
 	}
@@ -70,12 +70,44 @@ func TestRun(t *testing.T) {
 		t.Errorf("the source changed:\n%s", got)
 	}
 
-	if err := run(dir, []string{"none.go"}, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "no file none.go") {
+	if err := runPackage(dir, []string{"none.go"}, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "no file none.go") {
 		t.Errorf("unknown file: %v", err)
 	}
 	writeModule(t, dir, map[string]string{"p.go": strings.Replace(source, "10", "0", 1)})
-	if err := run(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "must pass") {
+	if err := runPackage(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "must pass") {
 		t.Errorf("failing tests: %v", err)
+	}
+}
+
+func TestRunReportsEachPackage(t *testing.T) {
+	dir := t.TempDir()
+	for name, limit := range map[string]string{"a": "10", "b": "20"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeModule(t, filepath.Join(dir, name), map[string]string{
+			"p.go":      "package p\n\nfunc small(n int) bool { return n < " + limit + " }\n",
+			"q.go":      "package p\n\nfunc unused(a bool) bool { return a || a }\n",
+			"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestSmall(t *testing.T) {\n\tif !small(1) || small(99) {\n\t\tt.Fail()\n\t}\n}\n",
+		})
+	}
+	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	var out strings.Builder
+	if err := run([]string{a + "/p.go", b + "/", a + "/q.go"}, &out); err != nil {
+		t.Fatal(err)
+	}
+	const summary = "The tests notice 2 of 6 planted bugs. They miss 4:\n"
+	if got := out.String(); strings.Count(got, summary) != 2 || !strings.HasPrefix(got, "## "+a+"\n\n"+summary) || !strings.Contains(got, "\n\n## "+b+"\n\n"+summary) {
+		t.Errorf("got\n%s", got)
+	}
+	for _, paths := range [][]string{{a, a + "/p.go"}, {a + "/p.go", a}} {
+		out.Reset()
+		if err := run(paths, &out); err != nil || !strings.HasPrefix(out.String(), "## "+a+"\n\n"+summary) {
+			t.Errorf("%q must test the whole package: %v\n%s", paths, err, out.String())
+		}
+	}
+	if err := run([]string{a, dir + "/none"}, &out); err == nil || !strings.Contains(err.Error(), "none") {
+		t.Errorf("unknown package: %v", err)
 	}
 }
 
@@ -95,7 +127,7 @@ func TestRunUsesFuzzSeedsAndExamples(t *testing.T) {
 			"func Example_hello() {\n\thello()\n\t// Output: hi\n}\n",
 	})
 	var out strings.Builder
-	if err := run(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 3 of 3 ") {
+	if err := runPackage(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 3 of 3 ") {
 		t.Errorf("%v\n%s", err, out.String())
 	}
 }
@@ -107,7 +139,7 @@ func TestRunForcesConditionsWithoutEvaluating(t *testing.T) {
 		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) {\n\tif f(); calls != 1 {\n\t\tt.Fail()\n\t}\n}\n",
 	})
 	var out strings.Builder
-	if err := run(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 2 of 2 ") {
+	if err := runPackage(dir, nil, &out); err != nil || !strings.HasPrefix(out.String(), "The tests notice 2 of 2 ") {
 		t.Errorf("%v\n%s", err, out.String())
 	}
 }
@@ -119,7 +151,7 @@ func TestRunRejectsTestsThatDependOnEachOther(t *testing.T) {
 		"p_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { prepare() }\n\n" +
 			"func TestB(t *testing.T) {\n\tif !ready {\n\t\tt.Fail()\n\t}\n}\n",
 	})
-	if err := run(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "TestB must also pass on its own") {
+	if err := runPackage(dir, nil, &strings.Builder{}); err == nil || !strings.Contains(err.Error(), "TestB must also pass on its own") {
 		t.Errorf("got %v", err)
 	}
 }

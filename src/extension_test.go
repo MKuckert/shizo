@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 const extensionDriver = `
@@ -87,15 +89,15 @@ type extensionResult struct{ Decisions, Warnings, Prompts []string }
 func (r extensionRun) run(t *testing.T, dir string) (got extensionResult) {
 	t.Helper()
 	node, err := exec.LookPath("node")
-	needs(t, err == nil, "node not found")
+	testenv.Needs(t, err == nil, "node not found")
 	src, file := embeddedOpencodePlugin, "shizo.js"
 	if strings.HasPrefix(r.host, "pi") {
 		src, file = embeddedPiExtension, "shizo.ts"
 	}
 	for name, script := range map[string]string{"shizo.sh": r.wrapper, "shizo": r.bin} {
 		if script != "" {
-			mkExe(t, dir, name)
-			writeFile(t, dir, name, "#!/bin/sh\n"+script+"\n")
+			testenv.WriteExe(t, dir, name)
+			testenv.WriteFile(t, dir, name, "#!/bin/sh\n"+script+"\n")
 		}
 	}
 	rendered, err := renderExtension(src, filepath.Join(dir, "shizo.sh"))
@@ -103,10 +105,10 @@ func (r extensionRun) run(t *testing.T, dir string) (got extensionResult) {
 		t.Fatal(err)
 	}
 	const pkg = "node_modules/@earendil-works/pi-coding-agent/"
-	writeFile(t, dir, file, string(rendered))
-	writeFile(t, dir, "driver.mjs", extensionDriver)
-	writeFile(t, dir, pkg+"package.json", `{"type":"module","exports":"./index.js"}`)
-	writeFile(t, dir, pkg+"index.js", "export const isToolCallEventType = (t, e) => e.toolName === t;\n")
+	testenv.WriteFile(t, dir, file, string(rendered))
+	testenv.WriteFile(t, dir, "driver.mjs", extensionDriver)
+	testenv.WriteFile(t, dir, pkg+"package.json", `{"type":"module","exports":"./index.js"}`)
+	testenv.WriteFile(t, dir, pkg+"index.js", "export const isToolCallEventType = (t, e) => e.toolName === t;\n")
 
 	cmd := exec.Command(node, "driver.mjs", filepath.Join(dir, file), r.host, strconv.Itoa(r.warnings), r.projectDir, r.workdir)
 	cmd.Dir = dir
@@ -118,7 +120,7 @@ func (r extensionRun) run(t *testing.T, dir string) (got extensionResult) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		needs(t, !strings.Contains(stderr.String(), "ERR_UNKNOWN_FILE_EXTENSION"), "this node cannot load TypeScript")
+		testenv.Needs(t, !strings.Contains(stderr.String(), "ERR_UNKNOWN_FILE_EXTENSION"), "this node cannot load TypeScript")
 		t.Fatalf("driver: %v\n%s", err, stderr.String())
 	}
 	if err := json.Unmarshal(out, &got); err != nil {
@@ -193,7 +195,7 @@ func TestExtensionSendsProjectDir(t *testing.T) {
 			extensionRun{host: c.host, projectDir: c.dir, workdir: c.workdir,
 				wrapper: "cat >'" + dir + "/payload'\n" + allowWrapper}.run(t, dir)
 			var got map[string]any
-			if err := json.Unmarshal([]byte(readFile(t, dir+"/payload")), &got); err != nil {
+			if err := json.Unmarshal([]byte(testenv.ReadFile(t, dir+"/payload")), &got); err != nil {
 				t.Fatal(err)
 			}
 			if got["project_dir"] != c.wantProject || (c.wantCwd != "" && got["cwd"] != c.wantCwd) {
@@ -206,7 +208,7 @@ func TestExtensionSendsProjectDir(t *testing.T) {
 func TestExtensionShowsReason(t *testing.T) {
 	path := os.Getenv("PATH")
 	f := newHook(t, "deny git status ANY reason \"use 'git log <ref>' instead\"\nask git push ANY reason \"pushes are reviewed\"\n", "")
-	t.Setenv("PATH", f.bin+":"+path)
+	t.Setenv("PATH", f.Bin+":"+path)
 	const (
 		deny = "denied by rule: deny git status ANY — use 'git log <ref>' instead"
 		ask  = "ask rule: ask git push ANY — pushes are reviewed"
@@ -223,7 +225,7 @@ func TestExtensionShowsReason(t *testing.T) {
 		t.Run(c.host+" "+c.command, func(t *testing.T) {
 			dir := t.TempDir()
 			answer := f.hook(claudeHarness{}, hookPayload(t, c.command, dir, dir))
-			body := writeFile(t, dir, "body", answer.raw)
+			body := testenv.WriteFile(t, dir, "body", answer.raw)
 			got := extensionRun{host: c.host, projectDir: dir,
 				wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(t, dir)
 			if len(got.Decisions) == 0 || !strings.HasPrefix(got.Decisions[0], c.decision) {

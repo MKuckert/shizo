@@ -5,35 +5,25 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"shizo/src/gate"
 )
 
-type cmdLog struct {
-	Argv     []string `json:"argv"`
-	Resolved string   `json:"resolved,omitempty"`
-	Decision string   `json:"decision"`
-	Rule     string   `json:"rule,omitempty"`
-	StdinFed bool     `json:"stdin_fed,omitempty"`
-
-	cmd     extractedCmd
-	kind    OutcomeKind
-	reasons []segmentReason
-}
-
 type logLine struct {
-	Ts         string   `json:"ts"`
-	SessionID  string   `json:"session_id"`
-	Cwd        string   `json:"cwd,omitempty"`
-	ProjectDir string   `json:"project_dir,omitempty"`
-	Command    string   `json:"command"`
-	Commands   []cmdLog `json:"commands"`
-	Decision   string   `json:"decision"`
-	Reason     string   `json:"reason"`
-	Ignored    []string `json:"ignored_directives,omitempty"`
+	Ts         string        `json:"ts"`
+	SessionID  string        `json:"session_id"`
+	Cwd        string        `json:"cwd,omitempty"`
+	ProjectDir string        `json:"project_dir,omitempty"`
+	Command    string        `json:"command"`
+	Commands   []gate.CmdLog `json:"commands"`
+	Decision   string        `json:"decision"`
+	Reason     string        `json:"reason"`
+	Ignored    []string      `json:"ignored_directives,omitempty"`
 }
 
-func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) logLine {
+func newLogLine(in hookInput, projectDir string, outcome gate.Outcome, cmds []gate.CmdLog, ignored []string) logLine {
 	if cmds == nil {
-		cmds = []cmdLog{}
+		cmds = []gate.CmdLog{}
 	}
 	return logLine{
 		Ts:         time.Now().Format(time.RFC3339),
@@ -48,7 +38,7 @@ func newLogLine(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog,
 	}
 }
 
-func logDecision(in hookInput, projectDir string, outcome Outcome, cmds []cmdLog, ignored []string) {
+func logDecision(in hookInput, projectDir string, outcome gate.Outcome, cmds []gate.CmdLog, ignored []string) {
 	if b, err := json.Marshal(newLogLine(in, projectDir, outcome, cmds, ignored)); err == nil {
 		appendLog(logDir(), time.Now().Format("2006-01-02")+".jsonl", append(b, '\n'))
 	}

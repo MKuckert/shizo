@@ -1,4 +1,4 @@
-package main
+package gate
 
 import (
 	"errors"
@@ -8,29 +8,22 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func probeWithReadOnlyOutside(root string) pathProbe {
 	return newPathProbe(func(dir string) error {
-		if !within(dir, root) {
+		if !Within(dir, root) {
 			return syscall.EACCES
 		}
 		return createProbeFile(dir)
 	})
 }
 
-func realTempDir(t *testing.T) string {
-	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return dir
-}
-
 func TestPathProbe(t *testing.T) {
-	needs(t, os.Geteuid() != 0, "root bypasses file permissions")
-	root := realTempDir(t)
+	testenv.NeedsNonRoot(t)
+	root := testenv.RealTempDir(t)
 	at := func(p string) string { return filepath.Join(root, p) }
 
 	for _, dir := range []string{"rw/ro", "ro/dir", "ro/closed/dir", "ro/rw"} {
@@ -123,7 +116,7 @@ func TestPathProbe(t *testing.T) {
 }
 
 func TestPathProbeErrors(t *testing.T) {
-	dir := realTempDir(t)
+	dir := testenv.RealTempDir(t)
 	for _, tc := range []struct {
 		err  error
 		want string
@@ -158,13 +151,13 @@ func TestPathProbeWritableRoot(t *testing.T) {
 		}
 		return syscall.EACCES
 	})
-	if got := probe(realTempDir(t)); got != `"/" is writable` {
+	if got := probe(testenv.RealTempDir(t)); got != `"/" is writable` {
 		t.Errorf("got %q", got)
 	}
 }
 
 func TestPathProbeChecksEachDirectoryOnce(t *testing.T) {
-	root := realTempDir(t)
+	root := testenv.RealTempDir(t)
 	a, b := filepath.Join(root, "a"), filepath.Join(root, "b")
 	for _, dir := range []string{a, b} {
 		if err := os.Mkdir(dir, 0o755); err != nil {

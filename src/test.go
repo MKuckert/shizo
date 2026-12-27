@@ -8,6 +8,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 const testUsage = `usage: shizo test [flags] [COMMAND]
@@ -67,27 +69,27 @@ func runTest(c *cli, args []string) int {
 }
 
 func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
-	cfg := loadPolicy(operatorRoot(), in.ProjectDir.value)
-	env := currentEnviron()
-	env.sandboxed = env.sandboxed || assumeSandboxed
-	outcome, logs := decide(in.ToolInput.Command, in.Cwd, cfg, env)
+	cfg := gate.LoadPolicy(gate.OperatorRoot(), in.ProjectDir.value)
+	env := gate.CurrentEnviron()
+	env.Sandboxed = env.Sandboxed || assumeSandboxed
+	outcome, logs := gate.Decide(in.ToolInput.Command, in.Cwd, cfg, env)
 
 	if asJSON {
 		in.SessionID = ""
-		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, cfg.ignoredTexts()), "", "  ")
+		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, cfg.IgnoredTexts()), "", "  ")
 		fmt.Fprintln(c.stdout, string(b))
 	} else {
 		renderTest(c.stdout, outcome, logs)
 	}
-	if outcome.Kind != kindDeny {
+	if outcome.Kind != gate.KindDeny {
 		return 0
 	}
 	if strings.HasPrefix(outcome.Reason, "sandbox gate:") {
 		fmt.Fprintln(c.stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to acknowledge this reason")
 		if !asJSON {
 			fmt.Fprintln(c.stderr, "      rule matches are evaluated now even if no sandbox is open")
-			env.sandboxed = true
-			outcome, logs = decide(in.ToolInput.Command, in.Cwd, cfg, env)
+			env.Sandboxed = true
+			outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, cfg, env)
 			fmt.Fprintln(c.stdout)
 			renderTest(c.stdout, outcome, logs)
 		}
@@ -102,7 +104,7 @@ func absolute(path string) string {
 	return path
 }
 
-func renderTest(w io.Writer, outcome Outcome, logs []cmdLog) {
+func renderTest(w io.Writer, outcome gate.Outcome, logs []gate.CmdLog) {
 	col := newColorer(w)
 	fmt.Fprintf(w, "decision: %s\nreason:   %s\n", colorDecision(col, outcome.Kind.String()), outcome.Reason)
 	if len(logs) > 0 {

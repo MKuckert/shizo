@@ -4,12 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"shizo/src/gate"
+	"shizo/src/testenv"
 )
 
 func (f *fixture) editor(body string) string {
 	f.Helper()
-	mkExe(f.T, f.root, "editor.sh")
-	return writeFile(f.T, f.root, "editor.sh", "#!/bin/sh\n"+body+"\n")
+	testenv.WriteExe(f.T, f.Root, "editor.sh")
+	return testenv.WriteFile(f.T, f.Root, "editor.sh", "#!/bin/sh\n"+body+"\n")
 }
 
 func TestRunEdit(t *testing.T) {
@@ -28,10 +31,10 @@ func TestRunEdit(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t)
-			f.write(false, tier)
-			f.Setenv("EDITOR", f.editor(f.expand(c.editor))+c.flag)
+			f.WriteTier(false, tier)
+			f.Setenv("EDITOR", f.editor(f.Expand(c.editor))+c.flag)
 			f.run(c.rc, c.out, c.err, "edit")
-			if exists(f.tier(false).recordPath()) != c.attested {
+			if testenv.Exists(f.tier(false).RecordPath()) != c.attested {
 				t.Errorf("attested = %v, want %v", !c.attested, c.attested)
 			}
 			if c.attested {
@@ -43,31 +46,31 @@ func TestRunEdit(t *testing.T) {
 
 func TestRunEditGlobal(t *testing.T) {
 	f := newFixture(t)
-	f.write(true, "sandbox nono\ntrust $BIN\nallow git status ANY\n")
+	f.WriteTier(true, "sandbox nono\ntrust $BIN\nallow git status ANY\n")
 	f.Setenv("VISUAL", f.editor("exit 0"))
 	f.run(0, "attested global tier", "", "edit", "--global")
 	f.loads()
-	if got := f.record(true).fields; got["normalized-path"] != f.bin || got["tier"] != "global" {
+	if got := f.record(true).Fields; got["normalized-path"] != f.Bin || got["tier"] != "global" {
 		t.Errorf("record = %q", got)
 	}
 }
 
 func TestRunEditRefuses(t *testing.T) {
 	f := newFixture(t)
-	f.write(false, "deny git push ANY\n")
+	f.WriteTier(false, "deny git push ANY\n")
 	for _, editor := range []string{"", "   "} {
 		f.Setenv("EDITOR", editor)
 		f.run(1, "", "neither $EDITOR nor $VISUAL", "edit")
 	}
-	f.Setenv("EDITOR", filepath.Join(f.root, "no-such-editor"))
+	f.Setenv("EDITOR", filepath.Join(f.Root, "no-such-editor"))
 	f.run(1, "", "edit:", "edit")
-	f.Setenv("EDITOR", f.editor(`: > "`+f.root+`/editor-ran"`))
+	f.Setenv("EDITOR", f.editor(`: > "`+f.Root+`/editor-ran"`))
 	f.Setenv("NONO_CAP_FILE", "/tmp/fake-cap")
 	f.run(1, "", "must be run outside the sandbox", "edit", "--global")
-	if exists(filepath.Join(f.root, "editor-ran")) {
+	if testenv.Exists(filepath.Join(f.Root, "editor-ran")) {
 		t.Error("editor must not run inside the sandbox")
 	}
-	if _, err := os.Stat(attestDirIn(f.root)); !os.IsNotExist(err) {
+	if _, err := os.Stat(gate.AttestDirIn(f.Root)); !os.IsNotExist(err) {
 		t.Error("a refused edit must not write a record")
 	}
 }

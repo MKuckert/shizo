@@ -3,20 +3,22 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func TestRunInfo(t *testing.T) {
 	f := newFixture(t)
-	swap(t, &installExe, func() (string, error) { return filepath.Join(f.bin, "shizo"), nil })
+	testenv.Swap(t, &installExe, func() (string, error) { return filepath.Join(f.Bin, "shizo"), nil })
 	want := ""
 	for _, c := range []struct{ key, value string }{
-		{"install-root", f.root},
-		{"global-rules-path", f.root + "/global/rules"},
-		{"project-rules-path", f.proj + "/.shizo"},
-		{"attestation-dir", f.root + "/attestations"},
+		{"install-root", f.Root},
+		{"global-rules-path", f.Root + "/global/rules"},
+		{"project-rules-path", f.Proj + "/.shizo"},
+		{"attestation-dir", f.Root + "/attestations"},
 		{"log-dir", logDir()},
-		{"engine-dir", f.bin},
-		{"hook-command", f.bin + "/shizo.sh"},
+		{"engine-dir", f.Bin},
+		{"hook-command", f.Bin + "/shizo.sh"},
 		{"version", version},
 		{"pi-extension-hash", sourceHash(embeddedPiExtension)},
 		{"opencode-plugin-hash", sourceHash(embeddedOpencodePlugin)},

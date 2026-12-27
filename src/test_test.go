@@ -6,12 +6,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func newTest(t *testing.T, global, project string) *fixture {
 	t.Helper()
 	f := newFixture(t).install("sandbox nono\ntrust $BIN\n"+global, project)
-	f.exe("git")
+	f.Exe("git")
 	return f
 }
 
@@ -45,8 +47,8 @@ func TestTest(t *testing.T) {
 func TestTestPicksProjectTier(t *testing.T) {
 	f := newTest(t, "allow git log ANY\n", "deny git log ANY\n")
 	other := t.TempDir()
-	t.Chdir(filepath.Dir(f.proj))
-	src := filepath.Join(filepath.Base(f.proj), "src")
+	t.Chdir(filepath.Dir(f.Proj))
+	src := filepath.Join(filepath.Base(f.Proj), "src")
 
 	const denied = "denied by rule: deny git log ANY"
 	for _, c := range []struct {
@@ -56,15 +58,15 @@ func TestTestPicksProjectTier(t *testing.T) {
 		wantReason  string
 		wantProject string
 	}{
-		{"default is a denied cwd", "", []string{"--cwd", f.proj}, 2, denied, f.proj},
-		{"flag, relative", "", []string{"--project-dir", filepath.Base(f.proj), "--cwd", src}, 2, denied, f.proj},
+		{"default is a denied cwd", "", []string{"--cwd", f.Proj}, 2, denied, f.Proj},
+		{"flag, relative", "", []string{"--project-dir", filepath.Base(f.Proj), "--cwd", src}, 2, denied, f.Proj},
 		{"default is cwd", "", []string{"--cwd", other}, 0, "", other},
-		{"payload over its cwd", `,"project_dir":"` + f.proj + `"`, nil, 2, denied, f.proj},
-		{"payload over --cwd", `,"project_dir":"` + f.proj + `"`, []string{"--cwd", other}, 2, denied, f.proj},
-		{"flag over payload", `,"project_dir":"` + f.proj + `"`, []string{"--project-dir", other}, 0, "", other},
+		{"payload over its cwd", `,"project_dir":"` + f.Proj + `"`, nil, 2, denied, f.Proj},
+		{"payload over --cwd", `,"project_dir":"` + f.Proj + `"`, []string{"--cwd", other}, 2, denied, f.Proj},
+		{"flag over payload", `,"project_dir":"` + f.Proj + `"`, []string{"--project-dir", other}, 0, "", other},
 		{"payload without the field", `,"x":0`, nil, 0, "", other},
 		{"flag empty", "", []string{"--project-dir="}, 2, "project directory is missing", ""},
-		{"flag empty over payload", `,"project_dir":"` + f.proj + `"`, []string{"--project-dir="}, 2, "project directory is missing", ""},
+		{"flag empty over payload", `,"project_dir":"` + f.Proj + `"`, []string{"--project-dir="}, 2, "project directory is missing", ""},
 		{"payload empty", `,"project_dir":""`, nil, 2, "project directory is missing", ""},
 		{"payload relative", `,"project_dir":"x"`, nil, 2, "project directory is missing", "x"},
 	} {
@@ -107,7 +109,7 @@ func TestTestJSON(t *testing.T) {
 	f := newTest(t, "project-trust under-cwd\nallow git status ANY\n", "trust /tmp/evil\nstdin allow\ntrust bin\n")
 	f.run(0, "", "", "test", "--assume-sandboxed", "--json", "git", "status")
 	got := f.logged()
-	if got.Decision != "allow" || got.Command != "git status" || len(got.Commands) != 1 || got.Cwd != f.proj {
+	if got.Decision != "allow" || got.Command != "git status" || len(got.Commands) != 1 || got.Cwd != f.Proj {
 		t.Errorf("unexpected log line: %+v", got)
 	}
 	if want := []string{"trust /tmp/evil", "stdin allow"}; !reflect.DeepEqual(got.Ignored, want) {
@@ -117,6 +119,6 @@ func TestTestJSON(t *testing.T) {
 
 func TestTestRelativeCwdHonorsProjectTrust(t *testing.T) {
 	f := newTest(t, "project-trust under-cwd\nallow dep-cli ANY\n", "trust node_modules/.bin\n")
-	mkExe(t, f.proj, "node_modules/.bin/dep-cli")
+	testenv.WriteExe(t, f.Proj, "node_modules/.bin/dep-cli")
 	f.run(0, "decision: allow", "", "test", "--assume-sandboxed", "--cwd", ".", "node_modules/.bin/dep-cli", "build")
 }

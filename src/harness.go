@@ -5,7 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/user"
+	"path/filepath"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 type Harness interface {
@@ -14,7 +19,7 @@ type Harness interface {
 	// to the session directory (docs/ARCHITECTURE.md "Assumptions").
 	ProjectDir(in hookInput, env hookEnv) string
 	Handles(in hookInput) bool
-	Emit(w io.Writer, in hookInput, cfg *config, outcome Outcome) int
+	Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int
 }
 
 var harnesses = map[string]Harness{
@@ -48,37 +53,37 @@ func runHarness(h Harness, stdin io.Reader, stdout io.Writer) int {
 
 	root := hookRootFn()
 	if root == "" {
-		return h.Emit(stdout, in, nil, Outcome{kindDeny, "cannot determine home directory for rules"})
+		return h.Emit(stdout, in, nil, gate.Outcome{Kind: gate.KindDeny, Reason: "cannot determine home directory for rules"})
 	}
 	if reason := probeLogDir(); reason != "" {
-		return h.Emit(stdout, in, nil, Outcome{kindDeny, reason})
+		return h.Emit(stdout, in, nil, gate.Outcome{Kind: gate.KindDeny, Reason: reason})
 	}
 
 	projectDir := h.ProjectDir(in, currentHookEnv())
-	cfg := loadPolicy(root, projectDir)
+	cfg := gate.LoadPolicy(root, projectDir)
 
-	var outcome Outcome
-	var logs []cmdLog
+	var outcome gate.Outcome
+	var logs []gate.CmdLog
 	switch {
 	case inErr != nil:
-		outcome = Outcome{kindDeny, inErr.Error()}
+		outcome = gate.Outcome{Kind: gate.KindDeny, Reason: inErr.Error()}
 	case !h.Handles(in):
-		outcome = Outcome{kindUndecided, "no shizo policy for tool: " + in.ToolName}
+		outcome = gate.Outcome{Kind: gate.KindUndecided, Reason: "no shizo policy for tool: " + in.ToolName}
 	default:
-		outcome, logs = decide(in.ToolInput.Command, in.Cwd, cfg, currentEnviron())
+		outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, cfg, gate.CurrentEnviron())
 	}
 
-	logDecision(in, projectDir, outcome, logs, cfg.ignoredTexts())
+	logDecision(in, projectDir, outcome, logs, cfg.IgnoredTexts())
 	return h.Emit(stdout, in, cfg, outcome)
 }
 
 // A harness may let the tool call proceed on a deny without a reason
 // (docs/CODEX.md "Decisions").
-func (o Outcome) denyReason(noAsk string) string {
+func denyReason(o gate.Outcome, noAsk string) string {
 	switch {
-	case o.Kind == kindAsk:
+	case o.Kind == gate.KindAsk:
 		return "shizo asks for confirmation, but " + noAsk + " — denied instead: " + o.Reason
-	case o.Kind == kindUndecided:
+	case o.Kind == gate.KindUndecided:
 		return "no allow rule matched, and " + noAsk + " — denied instead: " + o.Reason
 	case strings.TrimSpace(o.Reason) == "":
 		return "denied by shizo"
@@ -86,8 +91,8 @@ func (o Outcome) denyReason(noAsk string) string {
 	return o.Reason
 }
 
-func (cfg *config) defers(o Outcome) bool {
-	return cfg != nil && cfg.returnMode == "automode" && o.Kind == kindUndecided
+func defers(cfg *gate.Config, o gate.Outcome) bool {
+	return cfg != nil && cfg.ReturnMode == "automode" && o.Kind == gate.KindUndecided
 }
 
 func emitJSON(w io.Writer, v any) {
@@ -121,4 +126,24 @@ func probeLogDir() string {
 		return fmt.Sprintf("shizo: log directory %s is not writable, so decisions cannot be logged. Add a nono write grant for it (or fix its permissions). Refusing to run unlogged.", dir)
 	}
 	return ""
+}
+
+var hookRootFn = passwdHookRoot
+
+func passwdHookRoot() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(u.HomeDir, ".shizo")
+}
+
+type hookEnv struct {
+	workingDir       string
+	claudeProjectDir string
+}
+
+func currentHookEnv() hookEnv {
+	wd, _ := os.Getwd()
+	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
 }

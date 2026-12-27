@@ -1,4 +1,4 @@
-package main
+package gate
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-var safeBuiltins = wordSet("cd echo printf pwd true false test [ :")
+var SafeBuiltins = wordSet("cd echo printf pwd true false test [ :")
 
 func wordSet(words string) map[string]bool {
 	set := map[string]bool{}
@@ -63,7 +63,7 @@ func formatAssigns(format string) bool {
 
 // Bash runs its builtin even where a /usr/bin shim exists (`read`, `hash`, …), and
 // `'export' PATH=x` parses as a plain call that still runs the builtin.
-var uncondDeny = wordSet(`
+var UncondDeny = wordSet(`
 	eval exec source . command builtin enable trap xargs env sudo doas su nohup setsid
 	export declare typeset readonly local let
 	read mapfile readarray getopts wait unset set shopt hash alias unalias umask ulimit
@@ -76,7 +76,7 @@ type resolveResult struct {
 }
 
 func resolveCommand(name string, trusted []string, cwd, pathEnv string, probe pathProbe) resolveResult {
-	if safeBuiltins[name] {
+	if SafeBuiltins[name] {
 		return resolveResult{builtin: true}
 	}
 	if name == "" {

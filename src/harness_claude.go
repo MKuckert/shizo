@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
+
+	"shizo/src/gate"
 )
 
 const wrapperDeferSentinel = "defer"
@@ -18,8 +20,8 @@ func (claudeHarness) ProjectDir(in hookInput, env hookEnv) string {
 	return env.claudeProjectDir
 }
 
-func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outcome) int {
-	if cfg.defers(outcome) {
+func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int {
+	if defers(cfg, outcome) {
 		fmt.Fprint(w, wrapperDeferSentinel)
 		return 0
 	}
@@ -30,7 +32,7 @@ func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *config, outcome Outcom
 			"permissionDecisionReason": outcome.Reason,
 		},
 	})
-	if outcome.Kind == kindDeny {
+	if outcome.Kind == gate.KindDeny {
 		return 2
 	}
 	return 0

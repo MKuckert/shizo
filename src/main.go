@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/user"
-	"path/filepath"
 )
 
 func main() {
@@ -27,38 +25,4 @@ func runHook(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "shizo: hook requires a supported event\n\n%s\n", hookUsage)
 	return 2
-}
-
-var hookRootFn = passwdHookRoot
-
-func passwdHookRoot() string {
-	u, err := user.Current()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(u.HomeDir, ".shizo")
-}
-
-type hookEnv struct {
-	workingDir       string
-	claudeProjectDir string
-}
-
-func currentHookEnv() hookEnv {
-	wd, _ := os.Getwd()
-	return hookEnv{workingDir: wd, claudeProjectDir: os.Getenv("CLAUDE_PROJECT_DIR")}
-}
-
-func isSandbox() bool { return os.Getenv("NONO_CAP_FILE") != "" }
-
-func currentEnviron() environ {
-	env := environ{
-		path:      os.Getenv("PATH"),
-		tmpdirs:   []string{"/tmp", os.Getenv("TMPDIR")},
-		sandboxed: isSandbox(),
-	}
-	if env.sandboxed {
-		env.probe = newPathProbe(createProbeFile)
-	}
-	return env
 }

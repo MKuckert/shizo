@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func TestGate(t *testing.T) {
@@ -30,13 +32,13 @@ func TestGate(t *testing.T) {
 		{"unwritable log directory", "printf '%s' '" + answer("allow") + "'", ".shizo", 2, "not writable", false},
 	} {
 		engine, home := t.TempDir(), t.TempDir()
-		gate := writeFile(t, engine, "shizo.sh", string(embeddedWrapper))
+		gate := testenv.WriteFile(t, engine, "shizo.sh", string(embeddedWrapper))
 		if c.stub != "" {
-			mkExe(t, engine, "shizo")
-			writeFile(t, engine, "shizo", "#!/bin/sh\n"+c.stub+"\n")
+			testenv.WriteExe(t, engine, "shizo")
+			testenv.WriteFile(t, engine, "shizo", "#!/bin/sh\n"+c.stub+"\n")
 		}
 		if c.home != "" {
-			writeFile(t, home, c.home, "x")
+			testenv.WriteFile(t, home, c.home, "x")
 		}
 		cmd := exec.Command("/bin/sh", gate)
 		cmd.Env = []string{"HOME=" + home, "PATH=/bin:/usr/bin"}

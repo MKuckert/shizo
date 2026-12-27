@@ -1,5 +1,3 @@
-// Command mutants plants small bugs in a package, one at a time, and lists those
-// its tests do not notice (docs/tooling/CI.md "Mutation testing").
 package main
 
 import (
@@ -24,7 +22,7 @@ const (
 	envMutant = "SHIZO_MUTANT"
 	envHits   = "SHIZO_MUTANT_HITS"
 
-	usage       = "usage: mutants DIR [FILE...]"
+	usage       = "usage: mutants DIR|FILE..."
 	testTimeout = 30 * time.Second
 )
 
@@ -33,13 +31,43 @@ func main() {
 		fmt.Fprintln(os.Stderr, usage)
 		os.Exit(2)
 	}
-	if err := run(os.Args[1], os.Args[2:], os.Stdout); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "mutants:", err)
 		os.Exit(1)
 	}
 }
 
-func run(dir string, only []string, w io.Writer) error {
+func run(paths []string, w io.Writer) error {
+	var dirs, whole []string
+	only := map[string][]string{}
+	for _, path := range paths {
+		dir := filepath.Clean(path)
+		if filepath.Ext(path) == ".go" {
+			dir = filepath.Dir(path)
+			only[dir] = append(only[dir], filepath.Base(path))
+		} else {
+			whole = append(whole, dir)
+		}
+		if !slices.Contains(dirs, dir) {
+			dirs = append(dirs, dir)
+		}
+	}
+	for _, dir := range whole {
+		delete(only, dir)
+	}
+	for i, dir := range dirs {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		fmt.Fprintf(w, "## %s\n\n", dir)
+		if err := runPackage(dir, only[dir], w); err != nil {
+			return fmt.Errorf("%s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+func runPackage(dir string, only []string, w io.Writer) error {
 	tmp, err := os.MkdirTemp("", "mutants-")
 	if err != nil {
 		return err

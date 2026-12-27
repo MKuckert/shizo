@@ -1,8 +1,9 @@
 package main
 
 import (
-	"cmp"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 const (
@@ -12,20 +13,20 @@ const (
 )
 
 type option struct {
-	rule    rule
+	rule    gate.Rule
 	mode    string
 	flag    string
 	notes   []string
 	covered *tierRule
 }
 
-func (o option) line() string { return renderRule(o.rule) }
+func (o option) line() string { return gate.RenderRule(o.rule) }
 
 func ruleOptions(action, cmd string, argv []string) []option {
 	words := append([]string{cmd}, argv[1:]...)
 	fits := 0
 	for fits < len(words) {
-		if _, ok := quoteLiteral(words[fits]); !ok {
+		if _, ok := gate.QuoteLiteral(words[fits]); !ok {
 			break
 		}
 		fits++
@@ -33,17 +34,17 @@ func ruleOptions(action, cmd string, argv []string) []option {
 
 	var out []option
 	for n := fits; n > 0; n-- {
-		o := option{mode: modeANY, rule: newRule(action, words[:n], ruleToken{kind: tokANY})}
+		o := option{mode: modeANY, rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokANY})}
 		if n == 1 {
 			o.notes = []string{"any use of " + cmd}
 		}
 		out = append(out, o)
 	}
-	if action != verbAllow {
+	if action != gate.VerbAllow {
 		out = append(out, flagOptions(action, words, fits)...)
 	}
 	if fits == len(words) {
-		out = append(out, option{mode: modeExact, rule: newRule(action, words)})
+		out = append(out, option{mode: modeExact, rule: gate.NewRule(action, words)})
 	}
 	return out
 }
@@ -53,26 +54,17 @@ func flagOptions(action string, words []string, fits int) []option {
 	seen := map[string]bool{}
 	for i, w := range words[1:] {
 		for _, flag := range flagSpellings(w) {
-			if _, ok := quoteLiteral(flag); !ok || seen[flag] {
+			if _, ok := gate.QuoteLiteral(flag); !ok || seen[flag] {
 				continue
 			}
 			seen[flag] = true
 			for n := min(i+1, fits); n > 0; n-- {
 				out = append(out, option{mode: modeHAS, flag: flag,
-					rule: newRule(action, words[:n], ruleToken{kind: tokHAS}, ruleToken{text: flag})})
+					rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokHAS}, gate.RuleToken{Text: flag})})
 			}
 		}
 	}
 	return out
-}
-
-func newRule(action string, words []string, rest ...ruleToken) rule {
-	r := rule{action: action}
-	for _, w := range words {
-		r.tokens = append(r.tokens, ruleToken{text: w})
-	}
-	r.tokens = append(r.tokens, rest...)
-	return r
 }
 
 func flagSpellings(w string) []string {
@@ -92,37 +84,4 @@ func flagSpellings(w string) []string {
 		}
 	}
 	return out
-}
-
-func quoteLiteral(s string) (word string, ok bool) {
-	if !printable(strings.ReplaceAll(s, "\t", " ")) {
-		return "", false
-	}
-	bare := func(c rune) bool {
-		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("_@%+=:,./-", c)
-	}
-	switch {
-	case s != "" && strings.TrimFunc(s, bare) == "" && !isKeyword(s):
-		word = s
-	case !strings.Contains(s, "'"):
-		word = "'" + s + "'"
-	default:
-		word = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(s) + `"`
-	}
-	toks, err := parseRuleWords("allow x " + word)
-	return word, err == nil && len(toks) == 3 && toks[2].kind == tokLiteral && toks[2].text == s
-}
-
-func isKeyword(s string) bool {
-	toks, err := parseRuleWords("allow " + s)
-	return err != nil || len(toks) != 2 || toks[1].kind != tokLiteral
-}
-
-func renderRule(r rule) string { return r.action + " " + renderTokens(r) }
-
-func renderTokens(r rule) string {
-	return r.format(func(text string) string {
-		word, _ := quoteLiteral(text)
-		return cmp.Or(word, "'"+text+"'")
-	})
 }

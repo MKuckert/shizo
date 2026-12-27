@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 // Not `low` entries in .reviewmap.json, because Review Map calls every file it
@@ -79,7 +81,7 @@ func TestMapGlob(t *testing.T) {
 
 func TestReviewMapCoversEveryFile(t *testing.T) {
 	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
-	needs(t, err == nil, "not a git checkout")
+	testenv.Needs(t, err == nil, "not a git checkout")
 	files := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 
 	data, err := os.ReadFile("../.reviewmap.json")
@@ -108,10 +110,13 @@ func TestReviewMapCoversEveryFile(t *testing.T) {
 		return hit
 	}
 
-	watched, careful, listed, left := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	watched, critical, careful, listed, left := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for glob, level := range m.Watch {
 		for _, f := range matches("watch", glob) {
 			watched[f] = true
+			if level == "critical" {
+				critical[f] = true
+			}
 			if level == "high" || level == "critical" {
 				careful[f] = true
 			}
@@ -136,6 +141,9 @@ func TestReviewMapCoversEveryFile(t *testing.T) {
 			t.Errorf("%s: give it a level in .reviewmap.json, or add it to unmarked if it cannot loosen the gate", f)
 		case watched[f] && slices.Contains(unmarked, "/"+f):
 			t.Errorf("%s: both in .reviewmap.json and unmarked", f)
+		}
+		if strings.HasPrefix(f, "src/gate/") && !strings.HasSuffix(f, "_test.go") && !critical[f] {
+			t.Errorf("%s: every file of the gate package must be critical in .reviewmap.json", f)
 		}
 		if careful[f] && !listed[f] {
 			t.Errorf("%s: needs a careful look, but no checklist says what to check", f)

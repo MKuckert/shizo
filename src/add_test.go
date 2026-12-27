@@ -6,15 +6,18 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"shizo/src/gate"
+	"shizo/src/testenv"
 )
 
 func newAdd(t *testing.T, global, project string) *fixture {
 	t.Helper()
 	f := newFixture(t).install("sandbox nono\nproject-trust under-cwd\ntrust $BIN\n"+global, "")
-	f.exe("git", "pnpm", "tee")
-	mkExe(t, f.proj, "tool")
+	f.Exe("git", "pnpm", "tee")
+	testenv.WriteExe(t, f.Proj, "tool")
 	if project != "" {
-		f.write(false, project)
+		f.WriteTier(false, project)
 	}
 	return f
 }
@@ -36,7 +39,7 @@ func (s *scriptedTerminal) Read(p []byte) (int, error) {
 func (f *fixture) add(rc int, err string, end error, args []string, input ...string) {
 	f.Helper()
 	in := &scriptedTerminal{input, end}
-	swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) { return in, true })
+	testenv.Swap(f.T, &confirmTerminal, func(io.Writer) (io.Reader, bool) { return in, true })
 	f.run(rc, "", err, append([]string{"add"}, args...)...)
 }
 
@@ -143,8 +146,8 @@ func TestRunAdd(t *testing.T) {
 			f.add(c.rc, "", io.EOF, c.args, c.input...)
 			f.holds(false, c.want)
 			for _, s := range c.shows {
-				if !strings.Contains(f.out+f.err, f.expand(s)) {
-					t.Errorf("does not show %q", f.expand(s))
+				if !strings.Contains(f.out+f.err, f.Expand(s)) {
+					t.Errorf("does not show %q", f.Expand(s))
 				}
 			}
 			if t.Failed() {
@@ -189,10 +192,10 @@ func TestRunAddRefuses(t *testing.T) {
 	}{
 		{"inside the sandbox", func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/x") }, io.EOF, []string{enter, "y\n"}, "outside the sandbox"},
 		{"no global tier", func(f *fixture) { f.Setenv("SHIZO_DIR", f.TempDir()) }, io.EOF, []string{enter, "y\n"}, "add: global tier: open"},
-		{"malformed global tier", func(f *fixture) { f.write(true, "sandbox nono\nbogus\n") }, io.EOF, []string{enter, "y\n"},
+		{"malformed global tier", func(f *fixture) { f.WriteTier(true, "sandbox nono\nbogus\n") }, io.EOF, []string{enter, "y\n"},
 			"add: global tier: unknown directive: bogus"},
 		{"project tier is a symlink", func(f *fixture) {
-			if err := os.Symlink("elsewhere", f.proj+"/.shizo"); err != nil {
+			if err := os.Symlink("elsewhere", f.Proj+"/.shizo"); err != nil {
 				f.Fatal(err)
 			}
 		}, io.EOF, []string{enter, "y\n"}, "not a regular file"},
@@ -209,20 +212,20 @@ func TestRunAddRefuses(t *testing.T) {
 
 func TestRunAddWarnsRoot(t *testing.T) {
 	f := newAdd(t, "", "")
-	swap(t, &euidFn, func() int { return 0 })
+	testenv.Swap(t, &gate.Euid, func() int { return 0 })
 	f.add(0, "every command stays denied until this is fixed: sandbox nono requires a non-root user", io.EOF,
 		[]string{"--allow", "--exact", "git push"}, "\n")
 }
 
 func TestRunAddNoTerminal(t *testing.T) {
 	f := newAdd(t, "", "")
-	for _, name := range []string{writeFile(t, t.TempDir(), "in", "\r\ry\n"), os.DevNull} {
+	for _, name := range []string{testenv.WriteFile(t, t.TempDir(), "in", "\r\ry\n"), os.DevNull} {
 		in, err := os.Open(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer in.Close()
-		swap(t, &os.Stdin, in)
+		testenv.Swap(t, &os.Stdin, in)
 		f.run(2, "", "needs a terminal", "add", "--allow", "--exact", "git push")
 	}
 	f.holds(false, "")
@@ -234,7 +237,7 @@ func TestRunAddUnattested(t *testing.T) {
 		"sandbox dangerously-none\ntrust $BIN\n":    false,
 	} {
 		f := newAdd(t, "", "deny git log\n")
-		f.write(true, global)
+		f.WriteTier(true, global)
 		f.add(0, "", io.EOF, []string{"--allow", "--exact", "git push"}, "y\n")
 		if got := strings.Contains(f.err, "every command stays denied"); got != warn {
 			t.Errorf("%s: warning %v, want %v: %q", global, got, warn, f.err)

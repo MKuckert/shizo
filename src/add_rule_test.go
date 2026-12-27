@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/gate"
 )
 
 func TestRuleOptions(t *testing.T) {
@@ -28,7 +30,7 @@ func TestRuleOptions(t *testing.T) {
 			"ANY: deny rm -rf -f ANY", "ANY: deny rm -rf ANY", "ANY: deny rm ANY",
 			"HAS -rf: deny rm HAS -rf", "HAS -r: deny rm HAS -r", "HAS -f: deny rm HAS -f",
 			"exact: deny rm -rf -f"}},
-		{"placeholder only under ANY and HAS", "deny", "git", []string{"git", "log", substToken, "-n"}, []string{
+		{"placeholder only under ANY and HAS", "deny", "git", []string{"git", "log", "\x00subst", "-n"}, []string{
 			"ANY: deny git log ANY", "ANY: deny git ANY",
 			"HAS -n: deny git log HAS -n", "HAS -n: deny git HAS -n"}},
 		{"line break only in the value", "ask", "git", []string{"git", "--msg=a\nb"}, []string{
@@ -41,14 +43,14 @@ func TestRuleOptions(t *testing.T) {
 			for _, o := range ruleOptions(c.action, c.cmd, c.argv) {
 				got = append(got, strings.TrimSpace(o.mode+" "+o.flag)+": "+o.line())
 				l, err := parseRuleLine(o.line())
-				if err != nil || l.rule.key() != o.rule.key() || l.rule.action != c.action {
+				if err != nil || l.rule.Key() != o.rule.Key() || l.rule.Action != c.action {
 					t.Errorf("%s does not read back as itself: %v", o.line(), err)
 				}
 				resolved := c.cmd
 				if !strings.Contains(resolved, "/") {
 					resolved = "/usr/bin/" + resolved
 				}
-				if !matchRule(c.argv, resolved, false, l.rule) {
+				if !gate.MatchRule(c.argv, resolved, false, l.rule) {
 					t.Errorf("%s does not match the command it was built from", o.line())
 				}
 			}
@@ -74,47 +76,10 @@ func TestFlagSpellings(t *testing.T) {
 		"-=x":             "",
 		"file":            "",
 		"":                "",
-		substToken:        "",
+		"\x00subst":       "",
 	} {
 		if got := strings.Join(flagSpellings(w), " "); got != want {
 			t.Errorf("%q: %q, want %q", w, got, want)
-		}
-	}
-}
-
-func TestQuoteLiteral(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"status", "status"},
-		{"--a=b,c@d:e/f.g%h+i_j", "--a=b,c@d:e/f.g%h+i_j"},
-		{"", "''"},
-		{"a b", "'a b'"},
-		{"trailing ", "'trailing '"},
-		{`back\`, `'back\'`},
-		{`it's $x "q" \ ` + "`", `"it's \$x \"q\" \\ ` + "\\`" + `"`},
-		{"#x", "'#x'"},
-		{"~/x", "'~/x'"},
-		{"{a,b}", "'{a,b}'"},
-		{"*.go", "'*.go'"},
-		{"$HOME", "'$HOME'"},
-		{"a\tb", "'a\tb'"},
-		{"é日", "'é日'"},
-		{"ANY", "'ANY'"}, {"HAS", "'HAS'"}, {"STDIN", "'STDIN'"}, {"reason", "'reason'"},
-		{`reason'x'`, `"reason'x'"`},
-	} {
-		got, ok := quoteLiteral(c.in)
-		if !ok || got != c.want {
-			t.Errorf("%q: %s %v, want %s", c.in, got, ok, c.want)
-		}
-		for _, line := range []string{"allow x " + got, "allow x " + got + " ANY"} {
-			l, err := parseRuleLine(line)
-			if err != nil || l.rule.tokens[1].text != c.in || l.rule.tokens[1].kind != tokLiteral {
-				t.Errorf("%q: %s reads back as %+v (%v)", c.in, line, l.rule.tokens, err)
-			}
-		}
-	}
-	for _, in := range []string{substToken, varToken, "a\nb", "a\rb", "\x1b[8m", "\u202e", "\xff"} {
-		if got, ok := quoteLiteral(in); ok {
-			t.Errorf("%q: got %s, a rule cannot hold it", in, got)
 		}
 	}
 }

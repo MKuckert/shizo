@@ -1,8 +1,7 @@
-package main
+package gate
 
 import (
 	"cmp"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,14 +12,14 @@ import (
 type OutcomeKind int
 
 const (
-	kindAllow OutcomeKind = iota
-	kindUndecided
-	kindAsk
-	kindDeny
+	KindAllow OutcomeKind = iota
+	KindUndecided
+	KindAsk
+	KindDeny
 )
 
 func (k OutcomeKind) String() string {
-	return map[OutcomeKind]string{kindAllow: verbAllow, kindUndecided: verbAsk, kindAsk: verbAsk, kindDeny: verbDeny}[k]
+	return map[OutcomeKind]string{KindAllow: VerbAllow, KindUndecided: VerbAsk, KindAsk: VerbAsk, KindDeny: VerbDeny}[k]
 }
 
 type Outcome struct {
@@ -31,45 +30,54 @@ type Outcome struct {
 const defaultDenyReason = "this project denies unmatched commands; " +
 	"use an allowed command, or continue without it and tell the user at the end"
 
-type environ struct {
-	path      string
-	tmpdirs   []string
-	sandboxed bool
-	probe     pathProbe
+type CmdLog struct {
+	Argv     []string `json:"argv"`
+	Resolved string   `json:"resolved,omitempty"`
+	Decision string   `json:"decision"`
+	Rule     string   `json:"rule,omitempty"`
+	StdinFed bool     `json:"stdin_fed,omitempty"`
+
+	cmd     extractedCmd
+	kind    OutcomeKind
+	reasons []segmentReason
 }
+
+func (cl CmdLog) Tokens() []string { return cl.cmd.argv }
+
+func (cl CmdLog) Reason() string { return joinReasons([]CmdLog{cl}, cl.kind) }
 
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
 
-func decide(command, cwd string, cfg *config, env environ) (Outcome, []cmdLog) {
+func Decide(command, cwd string, cfg *Config, env Environ) (Outcome, []CmdLog) {
 	if cfg.denyAll {
-		return Outcome{kindDeny, cfg.denyReason}, nil
+		return Outcome{KindDeny, cfg.denyReason}, nil
 	}
-	if cfg.sandboxMode == "dangerously-none" {
+	if cfg.SandboxMode == "dangerously-none" {
 		env.probe = nil
-	} else if !env.sandboxed {
-		return Outcome{kindDeny, "sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset"}, nil
+	} else if !env.Sandboxed {
+		return Outcome{KindDeny, "sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset"}, nil
 	}
 	ex, reason := analyze(command)
 	if reason != "" {
-		return Outcome{kindDeny, reason}, nil
+		return Outcome{KindDeny, reason}, nil
 	}
 
-	kind := kindAllow
-	var logs []cmdLog
+	kind := KindAllow
+	var logs []CmdLog
 	// A loop re-runs an earlier `./x` after a later `cd` (docs/EVALUATION.md step 10).
 	cdPresent := hasCd(ex.commands)
 	for _, cmd := range ex.commands {
-		cl := cmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed, cmd: cmd}
+		cl := CmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed, cmd: cmd}
 		cl.decide(cfg, cwd, env, cdPresent)
 		kind = max(kind, cl.kind)
 		logs = append(logs, cl)
 	}
 
 	reason = joinReasons(logs, kind)
-	if kind != kindDeny {
+	if kind != KindDeny {
 		if denied := cmp.Or(ex.writeDenial(cwd, env.tmpdirs), ex.expansionDenial()); denied != "" {
-			kind, reason = kindDeny, denied
+			kind, reason = KindDeny, denied
 		}
 	}
 	return Outcome{kind, cmp.Or(reason, "all commands allowed")}, logs
@@ -97,15 +105,24 @@ func analyze(command string) (ex extraction, deny string) {
 	return ex, ""
 }
 
+func DenialOutsideSegments(command, cwd string, env Environ) string {
+	ex, _ := analyze(command)
+	denied := ex.writeDenial(cwd, env.tmpdirs)
+	if !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
+		denied = cmp.Or(denied, ex.expansionDenial())
+	}
+	return denied
+}
+
 type segmentReason struct{ text, reason string }
 
-func (cl *cmdLog) settle(kind OutcomeKind, reasons ...segmentReason) {
+func (cl *CmdLog) settle(kind OutcomeKind, reasons ...segmentReason) {
 	cl.kind, cl.Decision, cl.reasons = kind, kind.String(), reasons
 }
 
-func (cl *cmdLog) deny(text string) { cl.settle(kindDeny, segmentReason{text: text}) }
+func (cl *CmdLog) deny(text string) { cl.settle(KindDeny, segmentReason{text: text}) }
 
-func joinReasons(logs []cmdLog, kind OutcomeKind) string {
+func joinReasons(logs []CmdLog, kind OutcomeKind) string {
 	var parts []string
 	seenText, seenReason := map[string]bool{}, map[string]bool{}
 	for _, cl := range logs {
@@ -127,17 +144,17 @@ func joinReasons(logs []cmdLog, kind OutcomeKind) string {
 	return strings.Join(parts, "; ")
 }
 
-func ruleReasons(prefix string, matched []rule) []segmentReason {
+func ruleReasons(prefix string, matched []Rule) []segmentReason {
 	var out []segmentReason
 	for i, r := range matched {
-		if i == 0 || r.reason != "" {
-			out = append(out, segmentReason{prefix + r.text, r.reason})
+		if i == 0 || r.Reason != "" {
+			out = append(out, segmentReason{prefix + r.Text, r.Reason})
 		}
 	}
 	return out
 }
 
-func (cl *cmdLog) decide(cfg *config, cwd string, env environ, cdPresent bool) {
+func (cl *CmdLog) decide(cfg *Config, cwd string, env Environ, cdPresent bool) {
 	cmd, shown := cl.cmd, strings.Join(cl.Argv, " ")
 	switch {
 	case cmd.stdinCompound:
@@ -157,7 +174,7 @@ func (cl *cmdLog) decide(cfg *config, cwd string, env environ, cdPresent bool) {
 	case name == substToken:
 		cl.deny("command name is not statically resolvable")
 		return
-	case uncondDeny[base]:
+	case UncondDeny[base]:
 		cl.deny("command '" + base + "' is unconditionally denied")
 		return
 	case cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name):
@@ -165,13 +182,13 @@ func (cl *cmdLog) decide(cfg *config, cwd string, env environ, cdPresent bool) {
 		return
 	}
 
-	res := resolveCommand(name, cfg.trusted, cwd, env.path, env.probe)
+	res := resolveCommand(name, cfg.Trusted, cwd, env.path, env.probe)
 	switch {
 	case res.builtin && builtinAssigns(cmd.argv, cmd.globbed):
 		cl.deny("builtin may assign a variable later commands inherit: " + shown)
 	case res.builtin:
 		cl.Resolved = "builtin"
-		cl.settle(kindAllow)
+		cl.settle(KindAllow)
 	case res.err != "":
 		cl.deny(res.err)
 	default:
@@ -180,10 +197,10 @@ func (cl *cmdLog) decide(cfg *config, cwd string, env environ, cdPresent bool) {
 	}
 }
 
-func (cl *cmdLog) applyRules(cfg *config, shown string) {
-	for _, verb := range verbsByPrecedence {
-		var matched []rule
-		for _, r := range cfg.rules[verb] {
+func (cl *CmdLog) applyRules(cfg *Config, shown string) {
+	for _, verb := range VerbsByPrecedence {
+		var matched []Rule
+		for _, r := range cfg.Rules[verb] {
 			if r.applies(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed) {
 				matched = append(matched, r)
 			}
@@ -191,29 +208,29 @@ func (cl *cmdLog) applyRules(cfg *config, shown string) {
 		if len(matched) == 0 {
 			continue
 		}
-		cl.Rule = matched[0].text
+		cl.Rule = matched[0].Text
 		downgrade := segmentReason{text: "stdin-fed command downgraded by stdin directive: " + shown}
 		switch {
-		case verb == verbDeny:
-			cl.settle(kindDeny, ruleReasons("denied by rule: ", matched)...)
-		case verb == verbAsk:
-			cl.settle(kindAsk, ruleReasons("ask rule: ", matched)...)
-		case cl.cmd.stdinFed && cfg.stdinDefault == verbDeny:
-			cl.settle(kindDeny, downgrade)
-		case cl.cmd.stdinFed && cfg.stdinDefault == verbAsk:
-			cl.settle(kindAsk, downgrade)
+		case verb == VerbDeny:
+			cl.settle(KindDeny, ruleReasons("denied by rule: ", matched)...)
+		case verb == VerbAsk:
+			cl.settle(KindAsk, ruleReasons("ask rule: ", matched)...)
+		case cl.cmd.stdinFed && cfg.StdinDefault == VerbDeny:
+			cl.settle(KindDeny, downgrade)
+		case cl.cmd.stdinFed && cfg.StdinDefault == VerbAsk:
+			cl.settle(KindAsk, downgrade)
 		default:
-			cl.settle(kindAllow)
+			cl.settle(KindAllow)
 		}
 		return
 	}
 	unmatched := segmentReason{text: "no rule matches: " + shown}
-	if cfg.unmatchedVerb == verbDeny {
+	if cfg.unmatchedVerb == VerbDeny {
 		unmatched.reason = defaultDenyReason
-		cl.settle(kindDeny, unmatched)
+		cl.settle(KindDeny, unmatched)
 		return
 	}
-	cl.settle(kindUndecided, unmatched)
+	cl.settle(KindUndecided, unmatched)
 }
 
 func hasCd(cmds []extractedCmd) bool {
@@ -250,13 +267,5 @@ func contained(target, cwd string, tmpdirs []string) bool {
 		target = filepath.Join(cwd, target)
 	}
 	target = filepath.Clean(target)
-	return within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return within(target, dir) })
-}
-
-func within(path, base string) bool {
-	if base == "" {
-		return false
-	}
-	base = filepath.Clean(base)
-	return path == base || strings.HasPrefix(path, base+string(os.PathSeparator))
+	return Within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return Within(target, dir) })
 }

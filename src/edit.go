@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"shizo/src/gate"
 )
 
 const editUsage = `shizo edit — change a rule tier and attest it afterwards.
@@ -48,10 +50,10 @@ func runEdit(c *cli, args []string) int {
 	if done {
 		return rc
 	}
-	if isSandbox() {
+	if gate.InSandbox() {
 		return c.fail(errInSandbox)
 	}
-	tier, err := operatorTier(global)
+	tier, err := gate.OperatorTier(global)
 	if err != nil {
 		return c.fail(err)
 	}
@@ -67,7 +69,7 @@ func runEdit(c *cli, args []string) int {
 	if len(editor) == 0 {
 		return c.fail(errors.New("neither $EDITOR nor $VISUAL is set"))
 	}
-	cmd := exec.Command(editor[0], append(editor[1:], tier.path)...)
+	cmd := exec.Command(editor[0], append(editor[1:], tier.Path)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	err = cmd.Run()
 	if _, exited := errors.AsType[*exec.ExitError](err); exited {

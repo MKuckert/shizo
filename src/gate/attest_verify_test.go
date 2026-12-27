@@ -1,32 +1,33 @@
-package main
+package gate
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestCanonicalForm(t *testing.T) {
-	project := tierScope{true, trustGate(gateUnderCwd), "/repo"}
-	closed := tierScope{true, newConfig(), "/repo"}
-	form := func(rules string, sc tierScope) string {
+	project := TierScope{true, trustGate(gateUnderCwd), "/repo"}
+	closed := TierScope{true, NewConfig(), "/repo"}
+	form := func(rules string, sc TierScope) string {
 		t.Helper()
-		cfg, err := parseTier(rules, sc)
+		cfg, err := ParseTier(rules, sc)
 		if err != nil {
 			t.Fatalf("%q: %s", rules, err)
 		}
-		return strings.Join(cfg.canonical(), "\n")
+		return strings.Join(cfg.Canonical(), "\n")
 	}
 	for _, c := range []struct {
 		name, a, b string
-		sa, sb     tierScope
+		sa, sb     TierScope
 		same       bool
 	}{
 		{"order, comments, and spacing",
 			"sandbox nono\ntrust /bin\ntrust /usr/bin\nallow git status ANY\ndeny git push ANY\n",
 			"# reordered\nsandbox   nono\n\n# trust dirs\ntrust /usr/bin\ntrust /bin\ndeny git push ANY\nallow git status ANY\n",
-			tierScope{}, tierScope{}, true},
-		{"rule", "sandbox nono\nallow git status ANY\n", "sandbox nono\nallow git status HAS -s\n", tierScope{}, tierScope{}, false},
-		{"project-trust", "sandbox nono\nallow ls ANY\n", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", tierScope{}, tierScope{}, false},
+			TierScope{}, TierScope{}, true},
+		{"rule", "sandbox nono\nallow git status ANY\n", "sandbox nono\nallow git status HAS -s\n", TierScope{}, TierScope{}, false},
+		{"project-trust", "sandbox nono\nallow ls ANY\n", "sandbox nono\nproject-trust under-cwd\nallow ls ANY\n", TierScope{}, TierScope{}, false},
 		{"honored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, project, false},
 		{"ignored trust", "deny rm ANY\n", "deny rm ANY\ntrust node_modules/.bin\n", project, closed, true},
 		{"default deny", "deny rm ANY\n", "default deny\ndeny rm ANY\n", project, project, false},
@@ -69,24 +70,43 @@ func TestCanonicalForm(t *testing.T) {
 func TestHashWithoutReasonsPinned(t *testing.T) {
 	cases := []struct {
 		name, body string
-		sc         tierScope
+		sc         TierScope
 		want       string
 	}{
 		{"global", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\ntrust /usr/bin\ntrust /bin\n" +
 			"allow git status ANY\nask STDIN bash HAS -c\ndeny git reset HAS --hard # note\ndeny tool 'ANY' 'reason' \"a b\"\n",
-			tierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
+			TierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
 		{"project", "trust reason\ndeny git push ANY\nallow tool 'reason'\n",
-			tierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
+			TierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
 		{"project with default deny", "default deny\ntrust reason\ndeny git push ANY\nallow tool 'reason'\n",
-			tierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
+			TierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:9db9e13b2fec8baccf29232a38d9df35b4f40f9c697820af12b84ab5705ba3a3"},
 	}
 	for _, c := range cases {
-		cfg, err := parseTier(c.body, c.sc)
+		cfg, err := ParseTier(c.body, c.sc)
 		if err != nil {
 			t.Fatalf("%s: %s", c.name, err)
 		}
-		if got := hashCanonical(cfg.canonical()); got != c.want {
-			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, cfg.canonical())
+		if got := hashCanonical(cfg.Canonical()); got != c.want {
+			t.Errorf("%s: hash = %s, want %s; a changed hash voids every attestation and needs a new normVersion\n%s", c.name, got, c.want, cfg.Canonical())
+		}
+	}
+}
+
+func TestNormalizedPathKeepsTrustedDirectories(t *testing.T) {
+	if got := NormalizedPath("/usr/bin:/evil::/bin/:/usr/bin", []string{"/bin", "/usr/bin"}); got != "/usr/bin:/bin:/usr/bin" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestParseAttestRecordRules(t *testing.T) {
+	for content, want := range map[string][]string{
+		"schema 1\nrules\na\n\nb\n": {"a", "", "b"},
+		"schema 1\nrules\n\n":       nil,
+		"schema 1\nrules\n":         nil,
+		"schema 1\n":                nil,
+	} {
+		if got := parseAttestRecord(content); !slices.Equal(got.Rules, want) || got.Fields["schema"] != "1" {
+			t.Errorf("%q: %+v, want rules %q", content, got, want)
 		}
 	}
 }

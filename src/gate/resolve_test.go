@@ -1,10 +1,12 @@
-package main
+package gate
 
 import (
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"shizo/src/testenv"
 )
 
 func TestBuiltinAssigns(t *testing.T) {
@@ -52,13 +54,13 @@ func TestBuiltinAssigns(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	dir, shadow, cwd := t.TempDir(), t.TempDir(), t.TempDir()
-	mkExe(t, dir, "git")
-	mkExe(t, shadow, "git")
-	mkExe(t, cwd, "script.sh")
-	writeFile(t, dir, "folder/x", "")
-	mkExe(t, shadow, "folder")
-	writeFile(t, dir, "data", "")
-	mkExe(t, shadow, "data")
+	testenv.WriteExe(t, dir, "git")
+	testenv.WriteExe(t, shadow, "git")
+	testenv.WriteExe(t, cwd, "script.sh")
+	testenv.WriteFile(t, dir, "folder/x", "")
+	testenv.WriteExe(t, shadow, "folder")
+	testenv.WriteFile(t, dir, "data", "")
+	testenv.WriteExe(t, shadow, "data")
 	for _, c := range []struct{ name, trusted, path, want, err string }{
 		{"git", dir, dir, dir + "/git", ""},
 		{"git", "/some/other/dir", dir, "", "outside trusted directories"},
@@ -87,8 +89,8 @@ func TestResolve(t *testing.T) {
 func TestResolveUnresolvablePath(t *testing.T) {
 	cwd := t.TempDir()
 	bin := filepath.Join(cwd, "bin")
-	mkExe(t, bin, "tool")
-	mkExe(t, filepath.Join(cwd, "~", "bin"), "tool")
+	testenv.WriteExe(t, bin, "tool")
+	testenv.WriteExe(t, filepath.Join(cwd, "~", "bin"), "tool")
 	trusted := []string{bin, filepath.Join(cwd, "~", "bin")}
 	for _, tc := range []struct {
 		name string
@@ -121,11 +123,11 @@ func TestResolveUnresolvablePathEntry(t *testing.T) {
 	untrusted := filepath.Join(root, "untrusted")
 	missing := filepath.Join(root, "missing")
 	hookDir := filepath.Join(root, "hook")
-	mkExe(t, bin, "git")
-	mkExe(t, untrusted, "git")
+	testenv.WriteExe(t, bin, "git")
+	testenv.WriteExe(t, untrusted, "git")
 	trusted := []string{bin, hookDir}
 	for _, dir := range []string{"", "node_modules/.bin", "~/bin", "~"} {
-		mkExe(t, filepath.Join(hookDir, dir), "git")
+		testenv.WriteExe(t, filepath.Join(hookDir, dir), "git")
 		trusted = append(trusted, filepath.Join(hookDir, dir))
 	}
 
@@ -186,8 +188,8 @@ func TestResolveChangeablePathEntry(t *testing.T) {
 	root := t.TempDir()
 	bin := filepath.Join(root, "bin")
 	other := filepath.Join(root, "other")
-	mkExe(t, bin, "git")
-	mkExe(t, other, "curl")
+	testenv.WriteExe(t, bin, "git")
+	testenv.WriteExe(t, other, "curl")
 	ws, ro := filepath.Join(root, "ws"), filepath.Join(root, "ro")
 	trusted := []string{bin, filepath.Join(root, "trusted")}
 
