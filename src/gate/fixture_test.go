@@ -86,7 +86,7 @@ func (f *fixture) decidesBecause(want OutcomeKind, reason string, commands ...st
 	f.Helper()
 	cfg := f.loads()
 	for _, c := range commands {
-		if got, _ := Decide(f.Expand(c), f.Proj, cfg, f.env); got.Kind != want || !strings.Contains(got.Reason, reason) {
+		if got, _ := Decide(f.Expand(c), f.Proj, cfg, f.env); got.Kind != want || got.Reason == "" || !strings.Contains(got.Reason, reason) {
 			f.Errorf("%q: got %s (%s), want %s (%s)", c, got.Kind, got.Reason, want, reason)
 		}
 	}

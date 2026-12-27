@@ -2,6 +2,7 @@ package gate
 
 import (
 	"cmp"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -461,8 +462,24 @@ func TestPolicyStdin(t *testing.T) {
 func TestPolicyLogsRecordTrueOutcome(t *testing.T) {
 	f := newPolicy(t, "")
 	_, logs := Decide(`git status && git push`, f.Proj, f.loads(), f.env)
-	if len(logs) != 2 || logs[0].Decision != "allow" || logs[1].Decision != "deny" {
+	if len(logs) != 2 || logs[0].Kind != KindAllow || logs[1].Kind != KindDeny {
 		t.Errorf("per-command decisions wrong: %+v", logs)
+	}
+}
+
+func TestUnsetOrUnknownKindDenies(t *testing.T) {
+	if got := (Outcome{}); got.Kind != KindDeny {
+		t.Errorf("an unset outcome is %s", got.Kind)
+	}
+	if b, err := json.Marshal(CmdLog{}); err != nil || !strings.Contains(string(b), `"decision":"deny"`) {
+		t.Errorf("an unset command log is %s, %v", b, err)
+	}
+	for kind, want := range map[OutcomeKind]string{
+		KindDeny: "deny", KindAsk: "ask", KindUndecided: "ask", KindAllow: "allow", KindAllow + 1: "deny", -1: "deny",
+	} {
+		if kind.String() != want {
+			t.Errorf("kind %d is %q, want %q", int(kind), kind, want)
+		}
 	}
 }
 
@@ -772,7 +789,7 @@ func TestSegmentLog(t *testing.T) {
 	type line struct{ argv, tokens, resolved, decision, rule, reason string }
 	var got []line
 	for _, cl := range logs {
-		got = append(got, line{strings.Join(cl.Argv, " "), strings.Join(cl.Tokens(), " "), cl.Resolved, cl.Decision, cl.Rule, cl.Reason()})
+		got = append(got, line{strings.Join(cl.Argv, " "), strings.Join(cl.Tokens(), " "), cl.Resolved, cl.Kind.String(), cl.Rule, cl.Reason()})
 	}
 	want := []line{
 		{"git status <subst>", "git status " + substToken, f.Bin + "/git", "allow", "allow git status ANY", ""},

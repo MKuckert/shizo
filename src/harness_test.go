@@ -107,6 +107,13 @@ func TestEmit(t *testing.T) {
 		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{decision: "ask", reason: "why"}},
 		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
 
+		{claudeHarness{}, automode, "Bash", gate.Outcome{Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{claudeHarness{}, automode, "Bash", gate.Outcome{Kind: -1, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Reason: "why"}, answer{decision: "deny", reason: "why"}},
+		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: -1, Reason: "why"}, answer{decision: "deny", reason: "why"}},
+		{copilotHarness{}, automode, "bash", gate.Outcome{Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+		{copilotHarness{}, automode, "view", gate.Outcome{Kind: -1, Reason: "why"}, answer{rc: 2, decision: "deny", reason: "why"}},
+
 		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindAllow, Reason: "why"}, answer{decision: "allow", updated: map[string]any{"command": "git push"}}},
 		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindDeny, Reason: "why"}, answer{decision: "deny", reason: "why"}},
 		{codexHarness{}, nil, "Bash", gate.Outcome{Kind: gate.KindAsk, Reason: "why"}, answer{decision: "deny", reason: codexAsks + "why"}},

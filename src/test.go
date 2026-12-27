@@ -111,7 +111,7 @@ func renderTest(w io.Writer, outcome gate.Outcome, logs []gate.CmdLog) {
 		fmt.Fprintln(w, "commands:")
 	}
 	for _, cl := range logs {
-		line := "  " + colorDecision(col, fmt.Sprintf("%-5s", cl.Decision)) + " " + strings.Join(cl.Argv, " ")
+		line := "  " + colorDecision(col, fmt.Sprintf("%-5s", cl.Kind)) + " " + strings.Join(cl.Argv, " ")
 		if cl.Resolved != "" {
 			line += "  (" + cl.Resolved + ")"
 		}

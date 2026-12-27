@@ -17,9 +17,14 @@ func newTest(t *testing.T, global, project string) *fixture {
 	return f
 }
 
-func (f *fixture) logged() logLine {
+type loggedLine struct {
+	logLine
+	Commands []map[string]any `json:"commands"`
+}
+
+func (f *fixture) logged() loggedLine {
 	f.Helper()
-	var line logLine
+	var line loggedLine
 	if err := json.Unmarshal([]byte(f.out), &line); err != nil {
 		f.Fatalf("bad JSON %q: %v (%s)", f.out, err, f.err)
 	}
@@ -88,7 +93,7 @@ func TestTestDefaultDeny(t *testing.T) {
 	f := newTest(t, "", "default deny\n")
 	f.run(2, "deny  git log  ($BIN/git)\n", "", "test", "--assume-sandboxed", "git log")
 	f.run(2, "", "", "test", "--assume-sandboxed", "--json", "git log")
-	if cl := f.logged().Commands[0]; cl.Decision != "deny" || cl.Resolved == "" || cl.Rule != "" {
+	if cl := f.logged().Commands[0]; cl["decision"] != "deny" || cl["resolved"] == nil || cl["rule"] != nil {
 		t.Errorf("the jq filter in skills/shizo/SKILL.md recognizes a default deny by a program without a rule: %+v", cl)
 	}
 }
