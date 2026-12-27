@@ -2,11 +2,14 @@ package gate
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"shizo/src/testenv"
 )
@@ -335,6 +338,22 @@ func TestParseRule(t *testing.T) {
 			t.Errorf("%q: %v, want %q", line, err, want)
 		}
 	}
+}
+
+func TestLoadPolicyGivesUpInTime(t *testing.T) {
+	f := newFixture(t).install("sandbox nono\nallow ls\n", "")
+	f.loads()
+	pipe := f.tier(false).Path
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Swap(t, &loadLimit, 20*time.Millisecond)
+	f.denies("loading the rules took longer than 20ms")
+	w, err := os.OpenFile(pipe, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
 }
 
 func TestProjectTierSizeLimit(t *testing.T) {

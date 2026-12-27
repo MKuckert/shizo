@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 
 	"mvdan.cc/sh/v3/syntax"
@@ -87,12 +88,23 @@ func rootBlocksNono(global *Tier) error {
 	return nil
 }
 
+var loadLimit = 15 * time.Second
+
 func LoadPolicy(root, projectDir string) *Policy {
 	if !filepath.IsAbs(projectDir) {
 		return denyAllPolicy(fmt.Sprintf("project directory is missing or not absolute (%q), so the project rules cannot be selected; "+
 			"in pi or OpenCode, re-run `shizo install pi-extension` or `shizo install opencode-plugin`: an outdated plugin does not send it", projectDir))
 	}
-	return loadPolicy(filepath.Join(root, "global", "rules"), ProjectRulesPathFor(projectDir), root)
+	loaded := make(chan *Policy, 1)
+	go func() {
+		loaded <- loadPolicy(filepath.Join(root, "global", "rules"), ProjectRulesPathFor(projectDir), root)
+	}()
+	select {
+	case p := <-loaded:
+		return p
+	case <-time.After(loadLimit):
+		return denyAllPolicy(fmt.Sprintf("loading the rules took longer than %s; check the size and type of the rule files", loadLimit))
+	}
 }
 
 func loadPolicy(globalPath, projectPath, root string) *Policy {
@@ -124,7 +136,7 @@ func loadTiers(globalPath, projectPath, root string) (*Policy, error) {
 		case err != nil:
 			return nil, fmt.Errorf("project rules unreadable (%s): %w", projectPath, err)
 		default:
-			if project, err = ParseTier(string(data), ProjectScope(global, projectPath)); err != nil {
+			if project, err = parseTier(string(data), ProjectScope(global, projectPath)); err != nil {
 				return nil, err
 			}
 		}
@@ -184,6 +196,14 @@ type TierLine struct {
 }
 
 func ParseTier(content string, sc TierScope) (*Tier, error) {
+	tier, err := parseTier(content, sc)
+	if err == nil {
+		tier.findOverrides(sc.Global)
+	}
+	return tier, err
+}
+
+func parseTier(content string, sc TierScope) (*Tier, error) {
 	tier, lines, err := parseLines(content, sc, true)
 	if n := len(lines); n > 0 && lines[n-1].Err != nil {
 		return nil, lines[n-1].Err
@@ -192,7 +212,11 @@ func ParseTier(content string, sc TierScope) (*Tier, error) {
 }
 
 func ParseLines(content string, sc TierScope) (*Tier, []TierLine, error) {
-	return parseLines(content, sc, false)
+	tier, lines, err := parseLines(content, sc, false)
+	if err == nil {
+		tier.findOverrides(sc.Global)
+	}
+	return tier, lines, err
 }
 
 func parseLines(content string, sc TierScope, stopAtError bool) (*Tier, []TierLine, error) {
@@ -217,9 +241,7 @@ func parseLines(content string, sc TierScope, stopAtError bool) (*Tier, []TierLi
 			return tier, lines, nil
 		}
 	}
-	if sc.Project {
-		tier.findOverrides(sc.Global)
-	} else if tier.SandboxMode == "" {
+	if !sc.Project && tier.SandboxMode == "" {
 		return tier, lines, ErrNoSandbox
 	}
 	return tier, lines, nil

@@ -90,6 +90,42 @@ func TestLoadPolicyNeedsAttestation(t *testing.T) {
 	}
 }
 
+func TestUnapprovedProjectIsDeniedBeforeOverrides(t *testing.T) {
+	const global = "sandbox nono\ndeny npm ANY\n"
+	const project = "allow npm test\nallow npm run ANY\n"
+	for _, c := range []struct {
+		name, project string
+		change        func(f *fixture, record string)
+		want          string
+		overrides     int
+	}{
+		{"attested", project, func(*fixture, string) {}, "", 1},
+		{"without rules", "# none\n", func(*fixture, string) {}, "", 0},
+		{"never attested", project, func(_ *fixture, record string) { os.Remove(record) }, "project rules not attested", 0},
+		{"outdated record", project, func(f *fixture, record string) { f.TamperRecord(record, "schema", "999") }, "project attestation schema/norm-version mismatch", 0},
+		{"rule added", project, func(f *fixture, _ string) { f.WriteTier(false, project+"allow npm ci\n") }, "project rules changed since attestation", 0},
+		{"new global rule is overridden", project, func(f *fixture, _ string) { f.WriteTier(true, global+"ask npm run ANY\n") }, "project rules changed since attestation", 2},
+		{"global rule no longer overridden", project, func(f *fixture, _ string) { f.WriteTier(true, "sandbox nono\n") }, "project rules changed since attestation", 0},
+		{"rules in the record altered", project, func(f *fixture, record string) { f.TamperRecord(record, "rules", "x") }, "", 1},
+	} {
+		f := newFixture(t).install(global, c.project)
+		record := f.tier(false).RecordPath()
+		c.change(f, record)
+		installed, err := f.tier(true).Read()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tier, err := parseTier(testenv.ReadFile(t, f.tier(false).Path), ProjectScope(installed, f.tier(false).Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = verifyProject(installed, tier, record)
+		if (err == nil) != (c.want == "") || err != nil && !strings.HasPrefix(err.Error(), c.want) || len(tier.overrides) != c.overrides {
+			t.Errorf("%s: %v with %d overrides, want %q with %d", c.name, err, len(tier.overrides), c.want, c.overrides)
+		}
+	}
+}
+
 func TestDangerouslyNoneSkipsAttestation(t *testing.T) {
 	f := newFixture(t)
 	f.WriteTier(true, "sandbox dangerously-none\nallow git status ANY\n")
