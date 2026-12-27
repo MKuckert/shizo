@@ -16,9 +16,9 @@ import (
 )
 
 func (c *cli) attestDiff(tier gate.TierFile, err error) int {
-	var cfg *gate.Config
+	var parsed *gate.Tier
 	if err == nil {
-		cfg, err = tier.Read()
+		parsed, err = tier.Read()
 	}
 	if err != nil {
 		c.fail(err)
@@ -26,8 +26,8 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 	}
 	rec, err := gate.ReadAttestRecord(tier.RecordPath())
 	if errors.Is(err, fs.ErrNotExist) {
-		fmt.Fprintf(c.stdout, "--- no attestation record for %s tier\n+++ current %[1]s tier %s\n", cfg.Tier(), tier.Abs)
-		printDiffLines(c.stdout, newColorer(c.stdout), diffLines(nil, cfg.Canonical()))
+		fmt.Fprintf(c.stdout, "--- no attestation record for %s tier\n+++ current %[1]s tier %s\n", parsed.Name(), tier.Abs)
+		printDiffLines(c.stdout, newColorer(c.stdout), diffLines(nil, parsed.Canonical()))
 		return 1
 	}
 	if err != nil {
@@ -36,9 +36,9 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 	}
 
 	fmt.Fprintf(c.stdout, "--- attested %s tier (%s by %s)\n+++ current %[1]s tier %[4]s\n",
-		cfg.Tier(), rec.Fields["attested-at"], rec.Fields["attested-by"], tier.Abs)
-	lines := diffLines(rec.Rules, cfg.Canonical())
-	global, globalRec := cfg, rec
+		parsed.Name(), rec.Fields["attested-at"], rec.Fields["attested-by"], tier.Abs)
+	lines := diffLines(rec.Rules, parsed.Canonical())
+	global, globalRec := parsed, rec
 	if !tier.Global {
 		global, globalRec, err = gate.ReadGlobalAttestation()
 	}
@@ -47,7 +47,7 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 		err = gate.CheckRecord(global, globalRec, os.Getenv("PATH"))
 	}
 	if err == nil {
-		err = gate.CheckRecord(cfg, rec, os.Getenv("PATH"))
+		err = gate.CheckRecord(parsed, rec, os.Getenv("PATH"))
 	}
 	printDiffLines(c.stdout, newColorer(c.stdout), lines)
 
@@ -62,7 +62,7 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 	return 0
 }
 
-func pathDriftLines(global *gate.Config, rec gate.AttestRecord) []string {
+func pathDriftLines(global *gate.Tier, rec gate.AttestRecord) []string {
 	attested, live := rec.Fields["normalized-path"], gate.NormalizedPath(os.Getenv("PATH"), global.Trusted)
 	if attested == live {
 		return nil

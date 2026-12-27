@@ -17,37 +17,37 @@ const (
 	NormVersion  = "3"
 )
 
-func (c *Config) Tier() string {
-	if c.project {
+func (t *Tier) Name() string {
+	if t.project {
 		return "project"
 	}
 	return "global"
 }
 
-func (c *Config) Canonical() []string {
+func (t *Tier) Canonical() []string {
 	var lines []string
-	if !c.project {
-		lines = append(lines, "returntype "+c.ReturnMode, "sandbox "+c.SandboxMode,
-			"stdin "+c.StdinDefault, "project-trust "+c.projectTrust)
+	if !t.project {
+		lines = append(lines, "returntype "+t.ReturnMode, "sandbox "+t.SandboxMode,
+			"stdin "+t.StdinDefault, "project-trust "+t.projectTrust)
 	}
-	if c.unmatchedVerb != "" {
-		lines = append(lines, "default "+c.unmatchedVerb)
+	if t.unmatchedVerb != "" {
+		lines = append(lines, "default "+t.unmatchedVerb)
 	}
-	for _, dir := range slices.Compact(slices.Sorted(slices.Values(c.Trusted))) {
-		if c.project {
+	for _, dir := range slices.Compact(slices.Sorted(slices.Values(t.Trusted))) {
+		if t.project {
 			dir = strconv.Quote(dir)
 		}
 		lines = append(lines, "trust "+dir)
 	}
 	for _, verb := range []string{VerbAllow, VerbAsk, VerbDeny} {
 		var rules []string
-		for _, r := range c.Rules[verb] {
+		for _, r := range t.Rules[verb] {
 			rules = append(rules, r.canonical())
 		}
 		slices.Sort(rules)
 		lines = append(lines, rules...)
 	}
-	for _, o := range c.SortedOverrides() {
+	for _, o := range t.SortedOverrides() {
 		lines = append(lines, "overrides "+OverrideID(o.Global))
 	}
 	return lines
@@ -91,13 +91,13 @@ func (rec AttestRecord) Intact() bool {
 	return hashCanonical(rec.Rules) == rec.Fields["rules-hash"]
 }
 
-func CheckRecord(cfg *Config, rec AttestRecord, pathEnv string) error {
+func CheckRecord(tier *Tier, rec AttestRecord, pathEnv string) error {
 	switch {
 	case !rec.Current():
-		return errors.New(cfg.Tier() + " attestation schema/norm-version mismatch — re-attest")
-	case rec.Fields["rules-hash"] != hashCanonical(cfg.Canonical()):
-		return errors.New(cfg.Tier() + " rules changed since attestation — re-attest")
-	case !cfg.project && rec.Fields["normalized-path"] != NormalizedPath(pathEnv, cfg.Trusted):
+		return errors.New(tier.Name() + " attestation schema/norm-version mismatch — re-attest")
+	case rec.Fields["rules-hash"] != hashCanonical(tier.Canonical()):
+		return errors.New(tier.Name() + " rules changed since attestation — re-attest")
+	case !tier.project && rec.Fields["normalized-path"] != NormalizedPath(pathEnv, tier.Trusted):
 		return errors.New("PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`")
 	}
 	return nil

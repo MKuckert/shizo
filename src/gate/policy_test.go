@@ -135,7 +135,7 @@ func TestPolicyUnresolvableCommandPath(t *testing.T) {
 func TestPolicyUnresolvablePathEntry(t *testing.T) {
 	f := newPolicy(t, "")
 	testenv.WriteExe(t, filepath.Join(f.Proj, "sub"), "git")
-	cfg := f.loads()
+	policy := f.loads()
 	t.Chdir(t.TempDir())
 	const notAbs = "is not an absolute directory"
 	for _, c := range []struct {
@@ -150,7 +150,7 @@ func TestPolicyUnresolvablePathEntry(t *testing.T) {
 		{`eval x`, ":$BIN", KindDeny, "unconditionally denied"},
 	} {
 		f.env.path = f.Expand(c.path)
-		got, _ := Decide(c.cmd, f.Proj, cfg, f.env)
+		got, _ := Decide(c.cmd, f.Proj, policy, f.env)
 		if got.Kind != c.want || !strings.Contains(got.Reason, c.reason) {
 			t.Errorf("%q with PATH=%q: got %s (%s), want %s (%s)", c.cmd, c.path, got.Kind, got.Reason, c.want, c.reason)
 		}
@@ -485,11 +485,11 @@ func TestUnsetOrUnknownKindDenies(t *testing.T) {
 
 func TestLatencyBudget(t *testing.T) {
 	f := newPolicy(t, "")
-	cfg := f.loads()
+	policy := f.loads()
 	const iters = 200
 	start := time.Now()
 	for range iters {
-		Decide(`git log | grep foo | head -5 && ls -la > out.txt`, f.Proj, cfg, f.env)
+		Decide(`git log | grep foo | head -5 && ls -la > out.txt`, f.Proj, policy, f.env)
 	}
 	if avg := time.Since(start) / iters; avg > 20*time.Millisecond {
 		t.Errorf("avg decide latency %v exceeds 20ms budget", avg)
@@ -605,7 +605,7 @@ ask git tag ANY
 allow grep ANY
 `)
 	f.Exe("nice", "ionice")
-	cfg := f.loads()
+	policy := f.loads()
 	const (
 		push   = "denied by rule: deny git push ANY"
 		rm     = "denied by rule: deny rm ANY — delete by name"
@@ -647,8 +647,8 @@ allow grep ANY
 		{"git $x status", "", KindDeny, "unresolvable word (parameter/arithmetic/brace expansion or $'\\…' escape) in: git <var> status"},
 	}
 	for _, c := range cases {
-		cfg.StdinDefault = c.stdin
-		got, logs := Decide(c.cmd, f.Proj, cfg, f.env)
+		policy.StdinDefault = c.stdin
+		got, logs := Decide(c.cmd, f.Proj, policy, f.env)
 		if got.Kind != c.kind || got.Reason != c.want {
 			t.Errorf("%q:\n got %s %q\nwant %s %q", c.cmd, got.Kind, got.Reason, c.kind, c.want)
 		}
@@ -690,13 +690,14 @@ func TestStarterRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := ParseTier(string(data), TierScope{})
+	tier, err := ParseTier(string(data), TierScope{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	policy := Merge(tier, nil)
 	bin := t.TempDir()
 	testenv.WriteExe(t, bin, "git")
-	cfg.Trusted = []string{bin}
+	policy.Trusted = []string{bin}
 	env := Environ{path: bin, tmpdirs: []string{"/tmp"}, Sandboxed: true}
 	cwd := t.TempDir()
 
@@ -707,19 +708,19 @@ func TestStarterRules(t *testing.T) {
 		testenv.WriteExe(t, bin, name)
 		// By path: a leading bare `time` is the keyword.
 		for _, args := range []string{"", " 5 git status"} {
-			got, _ := Decide(filepath.Join(bin, name)+args, cwd, cfg, env)
+			got, _ := Decide(filepath.Join(bin, name)+args, cwd, policy, env)
 			if got.Kind != KindDeny || !strings.HasPrefix(got.Reason, "denied by rule: deny "+name+" ANY — run ") {
 				t.Errorf("%s%s: got %s (%s), want its deny with a reason", name, args, got.Kind, got.Reason)
 			}
 		}
 	}
 	for _, cmd := range []string{"git status", "git push", "git commit"} {
-		want, _ := Decide(cmd, cwd, cfg, env)
-		if got, _ := Decide("time "+cmd, cwd, cfg, env); got != want {
+		want, _ := Decide(cmd, cwd, policy, env)
+		if got, _ := Decide("time "+cmd, cwd, policy, env); got != want {
 			t.Errorf("time %s: got %v, want %v", cmd, got, want)
 		}
 	}
-	if got, _ := Decide("time git status", cwd, cfg, env); got.Kind != KindAllow {
+	if got, _ := Decide("time git status", cwd, policy, env); got.Kind != KindAllow {
 		t.Errorf("time git status: got %s (%s), want allow", got.Kind, got.Reason)
 	}
 
@@ -742,7 +743,7 @@ func TestStarterRules(t *testing.T) {
 		"rg --hostname-bin=./payload x .":         KindDeny,
 		"rg --pre ./payload x .":                  KindDeny,
 	} {
-		if got, _ := Decide(cmd, cwd, cfg, env); got.Kind != want {
+		if got, _ := Decide(cmd, cwd, policy, env); got.Kind != want {
 			t.Errorf("%s: got %s (%s), want %s", cmd, got.Kind, got.Reason, want)
 		}
 	}
@@ -757,12 +758,12 @@ func TestStarterRulesKeepForcePushesDenied(t *testing.T) {
 
 func TestPolicyProbesPathOnlyUnderNono(t *testing.T) {
 	f := newPolicy(t, "")
-	cfg := f.loads()
+	policy := f.loads()
 	f.env.path = t.TempDir() + ":" + f.Bin
 	f.env.probe = func(string) string { return "changed" }
 	for mode, want := range map[string]OutcomeKind{"nono": KindDeny, "dangerously-none": KindAllow} {
-		cfg.SandboxMode = mode
-		if got, _ := Decide("git status", f.Proj, cfg, f.env); got.Kind != want {
+		policy.SandboxMode = mode
+		if got, _ := Decide("git status", f.Proj, policy, f.env); got.Kind != want {
 			t.Errorf("sandbox %s: got %s (%s), want %s", mode, got.Kind, got.Reason, want)
 		}
 	}

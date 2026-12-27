@@ -2,28 +2,31 @@ package gate
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"shizo/src/testenv"
 )
 
-func summary(cfg *Config) string {
+func summary(p *Policy) string {
+	merged := Tier{Trusted: p.Trusted, ReturnMode: p.ReturnMode, SandboxMode: p.SandboxMode, StdinDefault: p.StdinDefault,
+		projectTrust: gateOff, unmatchedVerb: p.unmatchedVerb, Rules: p.Rules}
 	var out []string
-	for _, l := range cfg.Canonical() {
+	for _, l := range merged.Canonical() {
 		switch l {
 		case "returntype decision", "sandbox nono", "stdin ", "project-trust off":
 		default:
 			out = append(out, l)
 		}
 	}
-	for _, l := range cfg.IgnoredTexts() {
+	for _, l := range p.Ignored {
 		out = append(out, "ignored: "+l)
 	}
 	return strings.Join(out, "\n")
 }
 
-func TestLoadConfig(t *testing.T) {
+func TestLoadPolicy(t *testing.T) {
 	const under = "project-trust under-cwd\n"
 	for _, c := range []struct{ name, global, project, want string }{
 		{"defaults", "# global\nsandbox nono\n", "", ``},
@@ -35,7 +38,6 @@ deny "git" "push" ANY`},
 		{"every directive", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\nask rm HAS -rf\n", "",
 			`returntype automode
 stdin ask
-project-trust under-cwd
 ask "rm" HAS "-rf"`},
 		{"dangerously-none", "sandbox dangerously-none\nstdin deny\n", "", `sandbox dangerously-none
 stdin deny`},
@@ -55,12 +57,12 @@ ignored: project-trust under-cwd`},
 allow "git" "log"
 allow "ls" ANY`},
 		{"project trust needs the gate", "sandbox nono\n", "trust node_modules/.bin\n", `ignored: trust node_modules/.bin`},
-		{"project trust, relative", under + "sandbox nono\n", "trust node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
-		{"project trust, absolute", under + "sandbox nono\n", "trust $PROJ/node_modules/.bin\n", under + `trust $PROJ/node_modules/.bin`},
-		{"project trust, project root", under + "sandbox nono\n", "trust .\n", under + `trust $PROJ`},
+		{"project trust, relative", under + "sandbox nono\n", "trust node_modules/.bin\n", `trust $PROJ/node_modules/.bin`},
+		{"project trust, absolute", under + "sandbox nono\n", "trust $PROJ/node_modules/.bin\n", `trust $PROJ/node_modules/.bin`},
+		{"project trust, project root", under + "sandbox nono\n", "trust .\n", `trust $PROJ`},
 		{"project trust, outside", under + "sandbox nono\n",
 			"trust /tmp/evil\ntrust ../sibling/bin\ntrust node_modules/.bin/../../../evil\ntrust $PROJ/../evil\ntrust ''\n",
-			under + `ignored: trust /tmp/evil
+			`ignored: trust /tmp/evil
 ignored: trust ../sibling/bin
 ignored: trust node_modules/.bin/../../../evil
 ignored: trust $PROJ/../evil
@@ -75,15 +77,39 @@ ignored: trust ''`},
 	}
 }
 
-func TestLoadConfigRelativeProjectPath(t *testing.T) {
+func TestLoadPolicyRelativeProjectPath(t *testing.T) {
 	f := newFixture(t).install("project-trust under-cwd\nsandbox nono\n", "trust bin\n")
-	cfg := loadConfig(GlobalRulesPath(), ".shizo", f.Root)
+	cfg := loadPolicy(GlobalRulesPath(), ".shizo", f.Root)
 	if want := filepath.Join(f.Proj, "bin"); cfg.denyAll || len(cfg.Trusted) != 1 || cfg.Trusted[0] != want {
 		t.Errorf("trusted = %q (%s), want %s", cfg.Trusted, cfg.denyReason, want)
 	}
 }
 
-func TestLoadConfigDeniesBadRules(t *testing.T) {
+func TestMergeLeavesTiersAlone(t *testing.T) {
+	parse := func(rules string, sc TierScope) *Tier {
+		t.Helper()
+		tier, err := ParseTier(rules, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tier
+	}
+	const rules = "sandbox nono\ntrust /a\ntrust /b\ntrust /c\nallow ls\ndeny npm ANY\ndeny git push\ndeny rm\n"
+	global := parse(rules, TierScope{})
+	project := parse("allow npm test\ndeny curl ANY\n", ProjectScope(global, "/p/.shizo"))
+	merged := Merge(global, project)
+	if deny := merged.Rules[VerbDeny]; len(deny) != 4 || len(deny[0].OverriddenBy) != 1 || deny[1].OverriddenBy != nil {
+		t.Errorf("merged deny rules: %+v", deny)
+	}
+	if !reflect.DeepEqual(global, parse(rules, TierScope{})) {
+		t.Errorf("Merge changed the global tier: %+v", global)
+	}
+	if alone := Merge(global, nil); len(alone.Rules[VerbDeny]) != 3 || alone.unmatchedVerb != "" {
+		t.Errorf("without a project tier: %+v", alone)
+	}
+}
+
+func TestLoadPolicyDeniesBadRules(t *testing.T) {
 	f := newFixture(t)
 	f.denies("global rules unreadable")
 	for _, c := range []struct{ rules, want string }{
@@ -120,7 +146,7 @@ func TestLoadConfigDeniesBadRules(t *testing.T) {
 	f.denies("non-root")
 }
 
-func TestLoadConfigDeniesBadDefault(t *testing.T) {
+func TestLoadPolicyDeniesBadDefault(t *testing.T) {
 	const global = "sandbox dangerously-none\nallow ls ANY\n"
 	f := newFixture(t).install(global, "")
 	for _, c := range []struct{ project, want string }{
@@ -143,7 +169,7 @@ func TestLoadConfigDeniesBadDefault(t *testing.T) {
 	}
 }
 
-func TestLoadConfigUnreadableProjectRules(t *testing.T) {
+func TestLoadPolicyUnreadableProjectRules(t *testing.T) {
 	f := newFixture(t).install("sandbox dangerously-none\n", "")
 	f.loads()
 	testenv.WriteFile(t, f.tier(false).Abs, "file", "")
@@ -185,9 +211,9 @@ func TestProjectTrustRootBaseDir(t *testing.T) {
 	}
 }
 
-func parseRules(t *testing.T, body string) *Config {
+func parseRules(t *testing.T, body string) *Tier {
 	t.Helper()
-	cfg, err := ParseTier(body, TierScope{Project: true, Global: NewConfig()})
+	cfg, err := ParseTier(body, TierScope{Project: true, Global: NewTier()})
 	if err != nil {
 		t.Fatalf("%q: %s", body, err)
 	}

@@ -8,7 +8,7 @@ import (
 
 func TestCanonicalForm(t *testing.T) {
 	project := TierScope{true, trustGate(gateUnderCwd), "/repo"}
-	closed := TierScope{true, NewConfig(), "/repo"}
+	closed := TierScope{true, NewTier(), "/repo"}
 	form := func(rules string, sc TierScope) string {
 		t.Helper()
 		cfg, err := ParseTier(rules, sc)

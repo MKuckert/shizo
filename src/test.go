@@ -69,14 +69,14 @@ func runTest(c *cli, args []string) int {
 }
 
 func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
-	cfg := gate.LoadPolicy(gate.OperatorRoot(), in.ProjectDir.value)
+	policy := gate.LoadPolicy(gate.OperatorRoot(), in.ProjectDir.value)
 	env := gate.CurrentEnviron()
 	env.Sandboxed = env.Sandboxed || assumeSandboxed
-	outcome, logs := gate.Decide(in.ToolInput.Command, in.Cwd, cfg, env)
+	outcome, logs := gate.Decide(in.ToolInput.Command, in.Cwd, policy, env)
 
 	if asJSON {
 		in.SessionID = ""
-		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, cfg.IgnoredTexts()), "", "  ")
+		b, _ := json.MarshalIndent(newLogLine(in, in.ProjectDir.value, outcome, logs, policy.Ignored), "", "  ")
 		fmt.Fprintln(c.stdout, string(b))
 	} else {
 		renderTest(c.stdout, outcome, logs)
@@ -89,7 +89,7 @@ func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 		if !asJSON {
 			fmt.Fprintln(c.stderr, "      rule matches are evaluated now even if no sandbox is open")
 			env.Sandboxed = true
-			outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, cfg, env)
+			outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, policy, env)
 			fmt.Fprintln(c.stdout)
 			renderTest(c.stdout, outcome, logs)
 		}

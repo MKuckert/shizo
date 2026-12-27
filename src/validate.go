@@ -84,7 +84,7 @@ func validateProject(file, content string) []finding {
 }
 
 func validateFile(file, content string, sc gate.TierScope) []finding {
-	cfg := gate.NewConfig()
+	tier := gate.NewTier()
 	var out []finding
 	add := func(line int, lvl level, msg string) { out = append(out, finding{file, line, lvl, msg}) }
 
@@ -95,14 +95,14 @@ func validateFile(file, content string, sc gate.TierScope) []finding {
 		if gate.SkipLine(line) {
 			continue
 		}
-		line, trusted := strings.TrimSpace(line), len(cfg.Trusted)
-		if err := gate.ParseLine(cfg, line, sc); err != nil {
+		line, trusted := strings.TrimSpace(line), len(tier.Trusted)
+		if err := gate.ParseLine(tier, line, sc); err != nil {
 			add(i+1, levelError, err.Error())
 			continue
 		}
 		ruleLine[line] = i + 1
-		if len(cfg.Trusted) > trusted {
-			trustLine[cfg.Trusted[trusted]] = i + 1
+		if len(tier.Trusted) > trusted {
+			trustLine[tier.Trusted[trusted]] = i + 1
 		}
 		verb, _, _ := strings.Cut(line, " ")
 		if first, repeated := firstLine[line]; !repeated {
@@ -112,22 +112,22 @@ func validateFile(file, content string, sc gate.TierScope) []finding {
 		}
 	}
 
-	if !sc.Project && cfg.SandboxMode == "" {
+	if !sc.Project && tier.SandboxMode == "" {
 		add(0, levelError, gate.ErrNoSandbox.Error())
 	}
-	for _, r := range slices.Concat(cfg.Rules[gate.VerbDeny], cfg.Rules[gate.VerbAsk], cfg.Rules[gate.VerbAllow]) {
-		for _, msg := range lintRule(r, cfg) {
+	for _, r := range slices.Concat(tier.Rules[gate.VerbDeny], tier.Rules[gate.VerbAsk], tier.Rules[gate.VerbAllow]) {
+		for _, msg := range lintRule(r, tier) {
 			add(ruleLine[r.Raw], levelWarn, msg)
 		}
 	}
 	if sc.Project {
-		cfg.FindOverrides(sc.Global)
-		lintOverrides(cfg, sc.Global, func(r gate.Rule, lvl level, msg string) { add(ruleLine[r.Raw], lvl, msg) })
+		tier.FindOverrides(sc.Global)
+		lintOverrides(tier, sc.Global, func(r gate.Rule, lvl level, msg string) { add(ruleLine[r.Raw], lvl, msg) })
 	}
-	for _, ig := range cfg.Ignored {
+	for _, ig := range tier.Ignored {
 		add(ruleLine[ig.Text], levelWarn, ig.Reason+": "+ig.Text)
 	}
-	for _, dir := range cfg.Trusted {
+	for _, dir := range tier.Trusted {
 		for _, msg := range lintTrustDir(dir, sc) {
 			add(trustLine[dir], levelWarn, msg)
 		}
@@ -136,7 +136,7 @@ func validateFile(file, content string, sc gate.TierScope) []finding {
 	return out
 }
 
-func lintRule(r gate.Rule, cfg *gate.Config) []string {
+func lintRule(r gate.Rule, tier *gate.Tier) []string {
 	var out []string
 	if r.Tokens[0].Kind == gate.TokLiteral {
 		switch base := filepath.Base(r.Tokens[0].Text); {
@@ -147,12 +147,12 @@ func lintRule(r gate.Rule, cfg *gate.Config) []string {
 		}
 	}
 	if r.Action != gate.VerbDeny {
-		denies := cfg.Rules[gate.VerbDeny]
+		denies := tier.Rules[gate.VerbDeny]
 		if i := slices.IndexFunc(denies, func(d gate.Rule) bool { return denyShadows(r, d) }); i >= 0 {
 			out = append(out, fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", r.Action, denies[i].Raw, r.Raw))
 		}
 	}
-	if r.Action == gate.VerbAllow && r.StdinOnly && cfg.StdinDefault == gate.VerbDeny {
+	if r.Action == gate.VerbAllow && r.StdinOnly && tier.StdinDefault == gate.VerbDeny {
 		out = append(out, "STDIN allow rule has no effect under 'stdin deny': "+r.Raw)
 	}
 	return out
@@ -174,20 +174,20 @@ func denyShadows(a, d gate.Rule) bool {
 	return true
 }
 
-func lintOverrides(cfg, global *gate.Config, add func(r gate.Rule, lvl level, msg string)) {
-	for _, o := range cfg.SortedOverrides() {
+func lintOverrides(tier, global *gate.Tier, add func(r gate.Rule, lvl level, msg string)) {
+	for _, o := range tier.SortedOverrides() {
 		add(o.By[0], levelNote, gate.OverrideNote(o.Global))
 	}
-	for _, r := range slices.Concat(cfg.Rules[gate.VerbAsk], cfg.Rules[gate.VerbAllow]) {
-		if g := blockingRule(cfg, global, r); g != nil {
+	for _, r := range slices.Concat(tier.Rules[gate.VerbAsk], tier.Rules[gate.VerbAllow]) {
+		if g := blockingRule(tier, global, r); g != nil {
 			add(r, levelWarn, fmt.Sprintf("%s rule has no effect: it doesn't override the stricter global rule %q: %s", r.Action, g.Text, r.Raw))
 		}
 	}
 }
 
-func blockingRule(cfg, global *gate.Config, r gate.Rule) *gate.Rule {
+func blockingRule(tier, global *gate.Tier, r gate.Rule) *gate.Rule {
 	for _, g := range slices.Concat(global.Rules[gate.VerbDeny], global.Rules[gate.VerbAsk]) {
-		lifted := slices.ContainsFunc(cfg.Overrides[gate.OverrideID(g)].By, func(e gate.Rule) bool { return overlaps(e, r) })
+		lifted := slices.ContainsFunc(tier.Overrides[gate.OverrideID(g)].By, func(e gate.Rule) bool { return overlaps(e, r) })
 		blocks := gate.Covers(g, r) || denyShadows(r, g) || g.Key() == r.Key()
 		if blocks && !lifted && gate.Strictness[g.Action] > gate.Strictness[r.Action] {
 			return &g

@@ -149,7 +149,7 @@ func FuzzMatch(f *testing.F) {
 		if err != nil {
 			return
 		}
-		ParseLine(NewConfig(), "deny "+ruleBody, TierScope{})
+		ParseLine(NewTier(), "deny "+ruleBody, TierScope{})
 		r, err := BuildRule("allow", toks, ruleBody)
 		if err != nil {
 			return

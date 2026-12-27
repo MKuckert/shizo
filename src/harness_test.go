@@ -91,10 +91,10 @@ const (
 // without updatedInput (docs/CODEX.md "Decisions"). Copilot merges the stdout
 // JSON with the exit-2 deny, so the reason survives (docs/COPILOT.md "Decisions").
 func TestEmit(t *testing.T) {
-	decision, automode := &gate.Config{ReturnMode: "decision"}, &gate.Config{ReturnMode: "automode"}
+	decision, automode := &gate.Policy{ReturnMode: "decision"}, &gate.Policy{ReturnMode: "automode"}
 	for _, c := range []struct {
 		h       Harness
-		cfg     *gate.Config
+		cfg     *gate.Policy
 		tool    string
 		outcome gate.Outcome
 		want    answer

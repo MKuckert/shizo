@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func verifyAttestation(global, project *Config, projectPath, root string) error {
+func verifyAttestation(global, project *Tier, projectPath, root string) error {
 	if InSandbox() {
 		if ok, detail := ProbeStoreReadOnly(AttestDirIn(root)); !ok {
 			return errors.New("attestation store is writable in-sandbox: " + detail +
@@ -26,20 +26,20 @@ func verifyAttestation(global, project *Config, projectPath, root string) error 
 	return verifyTier(project, projectAttestPath(root, abs))
 }
 
-func verifyTier(cfg *Config, recordPath string) error {
+func verifyTier(tier *Tier, recordPath string) error {
 	rec, err := ReadAttestRecord(recordPath)
 	if err != nil {
-		return notAttested(cfg, err)
+		return notAttested(tier, err)
 	}
-	return CheckRecord(cfg, rec, os.Getenv("PATH"))
+	return CheckRecord(tier, rec, os.Getenv("PATH"))
 }
 
-func notAttested(cfg *Config, err error) error {
+func notAttested(tier *Tier, err error) error {
 	command := "shizo attest"
-	if !cfg.project {
+	if !tier.project {
 		command += " --global"
 	}
-	return fmt.Errorf("%s rules not attested (%w); run `%s`", cfg.Tier(), err, command)
+	return fmt.Errorf("%s rules not attested (%w); run `%s`", tier.Name(), err, command)
 }
 
 func ProbeStoreReadOnly(attestDir string) (ok bool, detail string) {
@@ -118,7 +118,7 @@ func (t TierFile) Scope() TierScope {
 	return ProjectScope(InstalledGlobal(), t.Abs)
 }
 
-func (t TierFile) Read() (*Config, error) {
+func (t TierFile) Read() (*Tier, error) {
 	data, err := os.ReadFile(t.Path)
 	if err != nil {
 		return nil, fmt.Errorf("unreadable: %s: %w", t.Path, err)
@@ -126,28 +126,28 @@ func (t TierFile) Read() (*Config, error) {
 	return ParseTier(string(data), t.Scope())
 }
 
-func InstalledGlobal() *Config {
+func InstalledGlobal() *Tier {
 	data, _ := os.ReadFile(GlobalRulesPath())
-	if cfg, _ := ParseTier(string(data), TierScope{}); cfg != nil {
-		return cfg
+	if tier, _ := ParseTier(string(data), TierScope{}); tier != nil {
+		return tier
 	}
-	return NewConfig()
+	return NewTier()
 }
 
-func (t TierFile) Attest(cfg *Config) error {
+func (t TierFile) Attest(tier *Tier) error {
 	fields := map[string]string{
 		"schema":       attestSchema,
-		"tier":         cfg.Tier(),
+		"tier":         tier.Name(),
 		"norm-version": NormVersion,
 		"rules-path":   t.Abs,
-		"rules-hash":   hashCanonical(cfg.Canonical()),
+		"rules-hash":   hashCanonical(tier.Canonical()),
 		"attested-at":  time.Now().UTC().Format(time.RFC3339),
 		"attested-by":  attestedBy(),
 	}
 	if t.Global {
-		fields["normalized-path"] = NormalizedPath(os.Getenv("PATH"), cfg.Trusted)
+		fields["normalized-path"] = NormalizedPath(os.Getenv("PATH"), tier.Trusted)
 	}
-	return writeAttestRecord(t.RecordPath(), AttestRecord{fields, cfg.Canonical()})
+	return writeAttestRecord(t.RecordPath(), AttestRecord{fields, tier.Canonical()})
 }
 
 func attestedBy() string {
@@ -188,18 +188,18 @@ func ReadAttestRecord(path string) (AttestRecord, error) {
 	return parseAttestRecord(string(data)), nil
 }
 
-func ReadGlobalAttestation() (*Config, AttestRecord, error) {
+func ReadGlobalAttestation() (*Tier, AttestRecord, error) {
 	data, err := os.ReadFile(GlobalRulesPath())
 	if err != nil {
 		return nil, AttestRecord{}, fmt.Errorf("global rules unreadable: %w", err)
 	}
-	cfg, err := ParseTier(string(data), TierScope{})
+	tier, err := ParseTier(string(data), TierScope{})
 	if err != nil {
 		return nil, AttestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
 	}
 	rec, err := ReadAttestRecord(globalAttestPath(OperatorRoot()))
 	if err != nil {
-		return nil, AttestRecord{}, notAttested(cfg, err)
+		return nil, AttestRecord{}, notAttested(tier, err)
 	}
-	return cfg, rec, nil
+	return tier, rec, nil
 }

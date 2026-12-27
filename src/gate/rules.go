@@ -15,7 +15,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-type Config struct {
+type Tier struct {
 	Trusted       []string
 	ReturnMode    string
 	SandboxMode   string
@@ -27,19 +27,27 @@ type Config struct {
 	Ignored       []IgnoredLine
 	project       bool
 	seen          map[string]bool
+}
+
+func NewTier() *Tier {
+	return &Tier{ReturnMode: "decision", projectTrust: gateOff, Rules: map[string][]Rule{},
+		Overrides: map[string]Override{}, seen: map[string]bool{}}
+}
+
+type Policy struct {
+	Trusted       []string
+	ReturnMode    string
+	SandboxMode   string
+	StdinDefault  string
+	Rules         map[string][]Rule
+	Ignored       []string
+	unmatchedVerb string
 	denyAll       bool
 	denyReason    string
 }
 
-func NewConfig() *Config {
-	return &Config{ReturnMode: "decision", projectTrust: gateOff, Rules: map[string][]Rule{},
-		Overrides: map[string]Override{}, seen: map[string]bool{}}
-}
-
-func denyAllConfig(reason string) *Config {
-	cfg := NewConfig()
-	cfg.denyAll, cfg.denyReason = true, reason
-	return cfg
+func denyAllPolicy(reason string) *Policy {
+	return &Policy{ReturnMode: "decision", denyAll: true, denyReason: reason}
 }
 
 type IgnoredLine struct {
@@ -47,16 +55,8 @@ type IgnoredLine struct {
 	Reason string
 }
 
-func (c *Config) ignore(text, reason string) {
-	c.Ignored = append(c.Ignored, IgnoredLine{text, reason})
-}
-
-func (c *Config) IgnoredTexts() []string {
-	var out []string
-	for _, ig := range c.Ignored {
-		out = append(out, ig.Text)
-	}
-	return out
+func (t *Tier) ignore(text, reason string) {
+	t.Ignored = append(t.Ignored, IgnoredLine{text, reason})
 }
 
 const (
@@ -66,11 +66,11 @@ const (
 
 type TierScope struct {
 	Project bool
-	Global  *Config
+	Global  *Tier
 	BaseDir string
 }
 
-func ProjectScope(global *Config, rulesPath string) TierScope {
+func ProjectScope(global *Tier, rulesPath string) TierScope {
 	sc := TierScope{Project: true, Global: global}
 	if abs, err := filepath.Abs(rulesPath); err == nil {
 		sc.BaseDir = filepath.Dir(abs)
@@ -87,23 +87,23 @@ func RootBlocksNono(euid int, mode string) error {
 	return nil
 }
 
-func LoadPolicy(root, projectDir string) *Config {
+func LoadPolicy(root, projectDir string) *Policy {
 	if !filepath.IsAbs(projectDir) {
-		return denyAllConfig(fmt.Sprintf("project directory is missing or not absolute (%q), so the project rules cannot be selected; "+
+		return denyAllPolicy(fmt.Sprintf("project directory is missing or not absolute (%q), so the project rules cannot be selected; "+
 			"in pi or OpenCode, re-run `shizo install pi-extension` or `shizo install opencode-plugin`: an outdated plugin does not send it", projectDir))
 	}
-	return loadConfig(filepath.Join(root, "global", "rules"), ProjectRulesPathFor(projectDir), root)
+	return loadPolicy(filepath.Join(root, "global", "rules"), ProjectRulesPathFor(projectDir), root)
 }
 
-func loadConfig(globalPath, projectPath, root string) *Config {
-	cfg, err := loadTiers(globalPath, projectPath, root)
+func loadPolicy(globalPath, projectPath, root string) *Policy {
+	p, err := loadTiers(globalPath, projectPath, root)
 	if err != nil {
-		return denyAllConfig(err.Error())
+		return denyAllPolicy(err.Error())
 	}
-	return cfg
+	return p
 }
 
-func loadTiers(globalPath, projectPath, root string) (*Config, error) {
+func loadTiers(globalPath, projectPath, root string) (*Policy, error) {
 	data, err := os.ReadFile(globalPath)
 	if err != nil {
 		return nil, fmt.Errorf("global rules unreadable (%s): %w", globalPath, err)
@@ -116,7 +116,7 @@ func loadTiers(globalPath, projectPath, root string) (*Config, error) {
 		return nil, err
 	}
 
-	var project *Config
+	var project *Tier
 	if projectPath != "" {
 		data, err := readProjectTier(projectPath)
 		switch {
@@ -135,10 +135,7 @@ func loadTiers(globalPath, projectPath, root string) (*Config, error) {
 			return nil, err
 		}
 	}
-	if project != nil {
-		global.Merge(project)
-	}
-	return global, nil
+	return Merge(global, project), nil
 }
 
 const maxProjectTier = 256 << 10
@@ -159,18 +156,25 @@ func CheckSize(content string, sc TierScope) error {
 	return nil
 }
 
-func (c *Config) Merge(project *Config) {
-	c.unmatchedVerb = project.unmatchedVerb
-	c.Trusted = append(c.Trusted, project.Trusted...)
-	c.Ignored = append(c.Ignored, project.Ignored...)
-	for verb, rules := range c.Rules {
-		for i, r := range rules {
-			c.Rules[verb][i].OverriddenBy = project.Overrides[OverrideID(r)].By
+func Merge(global, project *Tier) *Policy {
+	p := &Policy{Trusted: slices.Clone(global.Trusted), ReturnMode: global.ReturnMode,
+		SandboxMode: global.SandboxMode, StdinDefault: global.StdinDefault, Rules: map[string][]Rule{}}
+	if project == nil {
+		project = &Tier{}
+	}
+	p.unmatchedVerb = project.unmatchedVerb
+	p.Trusted = append(p.Trusted, project.Trusted...)
+	for _, ig := range slices.Concat(global.Ignored, project.Ignored) {
+		p.Ignored = append(p.Ignored, ig.Text)
+	}
+	for _, verb := range VerbsByPrecedence {
+		for _, r := range global.Rules[verb] {
+			r.OverriddenBy = project.Overrides[OverrideID(r)].By
+			p.Rules[verb] = append(p.Rules[verb], r)
 		}
+		p.Rules[verb] = append(p.Rules[verb], project.Rules[verb]...)
 	}
-	for verb, rules := range project.Rules {
-		c.Rules[verb] = append(c.Rules[verb], rules...)
-	}
+	return p
 }
 
 func InsideFence(dir, baseDir string) bool {
@@ -179,27 +183,27 @@ func InsideFence(dir, baseDir string) bool {
 
 var ErrNoSandbox = errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 
-func ParseTier(content string, sc TierScope) (*Config, error) {
+func ParseTier(content string, sc TierScope) (*Tier, error) {
 	if err := CheckSize(content, sc); err != nil {
 		return nil, err
 	}
-	cfg := NewConfig()
-	cfg.project = sc.Project
+	tier := NewTier()
+	tier.project = sc.Project
 	for _, line := range strings.Split(content, "\n") {
 		if SkipLine(line) {
 			continue
 		}
-		if err := ParseLine(cfg, strings.TrimSpace(line), sc); err != nil {
+		if err := ParseLine(tier, strings.TrimSpace(line), sc); err != nil {
 			return nil, err
 		}
 	}
-	if !sc.Project && cfg.SandboxMode == "" {
-		return cfg, ErrNoSandbox
+	if !sc.Project && tier.SandboxMode == "" {
+		return tier, ErrNoSandbox
 	}
 	if sc.Project {
-		cfg.FindOverrides(sc.Global)
+		tier.FindOverrides(sc.Global)
 	}
-	return cfg, nil
+	return tier, nil
 }
 
 func SkipLine(line string) bool {
@@ -210,34 +214,34 @@ func SkipLine(line string) bool {
 type directive struct {
 	values      []string
 	expect      string
-	field       func(*Config) *string
+	field       func(*Tier) *string
 	projectOnly bool
 }
 
 var directives = map[string]directive{
 	"default": {
 		values: []string{VerbDeny}, expect: "must be deny", projectOnly: true,
-		field: func(c *Config) *string { return &c.unmatchedVerb },
+		field: func(t *Tier) *string { return &t.unmatchedVerb },
 	},
 	"project-trust": {
 		values: []string{gateOff, gateUnderCwd}, expect: "must be off or under-cwd",
-		field: func(c *Config) *string { return &c.projectTrust },
+		field: func(t *Tier) *string { return &t.projectTrust },
 	},
 	"returntype": {
 		values: []string{"decision", "automode"}, expect: "must be decision or automode",
-		field: func(c *Config) *string { return &c.ReturnMode },
+		field: func(t *Tier) *string { return &t.ReturnMode },
 	},
 	"sandbox": {
 		values: []string{"nono", "dangerously-none"}, expect: "must be nono or dangerously-none",
-		field: func(c *Config) *string { return &c.SandboxMode },
+		field: func(t *Tier) *string { return &t.SandboxMode },
 	},
 	"stdin": {
 		values: []string{VerbAllow, VerbAsk, VerbDeny}, expect: "must be allow, ask, or deny",
-		field: func(c *Config) *string { return &c.StdinDefault },
+		field: func(t *Tier) *string { return &t.StdinDefault },
 	},
 }
 
-func ParseLine(cfg *Config, line string, sc TierScope) error {
+func ParseLine(t *Tier, line string, sc TierScope) error {
 	toks, err := ParseRuleWords(line)
 	switch {
 	case err != nil:
@@ -249,7 +253,7 @@ func ParseLine(cfg *Config, line string, sc TierScope) error {
 	case StartsRule(toks):
 		r, err := BuildRule(toks[0].Text, toks[1:], line)
 		if err == nil {
-			cfg.Rules[r.Action] = append(cfg.Rules[r.Action], r)
+			t.Rules[r.Action] = append(t.Rules[r.Action], r)
 		}
 		return err
 	}
@@ -266,25 +270,25 @@ func ParseLine(cfg *Config, line string, sc TierScope) error {
 	case d.projectOnly && !sc.Project:
 		return fmt.Errorf("%s belongs in the project's .shizo, not in the global tier: %s", name, line)
 	case sc.Project && known && !d.projectOnly:
-		cfg.ignore(line, "directive ignored in project tier (global-tier only)")
+		t.ignore(line, "directive ignored in project tier (global-tier only)")
 	case sc.Project && name == "trust":
 		if dir, err := projectTrustDir(arg, sc); err != nil {
-			cfg.ignore(line, "project trust is ignored: "+err.Error())
+			t.ignore(line, "project trust is ignored: "+err.Error())
 		} else {
-			cfg.Trusted = append(cfg.Trusted, dir)
+			t.Trusted = append(t.Trusted, dir)
 		}
-	case len(cfg.Rules) > 0:
+	case len(t.Rules) > 0:
 		return errors.New("directive after rules: " + line)
-	case cfg.seen[name]:
+	case t.seen[name]:
 		return fmt.Errorf("duplicate %s: %s", name, line)
 	case !known && !filepath.IsAbs(arg):
 		return errors.New("trust needs one absolute directory: " + line)
 	case !known:
-		cfg.Trusted = append(cfg.Trusted, arg)
+		t.Trusted = append(t.Trusted, arg)
 	case !slices.Contains(d.values, arg):
 		return fmt.Errorf("%s %s: %s", name, d.expect, line)
 	default:
-		*d.field(cfg), cfg.seen[name] = arg, true
+		*d.field(t), t.seen[name] = arg, true
 	}
 	return nil
 }

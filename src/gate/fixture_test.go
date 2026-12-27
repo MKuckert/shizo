@@ -19,8 +19,8 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func trustGate(gate string) *Config {
-	cfg := NewConfig()
+func trustGate(gate string) *Tier {
+	cfg := NewTier()
 	cfg.projectTrust = gate
 	return cfg
 }
@@ -57,11 +57,11 @@ func (f *fixture) install(global, project string) *fixture {
 	return f
 }
 
-func (f *fixture) load() *Config {
+func (f *fixture) load() *Policy {
 	return LoadPolicy(f.Root, f.Proj)
 }
 
-func (f *fixture) loads() *Config {
+func (f *fixture) loads() *Policy {
 	f.Helper()
 	cfg := f.load()
 	if cfg.denyAll {

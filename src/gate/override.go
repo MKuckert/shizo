@@ -14,27 +14,27 @@ type Override struct {
 
 func OverrideID(r Rule) string { return r.Action + " " + r.Key() }
 
-func (c *Config) Overridable() []Rule {
-	if c.SandboxMode != "nono" {
+func (t *Tier) Overridable() []Rule {
+	if t.SandboxMode != "nono" {
 		return nil
 	}
-	return slices.Concat(c.Rules[VerbDeny], c.Rules[VerbAsk])
+	return slices.Concat(t.Rules[VerbDeny], t.Rules[VerbAsk])
 }
 
-func (c *Config) FindOverrides(global *Config) {
-	own := slices.Concat(c.Rules[VerbAsk], c.Rules[VerbAllow])
+func (t *Tier) FindOverrides(global *Tier) {
+	own := slices.Concat(t.Rules[VerbAsk], t.Rules[VerbAllow])
 	for _, g := range global.Overridable() {
 		by := slices.DeleteFunc(slices.Clone(own), func(r Rule) bool { return !Overrides(r, g) })
 		if len(by) > 0 {
-			c.Overrides[OverrideID(g)] = Override{g, by}
+			t.Overrides[OverrideID(g)] = Override{g, by}
 		}
 	}
 }
 
-func (c *Config) SortedOverrides() []Override {
+func (t *Tier) SortedOverrides() []Override {
 	var out []Override
-	for _, id := range slices.Sorted(maps.Keys(c.Overrides)) {
-		out = append(out, c.Overrides[id])
+	for _, id := range slices.Sorted(maps.Keys(t.Overrides)) {
+		out = append(out, t.Overrides[id])
 	}
 	return out
 }

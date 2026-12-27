@@ -23,7 +23,7 @@ func TestValidateFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	off, underCwd := gate.ProjectScope(gate.NewConfig(), f.Proj+"/.shizo"), gate.ProjectScope(gated, f.Proj+"/.shizo")
+	off, underCwd := gate.ProjectScope(gate.NewTier(), f.Proj+"/.shizo"), gate.ProjectScope(gated, f.Proj+"/.shizo")
 	const dead, shadowed = "warning: rule has no effect", "rule is fully shadowed by deny rule"
 	for _, c := range []struct {
 		name, body string

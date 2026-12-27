@@ -58,11 +58,11 @@ func (cl CmdLog) Reason() string { return joinReasons([]CmdLog{cl}, cl.Kind) }
 const heredocReason = "here-documents are not allowed (bash may end one earlier than the parser and run the rest); " +
 	"pass multi-line text as a quoted argument, or write it to a file with the harness's file tool and pass the file (git commit -F FILE)"
 
-func Decide(command, cwd string, cfg *Config, env Environ) (Outcome, []CmdLog) {
-	if cfg.denyAll {
-		return Outcome{KindDeny, cfg.denyReason}, nil
+func Decide(command, cwd string, p *Policy, env Environ) (Outcome, []CmdLog) {
+	if p.denyAll {
+		return Outcome{KindDeny, p.denyReason}, nil
 	}
-	if cfg.SandboxMode == "dangerously-none" {
+	if p.SandboxMode == "dangerously-none" {
 		env.probe = nil
 	} else if !env.Sandboxed {
 		return Outcome{KindDeny, "sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset"}, nil
@@ -78,7 +78,7 @@ func Decide(command, cwd string, cfg *Config, env Environ) (Outcome, []CmdLog) {
 	cdPresent := hasCd(ex.commands)
 	for _, cmd := range ex.commands {
 		cl := CmdLog{Argv: displayArgv(cmd.argv), StdinFed: cmd.stdinFed, cmd: cmd}
-		cl.decide(cfg, cwd, env, cdPresent)
+		cl.decide(p, cwd, env, cdPresent)
 		kind = min(kind, cl.Kind)
 		logs = append(logs, cl)
 	}
@@ -166,7 +166,7 @@ func ruleReasons(prefix string, matched []Rule) []segmentReason {
 	return out
 }
 
-func (cl *CmdLog) decide(cfg *Config, cwd string, env Environ, cdPresent bool) {
+func (cl *CmdLog) decide(p *Policy, cwd string, env Environ, cdPresent bool) {
 	cmd, shown := cl.cmd, strings.Join(cl.Argv, " ")
 	switch {
 	case cmd.stdinCompound:
@@ -194,7 +194,7 @@ func (cl *CmdLog) decide(cfg *Config, cwd string, env Environ, cdPresent bool) {
 		return
 	}
 
-	res := resolveCommand(name, cfg.Trusted, cwd, env.path, env.probe)
+	res := resolveCommand(name, p.Trusted, cwd, env.path, env.probe)
 	switch {
 	case res.builtin && builtinAssigns(cmd.argv, cmd.globbed):
 		cl.deny("builtin may assign a variable later commands inherit: " + shown)
@@ -205,14 +205,14 @@ func (cl *CmdLog) decide(cfg *Config, cwd string, env Environ, cdPresent bool) {
 		cl.deny(res.err)
 	default:
 		cl.Resolved = res.path
-		cl.applyRules(cfg, shown)
+		cl.applyRules(p, shown)
 	}
 }
 
-func (cl *CmdLog) applyRules(cfg *Config, shown string) {
+func (cl *CmdLog) applyRules(p *Policy, shown string) {
 	for _, verb := range VerbsByPrecedence {
 		var matched []Rule
-		for _, r := range cfg.Rules[verb] {
+		for _, r := range p.Rules[verb] {
 			if r.applies(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed) {
 				matched = append(matched, r)
 			}
@@ -227,9 +227,9 @@ func (cl *CmdLog) applyRules(cfg *Config, shown string) {
 			cl.settle(KindDeny, ruleReasons("denied by rule: ", matched)...)
 		case verb == VerbAsk:
 			cl.settle(KindAsk, ruleReasons("ask rule: ", matched)...)
-		case cl.cmd.stdinFed && cfg.StdinDefault == VerbDeny:
+		case cl.cmd.stdinFed && p.StdinDefault == VerbDeny:
 			cl.settle(KindDeny, downgrade)
-		case cl.cmd.stdinFed && cfg.StdinDefault == VerbAsk:
+		case cl.cmd.stdinFed && p.StdinDefault == VerbAsk:
 			cl.settle(KindAsk, downgrade)
 		default:
 			cl.settle(KindAllow)
@@ -237,7 +237,7 @@ func (cl *CmdLog) applyRules(cfg *Config, shown string) {
 		return
 	}
 	unmatched := segmentReason{text: "no rule matches: " + shown}
-	if cfg.unmatchedVerb == VerbDeny {
+	if p.unmatchedVerb == VerbDeny {
 		unmatched.reason = defaultDenyReason
 		cl.settle(KindDeny, unmatched)
 		return

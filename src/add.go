@@ -111,19 +111,19 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	cfg, onFile, err := parseTiers(global, project.data, w.tier.Path)
+	policy, onFile, err := parseTiers(global, project.data, w.tier.Path)
 	if err != nil {
 		return "", err
 	}
-	if err := globalUsable(cfg.SandboxMode); err != nil {
+	if err := globalUsable(policy.SandboxMode); err != nil {
 		fmt.Fprintf(w.stderr, "add: warning: every command stays denied until this is fixed: %s\n", printableError(err))
 	}
 
-	seg, err := w.pickSegment(cfg)
+	seg, err := w.pickSegment(policy)
 	if err != nil {
 		return "", err
 	}
-	o, err := w.pickOption(seg, action, mode, cfg.StdinDefault, onFile)
+	o, err := w.pickOption(seg, action, mode, policy.StdinDefault, onFile)
 	if err != nil {
 		return "", err
 	}
@@ -145,7 +145,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 		fmt.Fprintf(w.stdout, "note: %s\n", escapeHidden(n))
 	}
 	fmt.Fprintln(w.stdout, "\nbefore:")
-	w.preview(cfg)
+	w.preview(policy)
 	fmt.Fprintln(w.stdout, "\nafter:")
 	w.preview(after)
 	fmt.Fprintln(w.stdout)
@@ -159,15 +159,15 @@ func globalUsable(sandboxMode string) error {
 	if err := gate.RootBlocksNono(gate.Euid(), sandboxMode); err != nil {
 		return err
 	}
-	cfg, rec, err := gate.ReadGlobalAttestation()
+	global, rec, err := gate.ReadGlobalAttestation()
 	if err != nil {
 		return err
 	}
-	return gate.CheckRecord(cfg, rec, os.Getenv("PATH"))
+	return gate.CheckRecord(global, rec, os.Getenv("PATH"))
 }
 
-func (w addWizard) preview(cfg *gate.Config) {
-	out, logs := gate.Decide(w.command, w.cwd, cfg, addEnviron())
+func (w addWizard) preview(p *gate.Policy) {
+	out, logs := gate.Decide(w.command, w.cwd, p, addEnviron())
 	out.Reason = escapeHidden(out.Reason)
 	for i := range logs {
 		logs[i].Resolved, logs[i].Rule = escapeHidden(logs[i].Resolved), escapeHidden(logs[i].Rule)
@@ -184,35 +184,30 @@ func addEnviron() gate.Environ {
 	return env
 }
 
-func parseTiers(global, project, projectPath string) (*gate.Config, []tierRule, error) {
-	cfg, err := gate.ParseTier(global, gate.TierScope{})
+func parseTiers(globalRules, projectRules, projectPath string) (*gate.Policy, []tierRule, error) {
+	global, err := gate.ParseTier(globalRules, gate.TierScope{})
 	if errors.Is(err, gate.ErrNoSandbox) {
 		return nil, nil, err
 	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("global tier: %w", err)
 	}
-	own, err := gate.ParseTier(project, gate.ProjectScope(cfg, projectPath))
+	project, err := gate.ParseTier(projectRules, gate.ProjectScope(global, projectPath))
 	if err != nil {
 		return nil, nil, fmt.Errorf("project tier: %w", err)
 	}
-	overridable := len(cfg.Overridable()) > 0
-	globals := map[string]int{}
-	for verb, rules := range cfg.Rules {
-		globals[verb] = len(rules)
-	}
-	cfg.Merge(own)
+	policy := gate.Merge(global, project)
 	var onFile []tierRule
 	for _, verb := range gate.VerbsByPrecedence {
-		for i, r := range cfg.Rules[verb] {
-			tier := cfg
-			if i >= globals[verb] {
-				tier = own
+		for i, r := range policy.Rules[verb] {
+			tier := global
+			if i >= len(global.Rules[verb]) {
+				tier = project
 			}
-			onFile = append(onFile, tierRule{r, tier.Tier(), overridable && tier == cfg})
+			onFile = append(onFile, tierRule{r, tier.Name(), tier == global && len(global.Overridable()) > 0})
 		}
 	}
-	return cfg, onFile, nil
+	return policy, onFile, nil
 }
 
 type segment struct {
@@ -224,12 +219,11 @@ type segment struct {
 	blocked  string
 }
 
-func splitSegments(command, cwd string, cfg *gate.Config, env gate.Environ) ([]segment, error) {
-	open := gate.NewConfig()
-	open.SandboxMode, open.Trusted = cfg.SandboxMode, cfg.Trusted
-	open.Rules[gate.VerbAllow] = []gate.Rule{gate.NewRule(gate.VerbAllow, nil, gate.RuleToken{Kind: gate.TokANY})}
+func splitSegments(command, cwd string, p *gate.Policy, env gate.Environ) ([]segment, error) {
+	open := &gate.Policy{SandboxMode: p.SandboxMode, Trusted: p.Trusted, Rules: map[string][]gate.Rule{
+		gate.VerbAllow: {gate.NewRule(gate.VerbAllow, nil, gate.RuleToken{Kind: gate.TokANY})}}}
 	best, possible := gate.Decide(command, cwd, open, env)
-	_, now := gate.Decide(command, cwd, cfg, env)
+	_, now := gate.Decide(command, cwd, p, env)
 
 	hopeless := gate.DenialOutsideSegments(command, cwd, env)
 	if best.Kind == gate.KindDeny && !slices.ContainsFunc(possible, func(cl gate.CmdLog) bool { return cl.Kind == gate.KindDeny }) {
@@ -256,8 +250,8 @@ func splitSegments(command, cwd string, cfg *gate.Config, env gate.Environ) ([]s
 	return segs, nil
 }
 
-func (w addWizard) pickSegment(cfg *gate.Config) (segment, error) {
-	segs, err := splitSegments(w.command, w.cwd, cfg, addEnviron())
+func (w addWizard) pickSegment(p *gate.Policy) (segment, error) {
+	segs, err := splitSegments(w.command, w.cwd, p, addEnviron())
 	if err != nil {
 		return segment{}, err
 	}

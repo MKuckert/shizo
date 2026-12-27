@@ -48,7 +48,7 @@ func TestAttestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-func TestLoadConfigNeedsAttestation(t *testing.T) {
+func TestLoadPolicyNeedsAttestation(t *testing.T) {
 	const global = "project-trust under-cwd\nsandbox nono\ntrust $BIN\nallow git status ANY\ndeny git push ANY reason \"ask first\"\n"
 	const project = "deny git push ANY\nask rm ANY reason \"check the path\"\n"
 	const globalChanged, projectChanged = "global rules changed", "project rules changed"

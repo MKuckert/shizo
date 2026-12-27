@@ -20,8 +20,8 @@ func (claudeHarness) ProjectDir(in hookInput, env hookEnv) string {
 	return env.claudeProjectDir
 }
 
-func (claudeHarness) Emit(w io.Writer, in hookInput, cfg *gate.Config, outcome gate.Outcome) int {
-	if defers(cfg, outcome) {
+func (claudeHarness) Emit(w io.Writer, in hookInput, p *gate.Policy, outcome gate.Outcome) int {
+	if defers(p, outcome) {
 		fmt.Fprint(w, wrapperDeferSentinel)
 		return 0
 	}
