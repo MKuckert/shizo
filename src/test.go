@@ -71,7 +71,9 @@ func runTest(c *cli, args []string) int {
 func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 	policy := gate.LoadPolicy(gate.OperatorRoot(), in.ProjectDir.value)
 	env := gate.CurrentEnviron()
-	env.Sandboxed = env.Sandboxed || assumeSandboxed
+	if assumeSandboxed {
+		env = env.AssumeSandboxed()
+	}
 	outcome, logs := gate.Decide(in.ToolInput.Command, in.Cwd, policy, env)
 
 	if asJSON {
@@ -88,8 +90,7 @@ func (c *cli) dryRun(in hookInput, assumeSandboxed, asJSON bool) int {
 		fmt.Fprintln(c.stderr, "hint: this deny is the sandbox gate; re-run with --assume-sandboxed to acknowledge this reason")
 		if !asJSON {
 			fmt.Fprintln(c.stderr, "      rule matches are evaluated now even if no sandbox is open")
-			env.Sandboxed = true
-			outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, policy, env)
+			outcome, logs = gate.Decide(in.ToolInput.Command, in.Cwd, policy, env.AssumeSandboxed())
 			fmt.Fprintln(c.stdout)
 			renderTest(c.stdout, outcome, logs)
 		}

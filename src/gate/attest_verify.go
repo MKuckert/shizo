@@ -68,7 +68,7 @@ func hashCanonical(canonical []string) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-func NormalizedPath(pathEnv string, trusted []string) string {
+func normalizedPath(pathEnv string, trusted []string) string {
 	var kept []string
 	for _, dir := range strings.Split(pathEnv, string(os.PathListSeparator)) {
 		if dir != "" && dirTrusted(dir, trusted) {
@@ -91,13 +91,13 @@ func (rec AttestRecord) Intact() bool {
 	return hashCanonical(rec.Rules) == rec.Fields["rules-hash"]
 }
 
-func CheckRecord(tier *Tier, rec AttestRecord, pathEnv string) error {
+func checkRecord(tier *Tier, rec AttestRecord, pathEnv string) error {
 	switch {
 	case !rec.Current():
 		return errors.New(tier.Name() + " attestation schema/norm-version mismatch — re-attest")
 	case rec.Fields["rules-hash"] != hashCanonical(tier.Canonical()):
 		return errors.New(tier.Name() + " rules changed since attestation — re-attest")
-	case !tier.project && rec.Fields["normalized-path"] != NormalizedPath(pathEnv, tier.Trusted):
+	case !tier.project && rec.Fields["normalized-path"] != normalizedPath(pathEnv, tier.Trusted):
 		return errors.New("PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`")
 	}
 	return nil

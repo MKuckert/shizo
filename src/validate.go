@@ -67,7 +67,7 @@ func runValidate(c *cli, args []string) int {
 		case err != nil:
 			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
 		case t.project:
-			findings = append(findings, validateProject(t.file, string(data))...)
+			findings = append(findings, validateFile(t.file, string(data), gate.ProjectScope(gate.InstalledGlobal(), t.file))...)
 		default:
 			findings = append(findings, validateFile(t.file, string(data), gate.TierScope{})...)
 		}
@@ -75,53 +75,40 @@ func runValidate(c *cli, args []string) int {
 	return report(c.stdout, findings)
 }
 
-func validateProject(file, content string) []finding {
-	sc := gate.ProjectScope(gate.InstalledGlobal(), file)
-	if err := gate.CheckSize(content, sc); err != nil {
-		return []finding{{file, 0, levelError, err.Error()}}
-	}
-	return validateFile(file, content, sc)
-}
-
 func validateFile(file, content string, sc gate.TierScope) []finding {
-	tier := gate.NewTier()
 	var out []finding
 	add := func(line int, lvl level, msg string) { out = append(out, finding{file, line, lvl, msg}) }
 
+	tier, lines, err := gate.ParseLines(content, sc)
+	if err != nil {
+		add(0, levelError, err.Error())
+	}
+	if tier == nil {
+		return out
+	}
 	ruleLine := map[string]int{}
 	trustLine := map[string]int{}
 	firstLine := map[string]int{}
-	for i, line := range strings.Split(content, "\n") {
-		if gate.SkipLine(line) {
+	for _, l := range lines {
+		if l.Err != nil {
+			add(l.No, levelError, l.Err.Error())
 			continue
 		}
-		line, trusted := strings.TrimSpace(line), len(tier.Trusted)
-		if err := gate.ParseLine(tier, line, sc); err != nil {
-			add(i+1, levelError, err.Error())
-			continue
-		}
-		ruleLine[line] = i + 1
-		if len(tier.Trusted) > trusted {
-			trustLine[tier.Trusted[trusted]] = i + 1
-		}
-		verb, _, _ := strings.Cut(line, " ")
-		if first, repeated := firstLine[line]; !repeated {
-			firstLine[line] = i + 1
+		ruleLine[l.Text], trustLine[l.Trust] = l.No, l.No
+		verb, _, _ := strings.Cut(l.Text, " ")
+		if first, repeated := firstLine[l.Text]; !repeated {
+			firstLine[l.Text] = l.No
 		} else if slices.Contains([]string{gate.VerbAllow, gate.VerbAsk, gate.VerbDeny}, verb) {
-			add(i+1, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, line))
+			add(l.No, levelWarn, fmt.Sprintf("duplicate rule (first seen on line %d): %s", first, l.Text))
 		}
 	}
 
-	if !sc.Project && tier.SandboxMode == "" {
-		add(0, levelError, gate.ErrNoSandbox.Error())
-	}
 	for _, r := range tier.Rules.ByPrecedence() {
 		for _, msg := range lintRule(r, tier) {
 			add(ruleLine[r.Raw], levelWarn, msg)
 		}
 	}
 	if sc.Project {
-		tier.FindOverrides(sc.Global)
 		lintOverrides(tier, sc.Global, func(r gate.Rule, lvl level, msg string) { add(ruleLine[r.Raw], lvl, msg) })
 	}
 	for _, ig := range tier.Ignored {

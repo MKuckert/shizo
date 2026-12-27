@@ -27,7 +27,7 @@ func TestQuoteLiteral(t *testing.T) {
 			t.Errorf("%q: %s %v, want %s", c.in, got, ok, c.want)
 		}
 		for _, line := range []string{"allow x " + got, "allow x " + got + " ANY"} {
-			toks, err := ParseRuleWords(line)
+			toks, err := parseRuleWords(line)
 			if err != nil || toks[2].Text != c.in || toks[2].Kind != TokenLiteral {
 				t.Errorf("%q: %s reads back as %+v (%v)", c.in, line, toks, err)
 			}

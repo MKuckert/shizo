@@ -29,7 +29,7 @@ type Tier struct {
 	seen          map[string]bool
 }
 
-func NewTier() *Tier {
+func newTier() *Tier {
 	return &Tier{ReturnMode: "decision", projectTrust: gateOff, Rules: Rules{},
 		overrides: map[string]Override{}, seen: map[string]bool{}}
 }
@@ -78,10 +78,10 @@ func ProjectScope(global *Tier, rulesPath string) TierScope {
 	return sc
 }
 
-var Euid = syscall.Geteuid
+var euid = syscall.Geteuid
 
-func RootBlocksNono(euid int, mode string) error {
-	if mode == "nono" && euid == 0 {
+func rootBlocksNono(global *Tier) error {
+	if global.SandboxMode == "nono" && euid() == 0 {
 		return errors.New("sandbox nono requires a non-root user (euid=0); use 'sandbox dangerously-none' for root environments")
 	}
 	return nil
@@ -112,7 +112,7 @@ func loadTiers(globalPath, projectPath, root string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := RootBlocksNono(Euid(), global.SandboxMode); err != nil {
+	if err := rootBlocksNono(global); err != nil {
 		return nil, err
 	}
 
@@ -149,13 +149,6 @@ func readProjectTier(path string) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, maxProjectTier+1))
 }
 
-func CheckSize(content string, sc TierScope) error {
-	if sc.Project && len(content) > maxProjectTier {
-		return fmt.Errorf("project rules are larger than %d KiB", maxProjectTier>>10)
-	}
-	return nil
-}
-
 func Merge(global, project *Tier) *Policy {
 	p := &Policy{Trusted: slices.Clone(global.Trusted), ReturnMode: global.ReturnMode,
 		SandboxMode: global.SandboxMode, StdinDefault: global.StdinDefault, Rules: Rules{}}
@@ -178,32 +171,53 @@ func Merge(global, project *Tier) *Policy {
 }
 
 func InsideFence(dir, baseDir string) bool {
-	return Within(dir, baseDir) || baseDir == string(os.PathSeparator)
+	return within(dir, baseDir) || baseDir == string(os.PathSeparator)
 }
 
 var ErrNoSandbox = errors.New("global tier must declare a sandbox directive (nono or dangerously-none)")
 
+type TierLine struct {
+	No    int
+	Text  string
+	Trust string
+	Err   error
+}
+
 func ParseTier(content string, sc TierScope) (*Tier, error) {
-	if err := CheckSize(content, sc); err != nil {
-		return nil, err
+	tier, lines, err := ParseLines(content, sc)
+	for _, l := range lines {
+		if l.Err != nil {
+			return nil, l.Err
+		}
 	}
-	tier := NewTier()
+	return tier, err
+}
+
+func ParseLines(content string, sc TierScope) (*Tier, []TierLine, error) {
+	if sc.Project && len(content) > maxProjectTier {
+		return nil, nil, fmt.Errorf("project rules are larger than %d KiB", maxProjectTier>>10)
+	}
+	tier := newTier()
 	tier.project = sc.Project
-	for _, line := range strings.Split(content, "\n") {
-		if SkipLine(line) {
+	var lines []TierLine
+	for i, text := range strings.Split(content, "\n") {
+		if SkipLine(text) {
 			continue
 		}
-		if err := ParseLine(tier, strings.TrimSpace(line), sc); err != nil {
-			return nil, err
+		l := TierLine{No: i + 1, Text: strings.TrimSpace(text)}
+		trusted := len(tier.Trusted)
+		l.Err = parseLine(tier, l.Text, sc)
+		if len(tier.Trusted) > trusted {
+			l.Trust = tier.Trusted[trusted]
 		}
-	}
-	if !sc.Project && tier.SandboxMode == "" {
-		return tier, ErrNoSandbox
+		lines = append(lines, l)
 	}
 	if sc.Project {
-		tier.FindOverrides(sc.Global)
+		tier.findOverrides(sc.Global)
+	} else if tier.SandboxMode == "" {
+		return tier, lines, ErrNoSandbox
 	}
-	return tier, nil
+	return tier, lines, nil
 }
 
 func SkipLine(line string) bool {
@@ -241,17 +255,17 @@ var directives = map[string]directive{
 	},
 }
 
-func ParseLine(t *Tier, line string, sc TierScope) error {
-	toks, err := ParseRuleWords(line)
+func parseLine(t *Tier, line string, sc TierScope) error {
+	toks, err := parseRuleWords(line)
 	switch {
 	case err != nil:
-		return fmt.Errorf("malformed rule line: %s (%w)", line, err)
+		return malformed(line, err)
 	case len(toks) == 0:
 		return nil
 	case toks[0].Kind != TokenLiteral:
 		return errors.New("malformed rule line: " + line)
-	case StartsRule(toks):
-		r, err := BuildRule(toks[0].Text, toks[1:], line)
+	case startsRule(toks):
+		r, err := buildRule(toks[0].Text, toks[1:], line)
 		if err == nil {
 			r.Project = sc.Project
 			t.Rules[r.Action] = append(t.Rules[r.Action], r)
@@ -312,7 +326,23 @@ func projectTrustDir(arg string, sc TierScope) (string, error) {
 	return dir, nil
 }
 
-func BuildRule(action string, toks []RuleToken, raw string) (Rule, error) {
+func ParseRule(line string) (Rule, []RuleToken, error) {
+	toks, err := parseRuleWords(line)
+	if err != nil {
+		return Rule{}, nil, malformed(line, err)
+	}
+	if !startsRule(toks) {
+		return Rule{}, nil, errors.New("not an allow, ask, or deny rule: " + line)
+	}
+	r, err := buildRule(toks[0].Text, toks[1:], line)
+	return r, toks, err
+}
+
+func malformed(line string, err error) error {
+	return fmt.Errorf("malformed rule line: %s (%w)", line, err)
+}
+
+func buildRule(action string, toks []RuleToken, raw string) (Rule, error) {
 	r := Rule{Action: action, Raw: raw}
 	bad := func(msg string) (Rule, error) { return Rule{}, errors.New(msg + ": " + raw) }
 
@@ -384,7 +414,7 @@ func Printable(s string) bool {
 	return utf8.ValidString(s) && strings.IndexFunc(s, func(r rune) bool { return !strconv.IsPrint(r) }) < 0
 }
 
-func ParseRuleWords(line string) ([]RuleToken, error) {
+func parseRuleWords(line string) ([]RuleToken, error) {
 	var toks []RuleToken
 	for w, err := range syntax.NewParser().WordsSeq(strings.NewReader(line)) {
 		if err != nil {
@@ -392,11 +422,11 @@ func ParseRuleWords(line string) ([]RuleToken, error) {
 		}
 		tok := RuleToken{Pos: int(w.Pos().Offset()), End: int(w.End().Offset())}
 		kind := keyword(w)
-		if kind == tokenREASON && !StartsRule(toks) {
+		if kind == tokenREASON && !startsRule(toks) {
 			kind = TokenLiteral
 		}
 		if kind == TokenLiteral {
-			if StartsRule(toks) && gluedReason(w) {
+			if startsRule(toks) && gluedReason(w) {
 				return nil, errors.New("reason needs a space before its text (quote the whole word if it is an argument)")
 			}
 			text, resolved := resolveWord(w, true)
@@ -415,7 +445,7 @@ func ParseRuleWords(line string) ([]RuleToken, error) {
 	return toks, nil
 }
 
-func StartsRule(toks []RuleToken) bool {
+func startsRule(toks []RuleToken) bool {
 	return len(toks) > 0 && toks[0].Kind == TokenLiteral && slices.Contains(verbsByPrecedence, toks[0].Text)
 }
 

@@ -8,7 +8,7 @@ import (
 
 func TestCanonicalForm(t *testing.T) {
 	project := TierScope{true, trustGate(gateUnderCwd), "/repo"}
-	closed := TierScope{true, NewTier(), "/repo"}
+	closed := TierScope{true, newTier(), "/repo"}
 	form := func(rules string, sc TierScope) string {
 		t.Helper()
 		cfg, err := ParseTier(rules, sc)
@@ -93,7 +93,7 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 }
 
 func TestNormalizedPathKeepsTrustedDirectories(t *testing.T) {
-	if got := NormalizedPath("/usr/bin:/evil::/bin/:/usr/bin", []string{"/bin", "/usr/bin"}); got != "/usr/bin:/bin:/usr/bin" {
+	if got := normalizedPath("/usr/bin:/evil::/bin/:/usr/bin", []string{"/bin", "/usr/bin"}); got != "/usr/bin:/bin:/usr/bin" {
 		t.Errorf("got %q", got)
 	}
 }

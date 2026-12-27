@@ -7,11 +7,11 @@ import (
 
 func mkRule(t *testing.T, body string) Rule {
 	t.Helper()
-	toks, err := ParseRuleWords(body)
+	toks, err := parseRuleWords(body)
 	if err != nil {
 		t.Fatalf("parseRuleWords(%q): %v", body, err)
 	}
-	r, err := BuildRule("allow", toks, "allow "+body)
+	r, err := buildRule("allow", toks, "allow "+body)
 	if err != nil {
 		t.Fatalf("buildRule(%q): %s", body, err)
 	}
@@ -127,8 +127,8 @@ func TestMatchCommandBasename(t *testing.T) {
 }
 
 func TestMatchStdinOnly(t *testing.T) {
-	toks, _ := ParseRuleWords("STDIN python3 ANY")
-	r, _ := BuildRule("deny", toks, "deny STDIN python3 ANY")
+	toks, _ := parseRuleWords("STDIN python3 ANY")
+	r, _ := buildRule("deny", toks, "deny STDIN python3 ANY")
 
 	if !matchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", true, r) {
 		t.Error("STDIN rule should match stdin-fed command")
@@ -145,12 +145,12 @@ func FuzzMatch(f *testing.F) {
 	f.Add("git push ANY reason \"é\"", "git push")
 	f.Add("tar HAS --checkpoint-action=exec", "tar cf x --checkpoint-action=exec=CMD")
 	f.Fuzz(func(t *testing.T, ruleBody, cmd string) {
-		toks, err := ParseRuleWords(ruleBody)
+		toks, err := parseRuleWords(ruleBody)
 		if err != nil {
 			return
 		}
-		ParseLine(NewTier(), "deny "+ruleBody, TierScope{})
-		r, err := BuildRule("allow", toks, ruleBody)
+		parseLine(newTier(), "deny "+ruleBody, TierScope{})
+		r, err := buildRule("allow", toks, ruleBody)
 		if err != nil {
 			return
 		}

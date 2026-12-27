@@ -115,7 +115,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	if err := globalUsable(policy.SandboxMode); err != nil {
+	if err := gate.CheckInstalledGlobal(); err != nil {
 		fmt.Fprintf(w.stderr, "add: warning: every command stays denied until this is fixed: %s\n", printableError(err))
 	}
 
@@ -137,7 +137,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	}
 
 	notes := o.notes
-	if cmd := o.rule.Tokens[0].Text; strings.Contains(cmd, "/") && gate.Within(cmd, w.cwd) {
+	if cmd := o.rule.Tokens[0].Text; strings.Contains(cmd, "/") && gate.InsideFence(cmd, w.cwd) {
 		notes = append(notes, "the command is inside this project, so the rule won't match in a checkout elsewhere")
 	}
 	fmt.Fprintf(w.stdout, "\nrule: %s\n", escapeHidden(o.line()))
@@ -152,20 +152,6 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	return o.line(), nil
 }
 
-func globalUsable(sandboxMode string) error {
-	if sandboxMode != "nono" {
-		return nil
-	}
-	if err := gate.RootBlocksNono(gate.Euid(), sandboxMode); err != nil {
-		return err
-	}
-	global, rec, err := gate.ReadGlobalAttestation()
-	if err != nil {
-		return err
-	}
-	return gate.CheckRecord(global, rec, os.Getenv("PATH"))
-}
-
 func (w addWizard) preview(p *gate.Policy) {
 	out, logs := gate.Decide(w.command, w.cwd, p, addEnviron())
 	out.Reason = escapeHidden(out.Reason)
@@ -178,11 +164,7 @@ func (w addWizard) preview(p *gate.Policy) {
 	renderTest(w.stdout, out, logs)
 }
 
-func addEnviron() gate.Environ {
-	env := gate.CurrentEnviron()
-	env.Sandboxed = true
-	return env
-}
+func addEnviron() gate.Environ { return gate.CurrentEnviron().AssumeSandboxed() }
 
 func parseTiers(globalRules, projectRules, projectPath string) (*gate.Policy, error) {
 	global, err := gate.ParseTier(globalRules, gate.TierScope{})
@@ -209,18 +191,11 @@ type segment struct {
 }
 
 func splitSegments(command, cwd string, p *gate.Policy, env gate.Environ) ([]segment, error) {
-	open := &gate.Policy{SandboxMode: p.SandboxMode, Trusted: p.Trusted, Rules: gate.Rules{
-		gate.VerbAllow: {gate.NewRule(gate.VerbAllow, nil, gate.RuleToken{Kind: gate.TokenANY})}}}
-	best, possible := gate.Decide(command, cwd, open, env)
-	_, now := gate.Decide(command, cwd, p, env)
-
-	hopeless := gate.DenialOutsideSegments(command, cwd, env)
-	if best.Kind == gate.KindDeny && !slices.ContainsFunc(possible, func(cl gate.CmdLog) bool { return cl.Kind == gate.KindDeny }) {
-		hopeless = best.Reason
-	}
+	possible, hopeless := gate.BestCase(command, cwd, p, env)
 	if hopeless != "" {
 		return nil, errors.New("no rule can change this: " + hopeless)
 	}
+	_, now := gate.Decide(command, cwd, p, env)
 
 	var segs []segment
 	for i, cl := range possible {

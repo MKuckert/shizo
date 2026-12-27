@@ -58,9 +58,9 @@ $ shizo validate --project .shizo
 ```
 
 An error means that the hook would deny every command. Warnings point out rules that do
-nothing and trusted directories that are missing or lead out of the project. A note such as
-`overrides global: deny npm ANY` names a global rule that the project
-[overrides](RULES.md#project-overrides). Neither affects the exit code.
+nothing, for example because a deny rule covers them, and trusted directories that are
+missing or lead out of the project. A note such as `overrides global: deny npm ANY` names a
+global rule that the project [overrides](RULES.md#project-overrides). Neither affects the exit code.
 
 ## add
 

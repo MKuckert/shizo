@@ -19,7 +19,7 @@ func newHook(t *testing.T, global, project string) *fixture {
 	// Root bypasses file permissions, so chmod can't simulate a read-only
 	// attestation store (docs/ARCHITECTURE.md "Residual risks").
 	sandbox, capFile := "nono", "/tmp/fake-cap"
-	if gate.Euid() == 0 {
+	if os.Geteuid() == 0 {
 		sandbox, capFile = "dangerously-none", ""
 	}
 	f := newFixture(t).install("sandbox "+sandbox+"\ntrust $BIN\n"+global, project)

@@ -27,12 +27,29 @@ func verifyAttestation(global, project *Tier, projectPath, root string) error {
 }
 
 func verifyTier(tier *Tier, recordPath string) error {
-	rec, err := ReadAttestRecord(recordPath)
+	rec, err := readAttestRecord(recordPath)
 	if err != nil {
 		return notAttested(tier, err)
 	}
-	return CheckRecord(tier, rec, os.Getenv("PATH"))
+	return CheckRecord(tier, rec)
 }
+
+func CheckRecord(tier *Tier, rec AttestRecord) error {
+	return checkRecord(tier, rec, os.Getenv("PATH"))
+}
+
+func CheckInstalledGlobal() error {
+	global := InstalledGlobal()
+	if global.SandboxMode != "nono" {
+		return nil
+	}
+	if err := rootBlocksNono(global); err != nil {
+		return err
+	}
+	return verifyTier(global, globalAttestPath(OperatorRoot()))
+}
+
+func (t *Tier) LivePath() string { return normalizedPath(os.Getenv("PATH"), t.Trusted) }
 
 func notAttested(tier *Tier, err error) error {
 	command := "shizo attest"
@@ -51,21 +68,21 @@ func ProbeStoreReadOnly(attestDir string) (ok bool, detail string) {
 		if filepath.Ext(e.Name()) != ".attest" {
 			continue
 		}
-		if TryOverwrite(filepath.Join(attestDir, e.Name())) == nil {
+		if tryOverwrite(filepath.Join(attestDir, e.Name())) == nil {
 			return false, "attestations/ is writable (overwrite succeeded)"
 		}
 		break
 	}
-	if TryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid())), 0) == nil {
+	if tryCreate(filepath.Join(attestDir, fmt.Sprintf(".probe-create-%d", os.Getpid()))) == nil {
 		return false, "attestations/ is writable (create succeeded)"
 	}
-	if TryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid())), 0) == nil {
+	if tryCreate(filepath.Join(filepath.Dir(attestDir), fmt.Sprintf(".probe-parent-%d", os.Getpid()))) == nil {
 		return false, "attestations/ parent is writable (rename attack possible)"
 	}
 	return true, "store is read-only"
 }
 
-func TryOverwrite(path string) error {
+func tryOverwrite(path string) error {
 	f, err := os.OpenFile(path, os.O_WRONLY, 0)
 	if err == nil {
 		f.Close()
@@ -73,8 +90,8 @@ func TryOverwrite(path string) error {
 	return err
 }
 
-func TryCreate(path string, flag int) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|flag, 0o600)
+func tryCreate(path string) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE, 0o600)
 	if err == nil {
 		f.Close()
 		os.Remove(path)
@@ -111,6 +128,8 @@ func (t TierFile) RecordPath() string {
 	return projectAttestPath(OperatorRoot(), t.Abs)
 }
 
+func (t TierFile) Record() (AttestRecord, error) { return readAttestRecord(t.RecordPath()) }
+
 func (t TierFile) Scope() TierScope {
 	if t.Global {
 		return TierScope{}
@@ -131,7 +150,7 @@ func InstalledGlobal() *Tier {
 	if tier, _ := ParseTier(string(data), TierScope{}); tier != nil {
 		return tier
 	}
-	return NewTier()
+	return newTier()
 }
 
 func (t TierFile) Attest(tier *Tier) error {
@@ -145,7 +164,7 @@ func (t TierFile) Attest(tier *Tier) error {
 		"attested-by":  attestedBy(),
 	}
 	if t.Global {
-		fields["normalized-path"] = NormalizedPath(os.Getenv("PATH"), tier.Trusted)
+		fields["normalized-path"] = tier.LivePath()
 	}
 	return writeAttestRecord(t.RecordPath(), AttestRecord{fields, tier.Canonical()})
 }
@@ -180,7 +199,7 @@ func writeAttestRecord(path string, rec AttestRecord) error {
 	return os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 }
 
-func ReadAttestRecord(path string) (AttestRecord, error) {
+func readAttestRecord(path string) (AttestRecord, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return AttestRecord{}, err
@@ -197,7 +216,7 @@ func ReadGlobalAttestation() (*Tier, AttestRecord, error) {
 	if err != nil {
 		return nil, AttestRecord{}, fmt.Errorf("global rules failed to normalize for attestation: %w", err)
 	}
-	rec, err := ReadAttestRecord(globalAttestPath(OperatorRoot()))
+	rec, err := readAttestRecord(globalAttestPath(OperatorRoot()))
 	if err != nil {
 		return nil, AttestRecord{}, notAttested(tier, err)
 	}

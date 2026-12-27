@@ -15,12 +15,12 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{Env: testenv.New(t)}
-	f.env = Environ{path: f.Bin, tmpdirs: []string{"/tmp"}, Sandboxed: true}
+	f.env = Environ{path: f.Bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	return f
 }
 
 func trustGate(gate string) *Tier {
-	cfg := NewTier()
+	cfg := newTier()
 	cfg.projectTrust = gate
 	return cfg
 }

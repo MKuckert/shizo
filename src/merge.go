@@ -21,14 +21,7 @@ type ruleLine struct {
 
 func parseRuleLine(line string) (ruleLine, error) {
 	trimmed := strings.TrimSpace(line)
-	toks, err := gate.ParseRuleWords(trimmed)
-	if err != nil {
-		return ruleLine{}, fmt.Errorf("malformed rule line: %s (%w)", trimmed, err)
-	}
-	if !gate.StartsRule(toks) {
-		return ruleLine{}, errors.New("not an allow, ask, or deny rule: " + trimmed)
-	}
-	r, err := gate.BuildRule(toks[0].Text, toks[1:], trimmed)
+	r, toks, err := gate.ParseRule(trimmed)
 	return ruleLine{text: line, off: strings.Index(line, trimmed), toks: toks, rule: r}, err
 }
 

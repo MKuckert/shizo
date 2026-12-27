@@ -129,7 +129,7 @@ func readSnapshot(path string) (snapshot, error) {
 }
 
 func changesSinceAttested(tier gate.TierFile, parsed *gate.Tier) (from string, lines []string, err error) {
-	rec, err := gate.ReadAttestRecord(tier.RecordPath())
+	rec, err := tier.Record()
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		rec, from = gate.AttestRecord{}, "no attestation record for "+parsed.Name()+" tier"

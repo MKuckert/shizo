@@ -24,7 +24,7 @@ func ProjectRulesPathFor(dir string) string {
 	return filepath.Join(dir, ".shizo")
 }
 
-func Within(path, base string) bool {
+func within(path, base string) bool {
 	if base == "" {
 		return false
 	}

@@ -64,7 +64,7 @@ func Decide(command, cwd string, p *Policy, env Environ) (Outcome, []CmdLog) {
 	}
 	if p.SandboxMode == "dangerously-none" {
 		env.probe = nil
-	} else if !env.Sandboxed {
+	} else if !env.sandboxed {
 		return Outcome{KindDeny, "sandbox gate: rules require 'sandbox nono' but NONO_CAP_FILE is unset"}, nil
 	}
 	ex, reason := analyze(command)
@@ -95,6 +95,17 @@ func Decide(command, cwd string, p *Policy, env Environ) (Outcome, []CmdLog) {
 	return Outcome{kind, reason}, logs
 }
 
+func BestCase(command, cwd string, p *Policy, env Environ) (logs []CmdLog, hopeless string) {
+	open := *p
+	open.StdinDefault, open.unmatchedVerb = "", ""
+	open.Rules = Rules{VerbAllow: {NewRule(VerbAllow, nil, RuleToken{Kind: TokenANY})}}
+	best, logs := Decide(command, cwd, &open, env)
+	if best.Kind == KindDeny && len(logs) == 0 {
+		return logs, best.Reason
+	}
+	return logs, denialOutsideSegments(command, cwd, env)
+}
+
 func analyze(command string) (ex extraction, deny string) {
 	f, err := syntax.NewParser(syntax.KeepComments(true)).Parse(strings.NewReader(command), "command")
 	if err != nil {
@@ -117,7 +128,7 @@ func analyze(command string) (ex extraction, deny string) {
 	return ex, ""
 }
 
-func DenialOutsideSegments(command, cwd string, env Environ) string {
+func denialOutsideSegments(command, cwd string, env Environ) string {
 	ex, _ := analyze(command)
 	denied := ex.writeDenial(cwd, env.tmpdirs)
 	if !slices.ContainsFunc(ex.commands, func(c extractedCmd) bool { return c.unresolvable || c.hasAssign }) {
@@ -279,5 +290,5 @@ func contained(target, cwd string, tmpdirs []string) bool {
 		target = filepath.Join(cwd, target)
 	}
 	target = filepath.Clean(target)
-	return Within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return Within(target, dir) })
+	return within(target, cwd) || slices.ContainsFunc(tmpdirs, func(dir string) bool { return within(target, dir) })
 }

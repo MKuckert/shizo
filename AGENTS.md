@@ -94,9 +94,9 @@ In `src/gate/`:
 | File            | Responsibility                                             |
 | --------------- | ---------------------------------------------------------- |
 | `policy.go` | `Decide()` — the §2 evaluation pipeline, aggregates outcomes |
-| `rules.go`      | load/parse global + project rule tiers into `Config`; denies all on any load or attestation failure |
-| `match.go` | `MatchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
-| `override.go`   | pure part of project overrides: which global rules a project rule lies within and lifts |
+| `rules.go`      | load/parse global + project rules into a `Tier` each and merge them into a `Policy`; denies all on any load or attestation failure |
+| `match.go` | `matchRule()` — pure argv-vs-rule token matching (`ANY`/`HAS`) |
+| `override.go`   | pure comparison of two rules: which covers, overlaps, or is stricter, and which global rules a project rule lifts |
 | `render.go` | pure: writes a rule back as a rule line, with the quoting it needs |
 | `extract.go`    | argv extraction from the parsed AST; `<subst>`/`<var>` tokens |
 | `boundary.go`   | pure checks that Bash ends backquotes, comments, and lines where the parser does |

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,7 +23,7 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 		c.fail(err)
 		return 2
 	}
-	rec, err := gate.ReadAttestRecord(tier.RecordPath())
+	rec, err := tier.Record()
 	if errors.Is(err, fs.ErrNotExist) {
 		fmt.Fprintf(c.stdout, "--- no attestation record for %s tier\n+++ current %[1]s tier %s\n", parsed.Name(), tier.Abs)
 		printDiffLines(c.stdout, newColorer(c.stdout), diffLines(nil, parsed.Canonical()))
@@ -44,10 +43,10 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 	}
 	if err == nil {
 		lines = append(lines, pathDriftLines(global, globalRec)...)
-		err = gate.CheckRecord(global, globalRec, os.Getenv("PATH"))
+		err = gate.CheckRecord(global, globalRec)
 	}
 	if err == nil {
-		err = gate.CheckRecord(parsed, rec, os.Getenv("PATH"))
+		err = gate.CheckRecord(parsed, rec)
 	}
 	printDiffLines(c.stdout, newColorer(c.stdout), lines)
 
@@ -63,7 +62,7 @@ func (c *cli) attestDiff(tier gate.TierFile, err error) int {
 }
 
 func pathDriftLines(global *gate.Tier, rec gate.AttestRecord) []string {
-	attested, live := rec.Fields["normalized-path"], gate.NormalizedPath(os.Getenv("PATH"), global.Trusted)
+	attested, live := rec.Fields["normalized-path"], global.LivePath()
 	if attested == live {
 		return nil
 	}

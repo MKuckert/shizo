@@ -20,12 +20,12 @@ func QuoteLiteral(s string) (word string, ok bool) {
 	default:
 		word = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(s) + `"`
 	}
-	toks, err := ParseRuleWords("allow x " + word)
+	toks, err := parseRuleWords("allow x " + word)
 	return word, err == nil && len(toks) == 3 && toks[2].Kind == TokenLiteral && toks[2].Text == s
 }
 
 func isKeyword(s string) bool {
-	toks, err := ParseRuleWords("allow " + s)
+	toks, err := parseRuleWords("allow " + s)
 	return err != nil || len(toks) != 2 || toks[1].Kind != TokenLiteral
 }
 

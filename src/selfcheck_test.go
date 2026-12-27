@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"shizo/src/gate"
 	"shizo/src/testenv"
 )
 
@@ -152,7 +151,7 @@ func TestSelfcheckResults(t *testing.T) {
 	checkResults(t, selfcheckResults(f.Root), 9, nil)
 
 	testenv.Chmod(t, 0o555, f.Root+"/.shizo/logs")
-	testenv.Swap(t, &gate.Euid, func() int { return 0 })
+	testenv.Swap(t, &euid, func() int { return 0 })
 	checkResults(t, selfcheckResults(f.Root), 9, map[string]string{
 		"not running as root": "hard fail euid=0", "logs/ writable": "hard fail create failed",
 	})

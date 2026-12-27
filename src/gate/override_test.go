@@ -13,7 +13,7 @@ const nonoGlobal = "sandbox nono\ntrust $BIN\n"
 
 func newOverrides(t *testing.T, global, project string) *fixture {
 	t.Helper()
-	testenv.Swap(t, &Euid, func() int { return 1000 })
+	testenv.Swap(t, &euid, func() int { return 1000 })
 	f := newFixture(t)
 	f.Exe("git", "npm", "python3")
 	return f.install(global, project)
@@ -253,6 +253,7 @@ func TestCovers(t *testing.T) {
 		{"git push ANY", "git status ANY", false},
 		{"rm", "rm -rf", false},
 		{"git HAS -c", "git push", false},
+		{"git", "ANY push", false},
 		{"ANY", "git ANY", true},
 		{"ANY", "ANY push", true},
 		{"ANY", "STDIN ANY push", true},
@@ -286,6 +287,11 @@ func TestOverlaps(t *testing.T) {
 		{"/bin/git ANY", "/opt/git ANY", false},
 		{"npm ANY", "ANY test", true},
 		{"STDIN git push", "git push", true},
+		{"/bin/git push", "/opt/git ANY", false},
+		{"git push", "npm ANY", false},
+		{"git npm", "ANY npm", true},
+		{"git push", "ANY npm", false},
+		{"npm a b ANY", "ANY test", true},
 	} {
 		a, b := mkRule(t, c.a), mkRule(t, c.b)
 		if got := a.Overlaps(b); got != c.want {
@@ -294,6 +300,9 @@ func TestOverlaps(t *testing.T) {
 		if got := b.Overlaps(a); got != c.want {
 			t.Errorf("%q overlaps %q: %v, want %v", c.b, c.a, got, c.want)
 		}
+	}
+	if !mkRule(t, "git").Overlaps(mkRule(t, "ANY /bin/git")) {
+		t.Error("both match git typed as /bin/git")
 	}
 }
 

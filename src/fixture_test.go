@@ -56,14 +56,14 @@ func (f *fixture) install(global, project string) *fixture {
 func (f *fixture) loads() {
 	f.Helper()
 	cfg := gate.LoadPolicy(f.Root, f.Proj)
-	if got, _ := gate.Decide("echo", f.Proj, cfg, gate.Environ{Sandboxed: true}); got.Kind != gate.KindAllow {
+	if got, _ := gate.Decide("echo", f.Proj, cfg, gate.Environ{}.AssumeSandboxed()); got.Kind != gate.KindAllow {
 		f.Fatal(got.Reason)
 	}
 }
 
 func (f *fixture) record(global bool) gate.AttestRecord {
 	f.Helper()
-	rec, err := gate.ReadAttestRecord(f.tier(global).RecordPath())
+	rec, err := f.tier(global).Record()
 	if err != nil {
 		f.Fatal(err)
 	}

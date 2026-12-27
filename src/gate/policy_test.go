@@ -23,7 +23,7 @@ deny find HAS -exec
 
 func newPolicy(t *testing.T, extraRules string) *fixture {
 	t.Helper()
-	testenv.Swap(t, &Euid, func() int { return 1000 })
+	testenv.Swap(t, &euid, func() int { return 1000 })
 	f := newFixture(t).install(policyRules+extraRules, "")
 	f.Exe("git", "ls", "curl", "find", "grep", "rm")
 	return f
@@ -63,7 +63,7 @@ func TestPolicyStrictestSegmentWins(t *testing.T) {
 
 func TestPolicySandboxGate(t *testing.T) {
 	f := newPolicy(t, "")
-	f.env.Sandboxed = false
+	f.env.sandboxed = false
 	f.decides(KindDeny, "git status")
 	f.install("sandbox dangerously-none\ntrust $BIN\nallow git status ANY\n", "")
 	f.decides(KindAllow, "git status")
@@ -698,7 +698,7 @@ func TestStarterRules(t *testing.T) {
 	bin := t.TempDir()
 	testenv.WriteExe(t, bin, "git")
 	policy.Trusted = []string{bin}
-	env := Environ{path: bin, tmpdirs: []string{"/tmp"}, Sandboxed: true}
+	env := Environ{path: bin, tmpdirs: []string{"/tmp"}, sandboxed: true}
 	cwd := t.TempDir()
 
 	for _, name := range strings.Fields(`timeout gtimeout nice gnice ionice time gtime stdbuf gstdbuf
@@ -778,9 +778,47 @@ func TestDenialOutsideSegments(t *testing.T) {
 		"git $X":                      "",
 		"A=$X git status":             "",
 	} {
-		if got := DenialOutsideSegments(command, "/p", Environ{}); (got == "") != (want == "") || !strings.HasPrefix(got, want) {
+		if got := denialOutsideSegments(command, "/p", Environ{}); (got == "") != (want == "") || !strings.HasPrefix(got, want) {
 			t.Errorf("%q: %q, want %q", command, got, want)
 		}
+	}
+}
+
+func TestBestCase(t *testing.T) {
+	f := newFixture(t).install("sandbox nono\nstdin deny\ntrust $BIN\ndeny git ANY\n", "default deny\n")
+	f.Exe("git", "grep")
+	for _, c := range []struct{ command, kinds, hopeless string }{
+		{"git push", "allow", ""},
+		{"git log | grep x", "allow allow", ""},
+		{"git push && eval x", "allow deny", ""},
+		{"git push > /etc/x", "allow", "write redirect escapes the allowed directories: /etc/x"},
+		{"git push > /etc/x && eval x", "allow deny", "write redirect escapes the allowed directories: /etc/x"},
+		{"git push $X", "deny", ""},
+		{"# nothing to run", "", ""},
+		{"f() { git push; }", "", "function declarations are not allowed (a function may shadow a trusted name)"},
+	} {
+		logs, hopeless := BestCase(c.command, f.Proj, f.loads(), f.env)
+		var kinds []string
+		for _, cl := range logs {
+			kinds = append(kinds, cl.Kind.String())
+		}
+		if got := strings.Join(kinds, " "); got != c.kinds || hopeless != c.hopeless {
+			t.Errorf("%q: %q, hopeless %q; want %q, %q", c.command, got, hopeless, c.kinds, c.hopeless)
+		}
+	}
+	if _, hopeless := BestCase("git push", f.Proj, denyAllPolicy("broken rules"), f.env); hopeless != "broken rules" {
+		t.Errorf("deny-all policy: hopeless %q", hopeless)
+	}
+	policy := f.loads()
+	BestCase("git push", f.Proj, policy, f.env)
+	if got, _ := Decide("git push", f.Proj, policy, f.env); got.Kind != KindDeny {
+		t.Errorf("BestCase changed the policy: %+v", got)
+	}
+	if got, _ := Decide("git push", f.Proj, policy, Environ{path: f.Bin}); !strings.HasPrefix(got.Reason, "sandbox gate:") {
+		t.Errorf("outside the sandbox: %+v", got)
+	}
+	if got, _ := Decide("git push", f.Proj, policy, Environ{path: f.Bin}.AssumeSandboxed()); !strings.HasPrefix(got.Reason, "denied by rule") {
+		t.Errorf("assuming a sandbox: %+v", got)
 	}
 }
 
