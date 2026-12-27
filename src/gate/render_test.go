@@ -28,7 +28,7 @@ func TestQuoteLiteral(t *testing.T) {
 		}
 		for _, line := range []string{"allow x " + got, "allow x " + got + " ANY"} {
 			toks, err := ParseRuleWords(line)
-			if err != nil || toks[2].Text != c.in || toks[2].Kind != TokLiteral {
+			if err != nil || toks[2].Text != c.in || toks[2].Kind != TokenLiteral {
 				t.Errorf("%q: %s reads back as %+v (%v)", c.in, line, toks, err)
 			}
 		}
@@ -41,9 +41,9 @@ func TestQuoteLiteral(t *testing.T) {
 }
 
 func TestRenderRule(t *testing.T) {
-	r := NewRule(VerbDeny, []string{"git", "a b"}, RuleToken{Kind: TokHAS}, RuleToken{Text: "HAS"})
+	r := NewRule(VerbDeny, []string{"git", "a b"}, RuleToken{Kind: TokenHAS}, RuleToken{Text: "HAS"})
 	r.StdinOnly = true
-	if got := RenderRule(r); got != "deny STDIN git 'a b' HAS 'HAS'" {
+	if got := r.String(); got != "deny STDIN git 'a b' HAS 'HAS'" {
 		t.Errorf("got %q", got)
 	}
 }

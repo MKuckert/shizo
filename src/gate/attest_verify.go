@@ -48,7 +48,7 @@ func (t *Tier) Canonical() []string {
 		lines = append(lines, rules...)
 	}
 	for _, o := range t.SortedOverrides() {
-		lines = append(lines, "overrides "+OverrideID(o.Global))
+		lines = append(lines, "overrides "+overrideID(o.Global))
 	}
 	return lines
 }

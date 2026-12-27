@@ -39,6 +39,12 @@ func TestValidateFile(t *testing.T) {
 			[]string{"2 " + dead + `: "eval" is unconditionally denied`, "3 " + dead + `: "env" is uncond`, "4 " + dead + `: "cd" is a safe builtin`}},
 		{"shadowed", "sandbox nono\ndeny git push ANY\nallow git push --force\nallow git status ANY\nask git push -f\n", global,
 			[]string{"3 warning: allow " + shadowed, "5 warning: ask " + shadowed}},
+		{"shadowed by a flag or an inner ANY", "sandbox nono\ndeny git reset HAS --hard\ndeny npm ANY -g\ndeny make ANY all\nallow git reset --hard\nask git reset -q HAS --hard\nallow npm i -g\nallow make ANY all\nallow git reset ANY\n", global,
+			[]string{"5 warning: allow " + shadowed, "6 warning: ask " + shadowed, "7 warning: allow " + shadowed, "8 warning: allow " + shadowed}},
+		{"shadowed by ANY", "sandbox nono\ndeny ANY\nallow ANY push\nallow git push\n", global,
+			[]string{"3 warning: allow " + shadowed, "4 warning: allow " + shadowed}},
+		{"path of a safe builtin", "sandbox nono\nallow /usr/bin/echo ANY\nallow /usr/bin/env ANY\n", global,
+			[]string{"3 " + dead + `: "env" is unconditionally denied`}},
 		{"duplicate", "sandbox nono\nallow a\nallow a\n", global, []string{"3 warning: duplicate rule (first seen on line 2): allow a"}},
 		{"dead STDIN rule", "stdin deny\nsandbox nono\nallow STDIN grep ANY\n", global, []string{"3 warning: STDIN allow rule has no effect"}},
 		{"missing trust dir", "sandbox nono\ntrust /not/here/xyz\nallow ls ANY\n", global,
@@ -63,35 +69,6 @@ func TestValidateFile(t *testing.T) {
 		}
 		if !ok {
 			t.Errorf("%s:\n got %v\nwant %q", c.name, got, c.want)
-		}
-	}
-}
-
-func TestDenyShadowsAllow(t *testing.T) {
-	lit := func(s string) gate.RuleToken { return gate.RuleToken{Text: s, Kind: gate.TokLiteral} }
-	any := gate.RuleToken{Kind: gate.TokANY}
-	has := gate.RuleToken{Kind: gate.TokHAS}
-	mk := func(toks ...gate.RuleToken) gate.Rule { return gate.Rule{Tokens: toks} }
-
-	cases := []struct {
-		name string
-		a, d gate.Rule
-		want bool
-	}{
-		{"prefix+any shadows", mk(lit("git"), lit("push"), lit("--force")), mk(lit("git"), lit("push"), any), true},
-		{"different subcmd", mk(lit("git"), lit("status"), any), mk(lit("git"), lit("push"), any), false},
-		{"exact literal", mk(lit("rm"), lit("-rf")), mk(lit("rm"), lit("-rf")), true},
-		{"closed deny, longer allow", mk(lit("rm"), lit("-rf")), mk(lit("rm")), false},
-		{"deny ANY shadows all", mk(lit("anything"), any), mk(any), true},
-		{"has never shadows", mk(lit("git"), lit("push")), mk(lit("git"), has, lit("-c")), false},
-		{"bare deny shadows abs allow", mk(lit("/usr/bin/git"), lit("push"), any), mk(lit("git"), lit("push"), any), true},
-		{"abs deny cannot shadow bare allow", mk(lit("git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), false},
-		{"abs deny cannot shadow diff abs", mk(lit("/opt/bin/git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), false},
-		{"abs deny same path shadows", mk(lit("/usr/bin/git"), lit("push"), any), mk(lit("/usr/bin/git"), lit("push"), any), true},
-	}
-	for _, c := range cases {
-		if got := denyShadows(c.a, c.d); got != c.want {
-			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}
 }

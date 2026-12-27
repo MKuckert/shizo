@@ -186,7 +186,7 @@ func (cl *CmdLog) decide(p *Policy, cwd string, env Environ, cdPresent bool) {
 	case name == substToken:
 		cl.deny("command name is not statically resolvable")
 		return
-	case UncondDeny[base]:
+	case IsUncondDenied(name):
 		cl.deny("command '" + base + "' is unconditionally denied")
 		return
 	case cdPresent && strings.ContainsRune(name, '/') && !filepath.IsAbs(name):
@@ -210,7 +210,7 @@ func (cl *CmdLog) decide(p *Policy, cwd string, env Environ, cdPresent bool) {
 }
 
 func (cl *CmdLog) applyRules(p *Policy, shown string) {
-	for _, verb := range VerbsByPrecedence {
+	for _, verb := range verbsByPrecedence {
 		var matched []Rule
 		for _, r := range p.Rules[verb] {
 			if r.applies(cl.cmd.argv, cl.Resolved, cl.cmd.stdinFed) {

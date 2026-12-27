@@ -76,8 +76,8 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 
 			f.WriteTier(true, strings.Replace(nonoGlobal, "nono", "dangerously-none", 1)+c.global+"\n")
 			own, err := f.tier(false).Read()
-			if err != nil || len(own.Overrides) > 0 {
-				t.Errorf("dangerously-none: overrides %v, error %v", own.Overrides, err)
+			if err != nil || len(own.overrides) > 0 {
+				t.Errorf("dangerously-none: overrides %v, error %v", own.overrides, err)
 			}
 		})
 	}
@@ -173,12 +173,12 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 	}
 	randomRule := func(action string) Rule {
 		r := NewRule(action, append([]string{pick(append([]string{"git", "npm"}, paths...))}, some(2)...))
-		anyTok := RuleToken{Kind: TokANY}
+		anyTok := RuleToken{Kind: TokenANY}
 		switch rng.IntN(6) {
 		case 0, 1:
 			r.Tokens = append(r.Tokens, anyTok)
 		case 2, 3:
-			r.Tokens = append(r.Tokens, RuleToken{Kind: TokHAS}, RuleToken{Text: pick(flags)})
+			r.Tokens = append(r.Tokens, RuleToken{Kind: TokenHAS}, RuleToken{Text: pick(flags)})
 		case 4:
 			r.Tokens = slices.Insert(r.Tokens, rng.IntN(len(r.Tokens)+1), anyTok)
 		}
@@ -189,11 +189,11 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 		var argv []string
 		for i, tok := range r.Tokens {
 			switch {
-			case tok.Kind == TokANY:
+			case tok.Kind == TokenANY:
 				argv = append(argv, some(3)...)
-			case tok.Kind == TokHAS:
+			case tok.Kind == TokenHAS:
 				argv = append(argv, some(2)...)
-			case i > 0 && r.Tokens[i-1].Kind == TokHAS:
+			case i > 0 && r.Tokens[i-1].Kind == TokenHAS:
 				argv = append(append(argv, pick([]string{tok.Text, tok.Text + "=1", tok.Text + "1", "-r" + strings.TrimLeft(tok.Text, "-")})), some(1)...)
 			default:
 				argv = append(argv, tok.Text)
@@ -205,7 +205,7 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 	overriding, matching := 0, 0
 	for range 40000 {
 		global, project := randomRule(pick([]string{VerbDeny, VerbAsk})), randomRule(pick([]string{VerbAsk, VerbAllow}))
-		if !Overrides(project, global) {
+		if !project.overrides(global) {
 			continue
 		}
 		overriding++
@@ -215,13 +215,13 @@ func TestOverridesStayWithinTheGlobalRule(t *testing.T) {
 				resolved = argv[0]
 			}
 			stdinFed := rng.IntN(2) == 0
-			if len(argv) == 0 || !MatchRule(argv, resolved, stdinFed, project) {
+			if len(argv) == 0 || !matchRule(argv, resolved, stdinFed, project) {
 				continue
 			}
 			matching++
-			if !MatchRule(argv, resolved, stdinFed, global) {
+			if !matchRule(argv, resolved, stdinFed, global) {
 				t.Fatalf("%q overrides %q, which does not match %q (%s, stdin %v)",
-					RenderRule(project), RenderRule(global), argv, resolved, stdinFed)
+					project, global, argv, resolved, stdinFed)
 			}
 		}
 	}
@@ -248,9 +248,87 @@ func TestCovers(t *testing.T) {
 		{"ANY push", "push", false},
 		{"ANY push", "git push ANY", false},
 		{"git ANY push", "git push", true},
+		{"git ANY push", "git ANY push", true},
+		{"git ANY push", "git ANY pull", false},
+		{"git push ANY", "git status ANY", false},
+		{"rm", "rm -rf", false},
+		{"git HAS -c", "git push", false},
+		{"ANY", "git ANY", true},
+		{"ANY", "ANY push", true},
+		{"ANY", "STDIN ANY push", true},
+		{"STDIN ANY", "ANY push", false},
+		{"STDIN ANY", "STDIN ANY push", true},
+		{"ANY push", "ANY git push", false},
+		{"git ANY", "/usr/bin/git push ANY", true},
+		{"/usr/bin/git ANY", "git push ANY", false},
+		{"/usr/bin/git ANY", "/opt/bin/git push ANY", false},
+		{"/usr/bin/git ANY", "/usr/bin/git push ANY", true},
 	} {
-		if got := Covers(mkRule(t, c.have), mkRule(t, c.opt)); got != c.want {
+		if got := mkRule(t, c.have).Covers(mkRule(t, c.opt)); got != c.want {
 			t.Errorf("%q covers %q: %v, want %v", c.have, c.opt, got, c.want)
+		}
+	}
+}
+
+func TestOverlaps(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"git push", "git push", true},
+		{"git push", "git pull", false},
+		{"git push ANY", "git ANY", true},
+		{"git push ANY", "git pull ANY", false},
+		{"git push", "git ANY", true},
+		{"git HAS -f", "git push", false},
+		{"git HAS -f", "git push ANY", true},
+		{"/bin/git ANY", "git ANY", true},
+		{"/bin/git ANY", "/opt/git ANY", false},
+		{"npm ANY", "ANY test", true},
+		{"STDIN git push", "git push", true},
+	} {
+		a, b := mkRule(t, c.a), mkRule(t, c.b)
+		if got := a.Overlaps(b); got != c.want {
+			t.Errorf("%q overlaps %q: %v, want %v", c.a, c.b, got, c.want)
+		}
+		if got := b.Overlaps(a); got != c.want {
+			t.Errorf("%q overlaps %q: %v, want %v", c.b, c.a, got, c.want)
+		}
+	}
+}
+
+func TestPolicyOverrides(t *testing.T) {
+	project, global := NewRule(VerbAllow, []string{"npm"}), NewRule(VerbDeny, []string{"npm"})
+	fromProject := global
+	fromProject.Project = true
+	leadingANY := NewRule(VerbAllow, nil, RuleToken{Kind: TokenANY}, RuleToken{Text: "npm"})
+	denyAll := NewRule(VerbDeny, nil, RuleToken{Kind: TokenANY})
+	for _, c := range []struct {
+		name, sandbox   string
+		project, global Rule
+		want            bool
+	}{
+		{"weaker rule within", "nono", project, global, true},
+		{"needs sandbox nono", "dangerously-none", project, global, false},
+		{"a project rule is not lifted", "nono", project, fromProject, false},
+		{"a leading ANY lifts nothing", "nono", leadingANY, denyAll, false},
+	} {
+		if got := (&Policy{SandboxMode: c.sandbox}).Overrides(c.project, c.global); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestStricter(t *testing.T) {
+	for _, c := range []struct {
+		verb, than string
+		want       bool
+	}{
+		{VerbDeny, VerbAsk, true}, {VerbAsk, VerbAllow, true}, {VerbDeny, VerbAllow, true},
+		{VerbAsk, VerbDeny, false}, {VerbAllow, VerbAsk, false}, {VerbAsk, VerbAsk, false}, {"", VerbDeny, true},
+	} {
+		if got := Stricter(c.verb, c.than); got != c.want {
+			t.Errorf("%q stricter than %q: %v", c.verb, c.than, got)
 		}
 	}
 }
@@ -260,7 +338,7 @@ func TestOverridesNeedAWeakerVerb(t *testing.T) {
 	for i, project := range verbs {
 		for j, global := range verbs {
 			words := []string{"npm", "test"}
-			if got := Overrides(NewRule(project, words), NewRule(global, words)); got != (i < j) {
+			if got := NewRule(project, words).overrides(NewRule(global, words)); got != (i < j) {
 				t.Errorf("%s over %s: %v", project, global, got)
 			}
 		}

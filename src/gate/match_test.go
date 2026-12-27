@@ -20,10 +20,10 @@ func mkRule(t *testing.T, body string) Rule {
 
 func TestMatchExact(t *testing.T) {
 	r := mkRule(t, `ls`)
-	if !MatchRule([]string{"ls"}, "/usr/bin/ls", false, r) {
+	if !matchRule([]string{"ls"}, "/usr/bin/ls", false, r) {
 		t.Error("bare ls should match `ls`")
 	}
-	if MatchRule([]string{"ls", "-la"}, "/usr/bin/ls", false, r) {
+	if matchRule([]string{"ls", "-la"}, "/usr/bin/ls", false, r) {
 		t.Error("`ls` must not match `ls -la`")
 	}
 }
@@ -46,7 +46,7 @@ func TestMatchANY(t *testing.T) {
 		{`ddev ANY phpunit`, []string{"ddev", "phpunit", "x"}, "/usr/bin/ddev", false},
 	}
 	for _, tc := range cases {
-		if got := MatchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
+		if got := matchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
 			t.Errorf("rule %q argv %v: got %v want %v", tc.rule, tc.argv, got, tc.want)
 		}
 	}
@@ -81,7 +81,7 @@ func TestMatchHAS(t *testing.T) {
 		{`cmd HAS --mode=safe`, []string{"cmd", "--mode=safety-off"}, "/usr/bin/cmd", false},
 	}
 	for _, tc := range cases {
-		if got := MatchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
+		if got := matchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
 			t.Errorf("rule %q argv %v: got %v want %v", tc.rule, tc.argv, got, tc.want)
 		}
 	}
@@ -89,22 +89,22 @@ func TestMatchHAS(t *testing.T) {
 
 func TestQuotedKeywordLiteral(t *testing.T) {
 	r := mkRule(t, `grep 'ANY'`)
-	if !MatchRule([]string{"grep", "ANY"}, "/usr/bin/grep", false, r) {
+	if !matchRule([]string{"grep", "ANY"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'ANY' should be a literal token")
 	}
-	if MatchRule([]string{"grep", "foo"}, "/usr/bin/grep", false, r) {
+	if matchRule([]string{"grep", "foo"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'ANY' must not behave like the ANY keyword")
 	}
 	r = parseRules(t, `deny grep 'reason' "x"`).Rules[VerbDeny][0]
-	if !MatchRule([]string{"grep", "reason", "x"}, "/usr/bin/grep", false, r) {
+	if !matchRule([]string{"grep", "reason", "x"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'reason' should be a literal token")
 	}
-	if MatchRule([]string{"grep"}, "/usr/bin/grep", false, r) {
+	if matchRule([]string{"grep"}, "/usr/bin/grep", false, r) {
 		t.Error("quoted 'reason' must not start a reason clause")
 	}
 }
 
-func TestMatchCmdTokenBasename(t *testing.T) {
+func TestMatchCommandBasename(t *testing.T) {
 	cases := []struct {
 		rule     string
 		argv     []string
@@ -119,7 +119,7 @@ func TestMatchCmdTokenBasename(t *testing.T) {
 		{`git push ANY`, []string{"git", "push", "origin"}, "/opt/homebrew/bin/git", true},
 	}
 	for _, tc := range cases {
-		if got := MatchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
+		if got := matchRule(tc.argv, tc.resolved, false, mkRule(t, tc.rule)); got != tc.want {
 			t.Errorf("rule %q argv %v resolved %q: got %v want %v",
 				tc.rule, tc.argv, tc.resolved, got, tc.want)
 		}
@@ -130,10 +130,10 @@ func TestMatchStdinOnly(t *testing.T) {
 	toks, _ := ParseRuleWords("STDIN python3 ANY")
 	r, _ := BuildRule("deny", toks, "deny STDIN python3 ANY")
 
-	if !MatchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", true, r) {
+	if !matchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", true, r) {
 		t.Error("STDIN rule should match stdin-fed command")
 	}
-	if MatchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", false, r) {
+	if matchRule([]string{"python3", "-c", "1"}, "/usr/bin/python3", false, r) {
 		t.Error("STDIN rule must not match non-stdin-fed command")
 	}
 }
@@ -159,6 +159,6 @@ func FuzzMatch(f *testing.F) {
 		if len(argv) > 0 {
 			resolved = "/usr/bin/" + argv[0]
 		}
-		MatchRule(argv, resolved, false, r)
+		matchRule(argv, resolved, false, r)
 	})
 }

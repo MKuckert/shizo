@@ -22,16 +22,16 @@ type Tier struct {
 	StdinDefault  string
 	projectTrust  string
 	unmatchedVerb string
-	Rules         map[string][]Rule
-	Overrides     map[string]Override
+	Rules         Rules
+	overrides     map[string]Override
 	Ignored       []IgnoredLine
 	project       bool
 	seen          map[string]bool
 }
 
 func NewTier() *Tier {
-	return &Tier{ReturnMode: "decision", projectTrust: gateOff, Rules: map[string][]Rule{},
-		Overrides: map[string]Override{}, seen: map[string]bool{}}
+	return &Tier{ReturnMode: "decision", projectTrust: gateOff, Rules: Rules{},
+		overrides: map[string]Override{}, seen: map[string]bool{}}
 }
 
 type Policy struct {
@@ -39,7 +39,7 @@ type Policy struct {
 	ReturnMode    string
 	SandboxMode   string
 	StdinDefault  string
-	Rules         map[string][]Rule
+	Rules         Rules
 	Ignored       []string
 	unmatchedVerb string
 	denyAll       bool
@@ -158,7 +158,7 @@ func CheckSize(content string, sc TierScope) error {
 
 func Merge(global, project *Tier) *Policy {
 	p := &Policy{Trusted: slices.Clone(global.Trusted), ReturnMode: global.ReturnMode,
-		SandboxMode: global.SandboxMode, StdinDefault: global.StdinDefault, Rules: map[string][]Rule{}}
+		SandboxMode: global.SandboxMode, StdinDefault: global.StdinDefault, Rules: Rules{}}
 	if project == nil {
 		project = &Tier{}
 	}
@@ -167,9 +167,9 @@ func Merge(global, project *Tier) *Policy {
 	for _, ig := range slices.Concat(global.Ignored, project.Ignored) {
 		p.Ignored = append(p.Ignored, ig.Text)
 	}
-	for _, verb := range VerbsByPrecedence {
+	for _, verb := range verbsByPrecedence {
 		for _, r := range global.Rules[verb] {
-			r.OverriddenBy = project.Overrides[OverrideID(r)].By
+			r.OverriddenBy = project.OverridersOf(r)
 			p.Rules[verb] = append(p.Rules[verb], r)
 		}
 		p.Rules[verb] = append(p.Rules[verb], project.Rules[verb]...)
@@ -248,11 +248,12 @@ func ParseLine(t *Tier, line string, sc TierScope) error {
 		return fmt.Errorf("malformed rule line: %s (%w)", line, err)
 	case len(toks) == 0:
 		return nil
-	case toks[0].Kind != TokLiteral:
+	case toks[0].Kind != TokenLiteral:
 		return errors.New("malformed rule line: " + line)
 	case StartsRule(toks):
 		r, err := BuildRule(toks[0].Text, toks[1:], line)
 		if err == nil {
+			r.Project = sc.Project
 			t.Rules[r.Action] = append(t.Rules[r.Action], r)
 		}
 		return err
@@ -261,7 +262,7 @@ func ParseLine(t *Tier, line string, sc TierScope) error {
 	name := toks[0].Text
 	d, known := directives[name]
 	arg := ""
-	if len(toks) == 2 && toks[1].Kind == TokLiteral {
+	if len(toks) == 2 && toks[1].Kind == TokenLiteral {
 		arg = toks[1].Text
 	}
 	switch {
@@ -322,28 +323,28 @@ func BuildRule(action string, toks []RuleToken, raw string) (Rule, error) {
 	if len(toks) == 0 {
 		return bad("rule needs at least one token")
 	}
-	if toks[0].Kind == tokSTDIN {
+	if toks[0].Kind == tokenSTDIN {
 		r.StdinOnly = true
 		if toks = toks[1:]; len(toks) == 0 {
 			return bad("STDIN needs a command after it")
 		}
 	}
 
-	count := map[TokKind]int{}
+	count := map[TokenKind]int{}
 	for _, t := range toks {
 		count[t.Kind]++
 	}
-	has := slices.IndexFunc(toks, func(t RuleToken) bool { return t.Kind == TokHAS })
+	has := slices.IndexFunc(toks, func(t RuleToken) bool { return t.Kind == TokenHAS })
 	switch cmd := toks[0].Text; {
-	case count[tokSTDIN] > 0:
+	case count[tokenSTDIN] > 0:
 		return bad("STDIN must be the first token")
 	case strings.ContainsRune(cmd, '/') && !filepath.IsAbs(cmd):
 		return bad("rule command path must be absolute or a bare name")
-	case count[TokANY] > 0 && count[TokHAS] > 0:
+	case count[TokenANY] > 0 && count[TokenHAS] > 0:
 		return bad("ANY and HAS may not appear in the same rule")
-	case count[TokANY] > 1:
+	case count[TokenANY] > 1:
 		return bad("at most one ANY per rule")
-	case count[TokHAS] > 1:
+	case count[TokenHAS] > 1:
 		return bad("at most one HAS per rule")
 	case has == 0:
 		return bad("HAS needs a command before it")
@@ -356,7 +357,7 @@ func BuildRule(action string, toks []RuleToken, raw string) (Rule, error) {
 
 func (r *Rule) cutReason(toks []RuleToken) ([]RuleToken, error) {
 	r.Text = r.Raw
-	idx := slices.IndexFunc(toks, func(t RuleToken) bool { return t.Kind == tokREASON })
+	idx := slices.IndexFunc(toks, func(t RuleToken) bool { return t.Kind == tokenREASON })
 	msg := ""
 	switch {
 	case idx < 0:
@@ -391,10 +392,10 @@ func ParseRuleWords(line string) ([]RuleToken, error) {
 		}
 		tok := RuleToken{Pos: int(w.Pos().Offset()), End: int(w.End().Offset())}
 		kind := keyword(w)
-		if kind == tokREASON && !StartsRule(toks) {
-			kind = TokLiteral
+		if kind == tokenREASON && !StartsRule(toks) {
+			kind = TokenLiteral
 		}
-		if kind == TokLiteral {
+		if kind == TokenLiteral {
 			if StartsRule(toks) && gluedReason(w) {
 				return nil, errors.New("reason needs a space before its text (quote the whole word if it is an argument)")
 			}
@@ -415,7 +416,7 @@ func ParseRuleWords(line string) ([]RuleToken, error) {
 }
 
 func StartsRule(toks []RuleToken) bool {
-	return len(toks) > 0 && toks[0].Kind == TokLiteral && slices.Contains(VerbsByPrecedence, toks[0].Text)
+	return len(toks) > 0 && toks[0].Kind == TokenLiteral && slices.Contains(verbsByPrecedence, toks[0].Text)
 }
 
 func isQuoted(p syntax.WordPart) (quoted, dollar bool) {
@@ -434,15 +435,15 @@ func gluedReason(w *syntax.Word) bool {
 	}
 	lit, ok := w.Parts[0].(*syntax.Lit)
 	quoted, _ := isQuoted(w.Parts[1])
-	return ok && lit.Value == string(tokREASON) && quoted
+	return ok && lit.Value == string(tokenREASON) && quoted
 }
 
-func keyword(w *syntax.Word) TokKind {
-	switch kind := TokKind(w.Lit()); kind {
-	case TokANY, TokHAS, tokSTDIN, tokREASON:
+func keyword(w *syntax.Word) TokenKind {
+	switch kind := TokenKind(w.Lit()); kind {
+	case TokenANY, TokenHAS, tokenSTDIN, tokenREASON:
 		if len(w.Parts) == 1 {
 			return kind
 		}
 	}
-	return TokLiteral
+	return TokenLiteral
 }

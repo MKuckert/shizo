@@ -17,10 +17,10 @@ type option struct {
 	mode    string
 	flag    string
 	notes   []string
-	covered *tierRule
+	covered *gate.Rule
 }
 
-func (o option) line() string { return gate.RenderRule(o.rule) }
+func (o option) line() string { return o.rule.String() }
 
 func ruleOptions(action, cmd string, argv []string) []option {
 	words := append([]string{cmd}, argv[1:]...)
@@ -34,7 +34,7 @@ func ruleOptions(action, cmd string, argv []string) []option {
 
 	var out []option
 	for n := fits; n > 0; n-- {
-		o := option{mode: modeANY, rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokANY})}
+		o := option{mode: modeANY, rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokenANY})}
 		if n == 1 {
 			o.notes = []string{"any use of " + cmd}
 		}
@@ -60,7 +60,7 @@ func flagOptions(action string, words []string, fits int) []option {
 			seen[flag] = true
 			for n := min(i+1, fits); n > 0; n-- {
 				out = append(out, option{mode: modeHAS, flag: flag,
-					rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokHAS}, gate.RuleToken{Text: flag})})
+					rule: gate.NewRule(action, words[:n], gate.RuleToken{Kind: gate.TokenHAS}, gate.RuleToken{Text: flag})})
 			}
 		}
 	}

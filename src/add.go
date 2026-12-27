@@ -111,7 +111,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	policy, onFile, err := parseTiers(global, project.data, w.tier.Path)
+	policy, err := parseTiers(global, project.data, w.tier.Path)
 	if err != nil {
 		return "", err
 	}
@@ -123,7 +123,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	o, err := w.pickOption(seg, action, mode, policy.StdinDefault, onFile)
+	o, err := w.pickOption(seg, action, mode, policy)
 	if err != nil {
 		return "", err
 	}
@@ -131,7 +131,7 @@ func (w addWizard) run(action, mode string) (line string, err error) {
 	if err != nil {
 		return "", err
 	}
-	after, _, err := parseTiers(global, merged, w.tier.Path)
+	after, err := parseTiers(global, merged, w.tier.Path)
 	if err != nil {
 		return "", err
 	}
@@ -184,30 +184,19 @@ func addEnviron() gate.Environ {
 	return env
 }
 
-func parseTiers(globalRules, projectRules, projectPath string) (*gate.Policy, []tierRule, error) {
+func parseTiers(globalRules, projectRules, projectPath string) (*gate.Policy, error) {
 	global, err := gate.ParseTier(globalRules, gate.TierScope{})
 	if errors.Is(err, gate.ErrNoSandbox) {
-		return nil, nil, err
+		return nil, err
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("global tier: %w", err)
+		return nil, fmt.Errorf("global tier: %w", err)
 	}
 	project, err := gate.ParseTier(projectRules, gate.ProjectScope(global, projectPath))
 	if err != nil {
-		return nil, nil, fmt.Errorf("project tier: %w", err)
+		return nil, fmt.Errorf("project tier: %w", err)
 	}
-	policy := gate.Merge(global, project)
-	var onFile []tierRule
-	for _, verb := range gate.VerbsByPrecedence {
-		for i, r := range policy.Rules[verb] {
-			tier := global
-			if i >= len(global.Rules[verb]) {
-				tier = project
-			}
-			onFile = append(onFile, tierRule{r, tier.Name(), tier == global && len(global.Overridable()) > 0})
-		}
-	}
-	return policy, onFile, nil
+	return gate.Merge(global, project), nil
 }
 
 type segment struct {
@@ -220,8 +209,8 @@ type segment struct {
 }
 
 func splitSegments(command, cwd string, p *gate.Policy, env gate.Environ) ([]segment, error) {
-	open := &gate.Policy{SandboxMode: p.SandboxMode, Trusted: p.Trusted, Rules: map[string][]gate.Rule{
-		gate.VerbAllow: {gate.NewRule(gate.VerbAllow, nil, gate.RuleToken{Kind: gate.TokANY})}}}
+	open := &gate.Policy{SandboxMode: p.SandboxMode, Trusted: p.Trusted, Rules: gate.Rules{
+		gate.VerbAllow: {gate.NewRule(gate.VerbAllow, nil, gate.RuleToken{Kind: gate.TokenANY})}}}
 	best, possible := gate.Decide(command, cwd, open, env)
 	_, now := gate.Decide(command, cwd, p, env)
 
@@ -274,8 +263,8 @@ func (w addWizard) pickSegment(p *gate.Policy) (segment, error) {
 	return segs[i], err
 }
 
-func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFile []tierRule) (option, error) {
-	opts, err := w.usableOptions(s, action, mode, onFile)
+func (w addWizard) pickOption(s segment, action, mode string, p *gate.Policy) (option, error) {
+	opts, err := w.usableOptions(s, action, mode, p)
 	narrow := func(title string, of, label func(option) string) {
 		if err == nil {
 			opts, err = w.narrow(title, opts, of, label)
@@ -284,9 +273,9 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 	if action == "" {
 		narrow("What should the rule do?", func(o option) string { return o.rule.Action }, verbLabel)
 	}
-	still := map[string]string{gate.VerbAsk: "asked", gate.VerbDeny: "denied"}[stdinDefault]
+	still := map[string]string{gate.VerbAsk: "asked", gate.VerbDeny: "denied"}[p.StdinDefault]
 	if err == nil && opts[0].rule.Action == gate.VerbAllow && s.stdinFed && still != "" {
-		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n", still, stdinDefault)
+		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n", still, p.StdinDefault)
 	}
 	if mode == "" {
 		narrow("Match how?", func(o option) string { return o.mode }, modeLabel)
@@ -305,7 +294,7 @@ func (w addWizard) pickOption(s segment, action, mode, stdinDefault string, onFi
 
 const maxAddArgs = 100
 
-func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRule) ([]option, error) {
+func (w addWizard) usableOptions(s segment, action, mode string, p *gate.Policy) ([]option, error) {
 	if len(s.argv)-1 > maxAddArgs {
 		return nil, fmt.Errorf("the command has more than %d arguments; write its rule with 'shizo edit'", maxAddArgs)
 	}
@@ -323,9 +312,9 @@ func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRu
 			if action != "" && action != verb || mode != "" && mode != o.mode {
 				continue
 			}
-			if o = assess(o, onFile); o.covered == nil {
+			if o = assess(o, p); o.covered == nil {
 				opts = append(opts, o)
-			} else if b := o.covered.tier + ": " + gate.RenderRule(o.covered.Rule); !slices.Contains(blockers, b) {
+			} else if b := describe(*o.covered); !slices.Contains(blockers, b) {
 				blockers = append(blockers, b)
 			}
 		}
@@ -339,6 +328,13 @@ func (w addWizard) usableOptions(s segment, action, mode string, onFile []tierRu
 		return nil, errors.New("the command has no flag for --has")
 	}
 	return nil, errors.New("a rule cannot hold one of the words (a substitution, or a line break or hidden character); only --any or --has can match it")
+}
+
+func describe(onFile gate.Rule) string {
+	if onFile.Project {
+		return "project: " + onFile.String()
+	}
+	return "global: " + onFile.String()
 }
 
 func (w addWizard) narrow(title string, opts []option, of, label func(option) string) ([]option, error) {
@@ -377,7 +373,7 @@ func flagLabel(flag string, argv []string) string {
 }
 
 func (o option) label() string {
-	s := gate.RenderTokens(o.rule)
+	s := o.rule.Pattern()
 	if len(o.notes) > 0 {
 		s += "   (" + strings.Join(o.notes, "; ") + ")"
 	}
