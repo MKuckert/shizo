@@ -115,11 +115,11 @@ func TestUnapprovedProjectIsDeniedBeforeOverrides(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		tier, err := parseTier(testenv.ReadFile(t, f.tier(false).Path), ProjectScope(installed, f.tier(false).Path))
+		tier, err := parseTierWithoutOverrides(testenv.ReadFile(t, f.tier(false).Path), ProjectScope(installed, f.tier(false).Path))
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = verifyProject(installed, tier, record)
+		err = verifyThenFindOverrides(installed, tier, record)
 		if (err == nil) != (c.want == "") || err != nil && !strings.HasPrefix(err.Error(), c.want) || len(tier.overrides) != c.overrides {
 			t.Errorf("%s: %v with %d overrides, want %q with %d", c.name, err, len(tier.overrides), c.want, c.overrides)
 		}

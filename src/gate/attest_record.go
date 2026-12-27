@@ -23,12 +23,10 @@ func verifyAttestation(global, project *Tier, projectPath, root string) error {
 	if err != nil {
 		return fmt.Errorf("project rules path: %w", err)
 	}
-	return verifyProject(global, project, projectAttestPath(root, abs))
+	return verifyThenFindOverrides(global, project, projectAttestPath(root, abs))
 }
 
-// Finding the overrides of a large tier may outlast the harness's timeout, so
-// only a tier the operator approved gets that far (docs/ARCHITECTURE.md "Harnesses").
-func verifyProject(global, project *Tier, recordPath string) error {
+func verifyThenFindOverrides(global, project *Tier, recordPath string) error {
 	rec, err := readAttestRecord(recordPath)
 	if err != nil {
 		return notAttested(project, err)

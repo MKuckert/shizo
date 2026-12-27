@@ -30,7 +30,7 @@ name each one that was denied.
    match its [attestation](ATTESTATION.md), and the trusted `PATH` entries must match
    the approved ones. A slow evaluation could outlast the
    [harness's timeout](ARCHITECTURE.md#harnesses), so a project tier above 256 KiB denies,
-   overrides are only looked for in a project tier whose own rules are approved, and
+   overrides are looked for only after a first comparison with the attested rules, and
    loading that takes longer than 15 seconds denies.
 3. **Check sandbox.** `sandbox nono` requires `NONO_CAP_FILE` and a non-root user. Only
    `sandbox dangerously-none` in the global tier turns this off.

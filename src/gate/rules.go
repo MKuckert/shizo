@@ -136,7 +136,7 @@ func loadTiers(globalPath, projectPath, root string) (*Policy, error) {
 		case err != nil:
 			return nil, fmt.Errorf("project rules unreadable (%s): %w", projectPath, err)
 		default:
-			if project, err = parseTier(string(data), ProjectScope(global, projectPath)); err != nil {
+			if project, err = parseTierWithoutOverrides(string(data), ProjectScope(global, projectPath)); err != nil {
 				return nil, err
 			}
 		}
@@ -196,14 +196,14 @@ type TierLine struct {
 }
 
 func ParseTier(content string, sc TierScope) (*Tier, error) {
-	tier, err := parseTier(content, sc)
+	tier, err := parseTierWithoutOverrides(content, sc)
 	if err == nil {
 		tier.findOverrides(sc.Global)
 	}
 	return tier, err
 }
 
-func parseTier(content string, sc TierScope) (*Tier, error) {
+func parseTierWithoutOverrides(content string, sc TierScope) (*Tier, error) {
 	tier, lines, err := parseLines(content, sc, true)
 	if n := len(lines); n > 0 && lines[n-1].Err != nil {
 		return nil, lines[n-1].Err

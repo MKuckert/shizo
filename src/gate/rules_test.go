@@ -340,6 +340,16 @@ func TestParseRule(t *testing.T) {
 	}
 }
 
+func TestParseLinesRefusesLargeProjectTier(t *testing.T) {
+	tier, lines, err := ParseLines(strings.Repeat("#", maxProjectTier+1), TierScope{Project: true, Global: newTier()})
+	if tier != nil || lines != nil || err == nil {
+		t.Errorf("got %+v, %+v, %v", tier, lines, err)
+	}
+	if _, _, err := ParseLines("sandbox nono\n"+strings.Repeat("#", maxProjectTier), TierScope{}); err != nil {
+		t.Errorf("the limit is for project tiers only: %v", err)
+	}
+}
+
 func TestLoadPolicyGivesUpInTime(t *testing.T) {
 	f := newFixture(t).install("sandbox nono\nallow ls\n", "")
 	f.loads()
