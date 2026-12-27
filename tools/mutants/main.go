@@ -38,17 +38,22 @@ func main() {
 }
 
 func run(paths []string, w io.Writer) error {
-	var dirs []string
+	var dirs, whole []string
 	only := map[string][]string{}
 	for _, path := range paths {
 		dir := filepath.Clean(path)
 		if filepath.Ext(path) == ".go" {
 			dir = filepath.Dir(path)
 			only[dir] = append(only[dir], filepath.Base(path))
+		} else {
+			whole = append(whole, dir)
 		}
 		if !slices.Contains(dirs, dir) {
 			dirs = append(dirs, dir)
 		}
+	}
+	for _, dir := range whole {
+		delete(only, dir)
 	}
 	for i, dir := range dirs {
 		if i > 0 {

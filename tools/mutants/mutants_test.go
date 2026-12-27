@@ -100,6 +100,12 @@ func TestRunReportsEachPackage(t *testing.T) {
 	if got := out.String(); strings.Count(got, summary) != 2 || !strings.HasPrefix(got, "## "+a+"\n\n"+summary) || !strings.Contains(got, "\n\n## "+b+"\n\n"+summary) {
 		t.Errorf("got\n%s", got)
 	}
+	for _, paths := range [][]string{{a, a + "/p.go"}, {a + "/p.go", a}} {
+		out.Reset()
+		if err := run(paths, &out); err != nil || !strings.HasPrefix(out.String(), "## "+a+"\n\n"+summary) {
+			t.Errorf("%q must test the whole package: %v\n%s", paths, err, out.String())
+		}
+	}
 	if err := run([]string{a, dir + "/none"}, &out); err == nil || !strings.Contains(err.Error(), "none") {
 		t.Errorf("unknown package: %v", err)
 	}

@@ -72,7 +72,7 @@
       "title": "A test may now be skipped",
       "why": "Needs() skips the test when its condition is false.",
       "check": "The condition tests the environment and is not simply false.",
-      "pattern": "\\bNeeds(NonRoot)?\\(t\\b",
+      "pattern": "\\bNeeds(NonRoot)?\\(",
       "paths": ["src/**/*_test.go", "src/testenv/testenv.go"],
       "severity": "medium"
     }
