@@ -184,16 +184,18 @@ type TierLine struct {
 }
 
 func ParseTier(content string, sc TierScope) (*Tier, error) {
-	tier, lines, err := ParseLines(content, sc)
-	for _, l := range lines {
-		if l.Err != nil {
-			return nil, l.Err
-		}
+	tier, lines, err := parseLines(content, sc, true)
+	if n := len(lines); n > 0 && lines[n-1].Err != nil {
+		return nil, lines[n-1].Err
 	}
 	return tier, err
 }
 
 func ParseLines(content string, sc TierScope) (*Tier, []TierLine, error) {
+	return parseLines(content, sc, false)
+}
+
+func parseLines(content string, sc TierScope, stopAtError bool) (*Tier, []TierLine, error) {
 	if sc.Project && len(content) > maxProjectTier {
 		return nil, nil, fmt.Errorf("project rules are larger than %d KiB", maxProjectTier>>10)
 	}
@@ -211,6 +213,9 @@ func ParseLines(content string, sc TierScope) (*Tier, []TierLine, error) {
 			l.Trust = tier.Trusted[trusted]
 		}
 		lines = append(lines, l)
+		if stopAtError && l.Err != nil {
+			return tier, lines, nil
+		}
 	}
 	if sc.Project {
 		tier.findOverrides(sc.Global)

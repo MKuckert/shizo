@@ -302,6 +302,24 @@ func TestParseLines(t *testing.T) {
 	}
 }
 
+func TestParseTierStopsAtTheFirstError(t *testing.T) {
+	global, err := ParseTier("sandbox nono\ndeny npm ANY\n", TierScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rules = "bogus\nallow npm test\nworse\n"
+	sc := ProjectScope(global, "/p/.shizo")
+	if tier, lines, _ := parseLines(rules, sc, true); len(lines) != 1 || len(tier.overrides) != 0 {
+		t.Errorf("read on after the error: %+v, overrides %v", lines, tier.overrides)
+	}
+	if tier, lines, _ := ParseLines(rules, sc); len(lines) != 3 || len(tier.overrides) != 1 {
+		t.Errorf("not every line: %+v, overrides %v", lines, tier.overrides)
+	}
+	if tier, err := ParseTier(rules, sc); tier != nil || err == nil || err.Error() != "unknown directive: bogus" {
+		t.Errorf("got %+v, %v", tier, err)
+	}
+}
+
 func TestParseRule(t *testing.T) {
 	r, toks, err := ParseRule(`deny git 'a b' reason "why"`)
 	if err != nil || r.String() != "deny git 'a b'" || r.Reason != "why" || len(toks) != 5 || toks[2].Pos != 9 || toks[2].End != 14 {
