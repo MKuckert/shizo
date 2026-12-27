@@ -24,6 +24,9 @@ func (t *Tier) overridable() []Rule {
 }
 
 func (t *Tier) findOverrides(global *Tier) {
+	if !t.project {
+		return
+	}
 	own := slices.Concat(t.Rules[VerbAsk], t.Rules[VerbAllow])
 	for _, g := range global.overridable() {
 		by := slices.DeleteFunc(slices.Clone(own), func(r Rule) bool { return !r.overrides(g) })

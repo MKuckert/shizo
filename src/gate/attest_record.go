@@ -23,7 +23,19 @@ func verifyAttestation(global, project *Tier, projectPath, root string) error {
 	if err != nil {
 		return fmt.Errorf("project rules path: %w", err)
 	}
-	return verifyTier(project, projectAttestPath(root, abs))
+	return verifyThenFindOverrides(global, project, projectAttestPath(root, abs))
+}
+
+func verifyThenFindOverrides(global, project *Tier, recordPath string) error {
+	rec, err := readAttestRecord(recordPath)
+	if err != nil {
+		return notAttested(project, err)
+	}
+	if err := checkOwnRules(project, rec); err != nil {
+		return err
+	}
+	project.findOverrides(global)
+	return CheckRecord(project, rec)
 }
 
 func verifyTier(tier *Tier, recordPath string) error {

@@ -231,7 +231,10 @@ deny.
   command usually runs without a prompt. Deny rules still block, and so does a project's
   `default deny`.
 - **Timeouts.** Claude Code and Copilot CLI drop a hook that takes too long and continue
-  with their own permissions.
+  with their own permissions. shizo denies when loading the rules takes longer than
+  15 seconds, for example because the `.shizo` is a named pipe. This only helps if the
+  harness waits clearly longer than that, so don't set a shorter timeout for the hook. The
+  steps after that, and the log, have no such limit.
 
 ### Legitimate commands that are denied
 

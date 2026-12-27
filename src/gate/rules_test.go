@@ -2,11 +2,14 @@ package gate
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"shizo/src/testenv"
 )
@@ -335,6 +338,32 @@ func TestParseRule(t *testing.T) {
 			t.Errorf("%q: %v, want %q", line, err, want)
 		}
 	}
+}
+
+func TestParseLinesRefusesLargeProjectTier(t *testing.T) {
+	tier, lines, err := ParseLines(strings.Repeat("#", maxProjectTier+1), TierScope{Project: true, Global: newTier()})
+	if tier != nil || lines != nil || err == nil {
+		t.Errorf("got %+v, %+v, %v", tier, lines, err)
+	}
+	if _, _, err := ParseLines("sandbox nono\n"+strings.Repeat("#", maxProjectTier), TierScope{}); err != nil {
+		t.Errorf("the limit is for project tiers only: %v", err)
+	}
+}
+
+func TestLoadPolicyGivesUpInTime(t *testing.T) {
+	f := newFixture(t).install("sandbox nono\nallow ls\n", "")
+	f.loads()
+	pipe := f.tier(false).Path
+	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testenv.Swap(t, &loadLimit, 20*time.Millisecond)
+	f.denies("loading the rules took longer than 20ms")
+	w, err := os.OpenFile(pipe, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Close()
 }
 
 func TestProjectTierSizeLimit(t *testing.T) {

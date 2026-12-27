@@ -15,6 +15,8 @@ import (
 const (
 	attestSchema = "1"
 	NormVersion  = "3"
+
+	overridePrefix = "overrides "
 )
 
 func (t *Tier) Name() string {
@@ -48,7 +50,7 @@ func (t *Tier) Canonical() []string {
 		lines = append(lines, rules...)
 	}
 	for _, o := range t.SortedOverrides() {
-		lines = append(lines, "overrides "+overrideID(o.Global))
+		lines = append(lines, overridePrefix+overrideID(o.Global))
 	}
 	return lines
 }
@@ -94,13 +96,35 @@ func (rec AttestRecord) Intact() bool {
 func checkRecord(tier *Tier, rec AttestRecord, pathEnv string) error {
 	switch {
 	case !rec.Current():
-		return errors.New(tier.Name() + " attestation schema/norm-version mismatch — re-attest")
+		return errOutdatedRecord(tier)
 	case rec.Fields["rules-hash"] != hashCanonical(tier.Canonical()):
-		return errors.New(tier.Name() + " rules changed since attestation — re-attest")
+		return errRulesChanged(tier)
 	case !tier.project && rec.Fields["normalized-path"] != normalizedPath(pathEnv, tier.Trusted):
 		return errors.New("PATH (trust-dir subset) changed since global attestation; re-attest with `shizo attest --global`")
 	}
 	return nil
+}
+
+func checkOwnRules(tierWithoutOverrides *Tier, rec AttestRecord) error {
+	switch {
+	case !rec.Current():
+		return errOutdatedRecord(tierWithoutOverrides)
+	case rec.Intact() && !slices.Equal(rec.rulesWithoutOverrides(), tierWithoutOverrides.Canonical()):
+		return errRulesChanged(tierWithoutOverrides)
+	}
+	return nil
+}
+
+func (rec AttestRecord) rulesWithoutOverrides() []string {
+	return slices.DeleteFunc(slices.Clone(rec.Rules), func(line string) bool { return strings.HasPrefix(line, overridePrefix) })
+}
+
+func errOutdatedRecord(tier *Tier) error {
+	return errors.New(tier.Name() + " attestation schema/norm-version mismatch — re-attest")
+}
+
+func errRulesChanged(tier *Tier) error {
+	return errors.New(tier.Name() + " rules changed since attestation — re-attest")
 }
 
 func parseAttestRecord(content string) AttestRecord {
