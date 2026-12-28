@@ -208,6 +208,15 @@ func TestExtensionSendsProjectDir(t *testing.T) {
 	}
 }
 
+func (f *fixture) runExtension(host, command string) extensionResult {
+	f.Helper()
+	dir := f.TempDir()
+	answer := f.hook(claudeHarness{}, hookPayload(f.T, command, dir, dir))
+	body := testenv.WriteFile(f.T, dir, "body", answer.raw)
+	return extensionRun{host: host, projectDir: dir, command: command,
+		wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(f.T, dir)
+}
+
 func TestExtensionShowsReason(t *testing.T) {
 	path := os.Getenv("PATH")
 	f := newHook(t, "deny git status ANY reason \"use 'git log <ref>' instead\"\nask git push ANY reason \"pushes are reviewed\"\n", "")
@@ -226,11 +235,7 @@ func TestExtensionShowsReason(t *testing.T) {
 		{"opencode2", "git push", "block: shizo: " + ask + " — OpenCode's", ""},
 	} {
 		t.Run(c.host+" "+c.command, func(t *testing.T) {
-			dir := t.TempDir()
-			answer := f.hook(claudeHarness{}, hookPayload(t, c.command, dir, dir))
-			body := testenv.WriteFile(t, dir, "body", answer.raw)
-			got := extensionRun{host: c.host, projectDir: dir,
-				wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(t, dir)
+			got := f.runExtension(c.host, c.command)
 			if len(got.Decisions) == 0 || !strings.HasPrefix(got.Decisions[0], c.decision) {
 				t.Errorf("decisions = %q, want %q", got.Decisions, c.decision)
 			}
@@ -258,11 +263,7 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newHook(t, rules, "")
 			t.Setenv("PATH", f.Bin+":"+path)
-			dir := t.TempDir()
-			answer := f.hook(claudeHarness{}, hookPayload(t, c.command, dir, dir))
-			body := testenv.WriteFile(t, dir, "body", answer.raw)
-			got := extensionRun{host: "pi", projectDir: dir, command: c.command,
-				wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(t, dir)
+			got := f.runExtension("pi", c.command)
 			want := "Needs approval — " + c.reason + "\n\n"
 			if c.hint {
 				want += addHintIntro + "shizo add '" + c.command + "'\n\n"
@@ -271,8 +272,8 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 			if len(got.Prompts) == 0 || got.Prompts[0] != want {
 				t.Errorf("prompts = %q, want %q", got.Prompts, want)
 			}
-			if got.Decisions[0] != "block: shizo: declined by user" {
-				t.Errorf("decision = %q", got.Decisions[0])
+			if len(got.Decisions) == 0 || got.Decisions[0] != "block: shizo: declined by user" {
+				t.Errorf("decisions = %q", got.Decisions)
 			}
 		})
 	}
@@ -280,26 +281,41 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 
 func TestPiDialogHintOnDeferIsSafeToPaste(t *testing.T) {
 	const placeholder = "<command>"
-	for _, c := range []struct{ command, pasted string }{
-		{"pnpm exec playwright test", "pnpm exec playwright test"},
-		{`git log "$(id)" --all`, `git log "$(id)" --all`},
-		{"git log 'x'", placeholder},
-		{`git log a\ b`, placeholder},
-		{"git log\ngit fetch", placeholder},
-		{"git log\rgit fetch", placeholder},
-		{"git log \x1b[31m", placeholder},
-		{"git log \u202e", placeholder},
-		{"git log \u2028", placeholder},
-		{"git log \u2029", placeholder},
-		{"--allow git", placeholder},
+	for _, c := range []struct{ command, pasted, shown string }{
+		{"pnpm exec playwright test", "pnpm exec playwright test", "pnpm exec playwright test"},
+		{`git log "$(id)" --all`, `git log "$(id)" --all`, `git log "$(id)" --all`},
+		{"git log 'x'", placeholder, "git log 'x'"},
+		{`git log a\ b`, placeholder, `git log a\ b`},
+		{"git log\ngit fetch", placeholder, "git log\n│ git fetch"},
+		{"git log\rgit fetch", placeholder, `git log\u{d}git fetch`},
+		{"git log \x1b[31m", placeholder, `git log \u{1b}[31m`},
+		{"git log \u202e", placeholder, `git log \u{202e}`},
+		{"git log \u2028", placeholder, `git log \u{2028}`},
+		{"git log \u2029", placeholder, `git log \u{2029}`},
+		{"--allow git", placeholder, "--allow git"},
 	} {
 		t.Run(strconv.QuoteToASCII(c.command), func(t *testing.T) {
 			t.Parallel()
 			got := extensionRun{host: "pi", projectDir: "/work/proj", command: c.command,
 				wrapper: "cat >/dev/null"}.run(t, t.TempDir())
-			want := "Needs approval — no decision\n\n" + addHintIntro + "shizo add '" + c.pasted + "'\n\n" + c.command
+			want := "Needs approval — no decision\n\n" + addHintIntro + "shizo add '" + c.pasted + "'\n\n" + c.shown
 			if len(got.Prompts) == 0 || got.Prompts[0] != want {
 				t.Errorf("prompts = %q, want %q", got.Prompts, want)
+			}
+		})
+	}
+}
+
+func TestPiDialogMarksForgedHint(t *testing.T) {
+	path := os.Getenv("PATH")
+	f := newHook(t, "ask git push ANY\n", "")
+	t.Setenv("PATH", f.Bin+":"+path)
+	const forged = "shizo add \"git\"; id #"
+	for _, command := range []string{"git push 'x\n" + forged + "\n'", "git fetch 'x\n" + forged + "\n'"} {
+		t.Run(command, func(t *testing.T) {
+			got := f.runExtension("pi", command)
+			if len(got.Prompts) == 0 || !strings.Contains(got.Prompts[0], "\n│ "+forged) || strings.Contains(got.Prompts[0], "\n"+forged) {
+				t.Errorf("prompts = %q, want every %q marked", got.Prompts, forged)
 			}
 		})
 	}

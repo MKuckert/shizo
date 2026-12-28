@@ -21,7 +21,7 @@ prints. Set `SHIZO_HOOK` to an absolute path to use another one.
 | shizo | pi |
 | --- | --- |
 | allow | runs the command |
-| ask | asks you, with the reason above the command and, if part of it matches no rule, a [`shizo add`](CLI.md#add) line that allows it from then on; without a UI, the command is blocked |
+| ask | asks you, with the reason above the command and, if a segment is unmatched, a [`shizo add`](CLI.md#add) line that builds a rule for it; without a UI, the command is blocked |
 | no answer under `automode` | the same as ask |
 | deny | blocks the command; the model receives the reason |
 
@@ -29,6 +29,10 @@ Paste the `shizo add` line into a shell in the project directory, outside the sa
 Since the agent wrote the command, the line contains it only if single quotes make it
 safe to paste. Otherwise, for example if it contains a single quote or a line break, the
 line says `<command>` instead.
+
+A command can imitate this line. In the dialog, every further line of the command or the
+reason therefore starts with `│`, and control and invisible characters are escaped. Never
+paste a line that starts with `│`.
 
 If the wrapper can't start, crashes, or prints something unreadable, the command is
 blocked.

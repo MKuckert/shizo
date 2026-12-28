@@ -58,6 +58,12 @@ function isStale(): Promise<boolean> {
   });
 }
 
+function markAgentText(text: string): string {
+  return text
+    .replace(/[\p{Zl}\p{Zp}]|[^\n\t\P{C}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
+    .replaceAll("\n", "\n│ ");
+}
+
 function addHint({ kind, reason }: Verdict, command: string): string {
   if (kind === "ask" && !reason.includes("no rule matches: ")) return "";
   const pasteable = !/^-|['\\\p{C}\p{Zl}\p{Zp}]/u.test(command);
@@ -95,7 +101,7 @@ export default function (pi: ExtensionAPI) {
     if (!ctx.hasUI) return { block: true, reason: `shizo: needs confirmation (${v.reason}); no UI` };
     const ok = await ctx.ui.confirm(
       "shizo: allow this command?",
-      `Needs approval — ${v.reason}\n\n${addHint(v, event.input.command)}${event.input.command}`,
+      `Needs approval — ${markAgentText(v.reason)}\n\n${addHint(v, event.input.command)}${markAgentText(event.input.command)}`,
     );
     if (!ok) return { block: true, reason: "shizo: declined by user" };
   });
