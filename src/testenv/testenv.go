@@ -119,8 +119,6 @@ func Swap[T any](t *testing.T, p *T, v T) {
 	t.Cleanup(func() { *p = old })
 }
 
-// Review Map reports any direct t.Skip as a test being switched off
-// (docs/tooling/CI.md).
 func Needs(t *testing.T, ok bool, why string) {
 	t.Helper()
 	if !ok {

@@ -28,60 +28,53 @@ it is.
 `.github/workflows/mutants.yml` runs it every week and on demand, with one job per
 package, and puts the lists in the job summaries. It never fails because of a missed
 bug: some change nothing that matters, such as a shortcut that only saves time. Read the
-list for `src/gate` first, then the other files marked `critical` in `.reviewmap.json`,
+list for `src/gate` first, then the other files marked `critical` in `.focus.json`,
 and add a test case where a missed bug could loosen the gate.
 
 `FILES` limits a run to packages or files: `make mutants FILES=src/gate` after a change
 to the gate, or `make mutants FILES="src/gate/policy.go src/merge.go"`. Like the tests,
 it needs a non-root user.
 
-## Review Map
+## focus
 
-`.github/workflows/reviewmap.yml` comments on every pull request which files need
-a careful look, using [Review Map](https://github.com/yuvraj-ships/reviewmap). It
-informs only and never blocks. Pull requests from forks get the report in the job
-summary instead, because their token is read-only.
+`.github/workflows/focus.yml` comments on every pull request which changes need a
+careful look, using [focus](https://github.com/MKuckert/focus). It compares the change
+with the map function by function, shows moved code as moved, and links a report with
+every diff. It informs only and never blocks. Pull requests from forks get the summary
+in the job instead, because their token is read-only.
 
-`.reviewmap.json` holds what matters in this repository:
+`.focus.json` holds what matters in this repository:
 
-- `watch` sets the lowest level a file can get. `critical` is for code that decides
-  or delivers allow and deny, `high` for `edit --merge`, which writes and approves
-  policy, installing the hook, the agent loops' approval, the cloud loop's
+- `areas` lists the code to read closely, with what to check there. `critical` is for
+  code that decides or delivers allow and deny, `high` for `edit --merge`, which writes
+  and approves policy, installing the hook, the agent loops' approval, the cloud loop's
   instructions, starting agents in the sandbox, configuration, dependencies and CI.
-  `medium` files are listed, but don't count as needing a careful look: other
-  operator commands around the gate (`attest`, `edit`, `add`, `selfcheck`),
-  `make install`, the agent loop's GitHub calls, the decision log, and `go.sum`,
-  whose hashes Go checks against its checksum database and which changes with `go.mod`.
-- `team.checklists` says what to check there. The items appear as tick boxes.
-- `rules` tunes Review Map's general rules. `placeholder` is off because the word is
-  regular vocabulary here (`{{VERSION}}`, the wrapper path in the extensions). That
-  also silences its hint for stubs such as `panic("not implemented")`.
-  `expectation-changed` is low because it only sees reworded test messages, not the
-  expected decisions in the test tables. `error-handling-removed` is medium because
-  it also fires when code only moves to another file.
-- `custom` adds rules of our own.
+  `medium` comes last: other operator commands around the gate (`attest`, `edit`, `add`,
+  `selfcheck`), the decision log, `make install`, the agent loop's GitHub calls, the
+  helpers that skip tests, and `go.sum`, whose hashes Go checks against its checksum
+  database and which changes with `go.mod`.
+- `patterns` marks single lines anywhere in the tests. A new `t.Skip`, `testenv.Needs`
+  or `testenv.NeedsNonRoot` is listed as `medium`, so check that its condition really
+  tests the environment.
+- Everything else is skimmed. Nothing is marked `safe`, so no change is left out.
 
-The action reads this file from the base branch, so a pull request cannot loosen
-its own review, and a new entry counts only after it is merged. Keep in mind:
+focus reads this file from the target branch, so a pull request cannot loosen its own
+review, and a new entry counts only after it is merged. Until then, the report has a
+switch that rates the change with the new map. Keep in mind:
 
 - Every file has a decision. `make test` fails when a tracked file is neither in
-  the map nor in the `unmarked` list of `src/reviewmap_test.go`, when an entry
-  matches nothing, or when a file marked `high` or above has no checklist. Unmarked
-  files stay out of the map because Review Map calls every listed file sensitive,
-  even at `low`.
-- Only a renamed file's new path is checked, so update the entry with the rename.
+  the map nor in the `unmarked` list of `src/focusmap_test.go`, or when an entry
+  matches nothing.
 - Every file in `src/gate` except tests must be `critical`; `make test` fails otherwise.
-- Watched files are marked as a whole, so one help text in a critical file marks the
-  file. Keep code that decides in `src/gate`, and code that only parses flags, prints or
-  explains out of the watched files in `src`: `main.go` is watched, `cli.go` is not.
-- Inline warnings come only from general and `custom` rules. A new `t.Skip` counts
-  as a test being switched off. Tests that need something from their environment call
-  `testenv.Needs` or `testenv.NeedsNonRoot` instead; new calls, and changes to the
-  conditions there, are listed as `medium`, so check that they really test the
-  environment.
+- The map names whole files, because a new function in a marked file must be marked too.
+  Only the functions that changed are listed, but a help text in a critical file still
+  counts as critical. Keep code that decides in `src/gate`, and code that only parses
+  flags, prints or explains out of the marked files in `src`: `main.go` is marked,
+  `cli.go` is not.
+- Test files belong to no area, so changed expectations in the test tables are skimmed.
 
-The action is pinned to a commit, because it can write to pull requests. Read the
-changes before moving the pin.
+The workflow follows the `main` branch of focus, although it can write to pull requests:
+both repositories have the same owner.
 
 ## goreleaser
 

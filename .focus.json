@@ -1,0 +1,114 @@
+{
+  "areas": [
+    {
+      "name": "decision pipeline",
+      "check": "Nothing unverified can reach allow, and a deny still wins unless a project rule overrides it",
+      "level": "critical",
+      "code": ["src/gate/policy.go", "src/gate/extract.go", "src/gate/boundary.go", "src/gate/match.go", "src/gate/override.go", "src/gate/resolve.go", "src/gate/environ.go", "src/gate/render.go"]
+    },
+    {
+      "name": "PATH probe",
+      "check": "Every directory that leads to an entry is tried, only known errors count as not changeable, and no probe file stays behind",
+      "level": "critical",
+      "code": ["src/gate/path_probe.go"]
+    },
+    {
+      "name": "harness output",
+      "check": "A deny, a crash and garbage output all still block",
+      "level": "critical",
+      "code": ["src/harness.go", "src/harness_claude.go", "src/harness_codex.go", "src/harness_copilot.go", "src/shizo.sh", "src/pi-shizo.ts", "src/opencode-shizo.js", "src/main.go"]
+    },
+    {
+      "name": "overrides",
+      "check": "Only under sandbox nono, only for commands the global rule covers entirely, and each overridden rule is in the attested form",
+      "level": "critical",
+      "code": ["src/gate/override.go"]
+    },
+    {
+      "name": "rule loading",
+      "check": "Every load error denies everything, and a project tier loosens the global one only through attested overrides",
+      "level": "critical",
+      "code": ["src/gate/rules.go", "src/gate/paths.go", "src/main.go"]
+    },
+    {
+      "name": "attestation",
+      "check": "No edit or forged record passes as approved",
+      "level": "critical",
+      "code": ["src/gate/attest_verify.go", "src/gate/attest_record.go", "src/gate/paths.go"]
+    },
+    {
+      "name": "writing and approving rules",
+      "check": "The operator sees and confirms exactly what is written and attested",
+      "level": "high",
+      "code": ["src/edit_merge.go", "src/merge.go"]
+    },
+    {
+      "name": "gate in this repo",
+      "check": "No new permissions, no removed hooks, and agents still start in the sandbox",
+      "level": "high",
+      "code": [".claude/settings.json", ".claude/agents/", ".shizo", ".sandbox/", "opencode.jsonc", ".opencode/agents/", "run_harness.sh", "run_opencode.sh"]
+    },
+    {
+      "name": "shipped defaults",
+      "check": "No new allow can run arbitrary code",
+      "level": "high",
+      "code": ["conf/global-rules.starter", "conf/nono-profile.example.json", "conf/claude-settings.json"]
+    },
+    {
+      "name": "hook install",
+      "check": "Registers the right wrapper and keeps foreign settings",
+      "level": "high",
+      "code": ["src/install_hook.go", "src/install_extension.go", "src/embed.go", "src/paths.go"]
+    },
+    {
+      "name": "agent loop",
+      "check": "Only allowlisted people can approve, and later edits void it",
+      "level": "high",
+      "code": ["tools/agentloop/gate.go", "tools/agentloop/approve.go", "tools/agent-loop.sh"]
+    },
+    {
+      "name": "idle runs",
+      "check": "A proposal never gets ready-for-agent, and no text from outsiders reaches the task",
+      "level": "high",
+      "code": ["tools/agentloop/idle.go"]
+    },
+    {
+      "name": "cloud loop",
+      "check": "The session still takes its task only from the gate, and never merges or approves",
+      "level": "high",
+      "code": ["docs/agents/cloud-loop.md"]
+    },
+    {
+      "name": "supply chain",
+      "check": "New modules, actions, permissions and secrets",
+      "level": "high",
+      "code": ["**/go.mod", ".goreleaser.yaml", ".github/workflows/"]
+    },
+    {
+      "name": "operator commands",
+      "check": "What they show about rules, approvals and the install is true",
+      "level": "medium",
+      "code": ["src/attest.go", "src/attest_diff.go", "src/add.go", "src/add_rule.go", "src/add_coverage.go", "src/menu.go", "src/menu_terminal.go", "src/edit.go", "src/selfcheck.go"]
+    },
+    {
+      "name": "decision log",
+      "check": "Logging can't change a decision, and no secrets are logged",
+      "level": "medium",
+      "code": ["src/log.go"]
+    },
+    {
+      "name": "build and tooling",
+      "check": "Hashes change only with their module, make installs without overwriting rules, tests aren't skipped, and the agent loop's GitHub calls stay in this repository",
+      "level": "medium",
+      "code": ["**/go.sum", "Makefile", "src/testenv/testenv.go", "tools/agentloop/main.go"]
+    }
+  ],
+  "patterns": [
+    {
+      "name": "A test may now be skipped",
+      "check": "The condition tests the environment and is not simply false",
+      "match": "\\b(Needs(NonRoot)?|t\\.Skip(f|Now)?)\\(",
+      "code": ["**/*_test.go", "src/testenv/testenv.go"]
+    }
+  ]
+}
