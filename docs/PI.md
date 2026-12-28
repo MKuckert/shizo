@@ -30,9 +30,9 @@ Since the agent wrote the command, the line contains it only if single quotes ma
 safe to paste. Otherwise, for example if it contains a single quote or a line break, the
 line says `<command>` instead.
 
-A command can imitate this line. In the dialog, every further line of the command or the
-reason therefore starts with `│`, and control and invisible characters are escaped. Never
-paste a line that starts with `│`.
+A command can imitate this line. In the dialog, every line of the command and every
+further line of the reason therefore starts with `│`, and control and invisible characters
+are escaped. Never paste a line that starts with `│`.
 
 If the wrapper can't start, crashes, or prints something unreadable, the command is
 blocked.

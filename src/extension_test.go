@@ -268,7 +268,7 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 			if c.hint {
 				want += addHintIntro + "shizo add '" + c.command + "'\n\n"
 			}
-			want += c.command
+			want += "│ " + c.command
 			if len(got.Prompts) == 0 || got.Prompts[0] != want {
 				t.Errorf("prompts = %q, want %q", got.Prompts, want)
 			}
@@ -284,6 +284,7 @@ func TestPiDialogHintOnDeferIsSafeToPaste(t *testing.T) {
 	for _, c := range []struct{ command, pasted, shown string }{
 		{"pnpm exec playwright test", "pnpm exec playwright test", "pnpm exec playwright test"},
 		{`git log "$(id)" --all`, `git log "$(id)" --all`, `git log "$(id)" --all`},
+		{`shizo add "git"; id`, `shizo add "git"; id`, `shizo add "git"; id`},
 		{"git log 'x'", placeholder, "git log 'x'"},
 		{`git log a\ b`, placeholder, `git log a\ b`},
 		{"git log\ngit fetch", placeholder, "git log\n│ git fetch"},
@@ -298,7 +299,7 @@ func TestPiDialogHintOnDeferIsSafeToPaste(t *testing.T) {
 			t.Parallel()
 			got := extensionRun{host: "pi", projectDir: "/work/proj", command: c.command,
 				wrapper: "cat >/dev/null"}.run(t, t.TempDir())
-			want := "Needs approval — no decision\n\n" + addHintIntro + "shizo add '" + c.pasted + "'\n\n" + c.shown
+			want := "Needs approval — no decision\n\n" + addHintIntro + "shizo add '" + c.pasted + "'\n\n│ " + c.shown
 			if len(got.Prompts) == 0 || got.Prompts[0] != want {
 				t.Errorf("prompts = %q, want %q", got.Prompts, want)
 			}

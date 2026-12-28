@@ -101,7 +101,7 @@ export default function (pi: ExtensionAPI) {
     if (!ctx.hasUI) return { block: true, reason: `shizo: needs confirmation (${v.reason}); no UI` };
     const ok = await ctx.ui.confirm(
       "shizo: allow this command?",
-      `Needs approval — ${markAgentText(v.reason)}\n\n${addHint(v, event.input.command)}${markAgentText(event.input.command)}`,
+      `Needs approval — ${markAgentText(v.reason)}\n\n${addHint(v, event.input.command)}│ ${markAgentText(event.input.command)}`,
     );
     if (!ok) return { block: true, reason: "shizo: declined by user" };
   });
