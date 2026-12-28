@@ -151,7 +151,7 @@ Elsewhere:
 | `tools/agentloop/` | gate of both agent loops, run on the host or in a cloud session: open-PR gate, issue pick, prompt-injection checks, tasks for idle runs, PR link, proposals, failure report (separate `main` package) |
 | `tools/mutants/` | plants small bugs in a package and lists those its own tests miss; `make mutants` (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
-| `.reviewmap.json` | files a human must review closely and what to check there; every file needs a level there or an entry in `src/reviewmap_test.go`; every file in `src/gate` except tests must be `critical` (`docs/tooling/CI.md`) |
+| `.focus.json` | code a human must review closely and what to check there; every file needs an area there or an entry in `src/focusmap_test.go`; every file in `src/gate` except tests must be `critical` (`docs/tooling/CI.md`) |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)
