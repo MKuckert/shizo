@@ -58,6 +58,15 @@ function isStale(): Promise<boolean> {
   });
 }
 
+function addHint({ kind, reason }: Verdict, command: string): string {
+  if (kind === "ask" && !reason.includes("no rule matches: ")) return "";
+  const pasteable = !/^-|['\\\p{C}\p{Zl}\p{Zp}]/u.test(command);
+  return (
+    "To allow it from now on, run this in the project directory, outside the sandbox:\n" +
+    `shizo add '${pasteable ? command : "<command>"}'\n\n`
+  );
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("session_start", (event, ctx) => {
     if (event.reason === "reload" || !ctx.hasUI) return;
@@ -86,7 +95,7 @@ export default function (pi: ExtensionAPI) {
     if (!ctx.hasUI) return { block: true, reason: `shizo: needs confirmation (${v.reason}); no UI` };
     const ok = await ctx.ui.confirm(
       "shizo: allow this command?",
-      `Needs approval — ${v.reason}\n\n${event.input.command}`,
+      `Needs approval — ${v.reason}\n\n${addHint(v, event.input.command)}${event.input.command}`,
     );
     if (!ok) return { block: true, reason: "shizo: declined by user" };
   });

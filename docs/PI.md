@@ -21,9 +21,14 @@ prints. Set `SHIZO_HOOK` to an absolute path to use another one.
 | shizo | pi |
 | --- | --- |
 | allow | runs the command |
-| ask | asks you, with the reason above the command; without a UI, the command is blocked |
+| ask | asks you, with the reason above the command and, if part of it matches no rule, a [`shizo add`](CLI.md#add) line that allows it from then on; without a UI, the command is blocked |
 | no answer under `automode` | the same as ask |
 | deny | blocks the command; the model receives the reason |
+
+Paste the `shizo add` line into a shell in the project directory, outside the sandbox.
+Since the agent wrote the command, the line contains it only if single quotes make it
+safe to paste. Otherwise, for example if it contains a single quote or a line break, the
+line says `<command>` instead.
 
 If the wrapper can't start, crashes, or prints something unreadable, the command is
 blocked.
