@@ -208,13 +208,13 @@ func TestExtensionSendsProjectDir(t *testing.T) {
 	}
 }
 
-func (f *fixture) runExtension(host, command string) extensionResult {
-	f.Helper()
-	dir := f.TempDir()
-	answer := f.hook(claudeHarness{}, hookPayload(f.T, command, dir, dir))
-	body := testenv.WriteFile(f.T, dir, "body", answer.raw)
+func (f *fixture) runExtension(t *testing.T, host, command string) extensionResult {
+	t.Helper()
+	dir := t.TempDir()
+	answer := f.hook(claudeHarness{}, hookPayload(t, command, dir, dir))
+	body := testenv.WriteFile(t, dir, "body", answer.raw)
 	return extensionRun{host: host, projectDir: dir, command: command,
-		wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(f.T, dir)
+		wrapper: fmt.Sprintf("cat >/dev/null; cat '%s'; exit %d", body, answer.rc)}.run(t, dir)
 }
 
 func TestExtensionShowsReason(t *testing.T) {
@@ -235,7 +235,7 @@ func TestExtensionShowsReason(t *testing.T) {
 		{"opencode2", "git push", "block: shizo: " + ask + " — OpenCode's", ""},
 	} {
 		t.Run(c.host+" "+c.command, func(t *testing.T) {
-			got := f.runExtension(c.host, c.command)
+			got := f.runExtension(t, c.host, c.command)
 			if len(got.Decisions) == 0 || !strings.HasPrefix(got.Decisions[0], c.decision) {
 				t.Errorf("decisions = %q, want %q", got.Decisions, c.decision)
 			}
@@ -263,7 +263,7 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f := newHook(t, rules, "")
 			t.Setenv("PATH", f.Bin+":"+path)
-			got := f.runExtension("pi", c.command)
+			got := f.runExtension(t, "pi", c.command)
 			want := "Needs approval — " + c.reason + "\n\n"
 			if c.hint {
 				want += addHintIntro + "shizo add '" + c.command + "'\n\n"
@@ -314,7 +314,7 @@ func TestPiDialogMarksForgedHint(t *testing.T) {
 	const forged = "shizo add \"git\"; id #"
 	for _, command := range []string{"git push 'x\n" + forged + "\n'", "git fetch 'x\n" + forged + "\n'"} {
 		t.Run(command, func(t *testing.T) {
-			got := f.runExtension("pi", command)
+			got := f.runExtension(t, "pi", command)
 			if len(got.Prompts) == 0 || !strings.Contains(got.Prompts[0], "\n│ "+forged) || strings.Contains(got.Prompts[0], "\n"+forged) {
 				t.Errorf("prompts = %q, want every %q marked", got.Prompts, forged)
 			}
