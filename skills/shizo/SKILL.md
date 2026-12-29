@@ -477,12 +477,14 @@ with a draft for the global tier that the operator applies. You only draft.
 
 ### 2. Sort the project rules
 
-Put every project rule into exactly one bucket, the first that fits:
+First find the overrides: compare every project `allow` and `ask` with the stricter global
+rules, by the conditions in `shizo docs rules` ("Project overrides"). The notes of
+`validate` aren't enough, since they name only one project rule for each global rule. Then put every project rule into exactly one bucket, the first that fits:
 
 | Bucket | Which rules |
 | --- | --- |
-| **redundant** | the global tier has the same rule, or a broader one with the same verb, and `validate` notes no `overrides global:` for the project rule |
-| **keep local** | overrides of a global rule (`validate` notes `overrides global:`), since they are meant for this project only; project scripts, paths, and binaries, including programs in a project `trust` directory; everything whose effect the repository defines (`make`, `npm run`, `go test`, `go build`, task runners), however narrow the rule looks |
+| **redundant** | the global tier has the same rule, or a broader one with the same verb, and the project rule overrides no global rule |
+| **keep local** | overrides of a global rule, since they are meant for this project only; project scripts, paths, and binaries, including programs in a project `trust` directory; everything whose effect the repository defines (`make`, `npm run`, `go test`, `go build`, task runners), however narrow the rule looks |
 | **no effect** | a stricter global rule already decides every command the rule matches. Check with `shizo test --assume-sandboxed '<command>'`, which names the deciding rule; `validate` doesn't report every case |
 | **promote** | a generic tool or subcommand that means the same in every repository, such as `allow git status ANY` |
 
@@ -497,8 +499,10 @@ and list the other buckets briefly. Say so if a `deny` or `ask` restricts what a
 ### 4. Check the draft
 
 1. Write the accepted rules, as `allow`/`ask`/`deny` lines only, to a file in a new
-   directory below `/tmp`. Begin the file with an empty line, so that its first rule can't
-   join the last line of the global tier in the next step.
+   directory below `/tmp`. Write rules that differ only in verb or `reason` as one rule with
+   the strictest verb, because `--merge` rejects a draft that has both. Begin the file
+   with an empty line, so that its first rule can't join the last line of the global tier
+   in the next step.
 2. The draft alone isn't a valid global tier, because it has no `sandbox` directive. So
    validate it appended to a copy of the global tier:
 
@@ -507,9 +511,10 @@ and list the other buckets briefly. Say so if a `deny` or `ask` restricts what a
    shizo validate /tmp/<dir>/global
    ```
 
-   Repeat until there are no errors and no warnings that the global tier alone doesn't
-   have. Drop a draft rule reported as shadowed, since it would have no effect. If a draft
-   `deny` shadows a global `allow`, the user has to know and want it.
+   Repeat until there are no errors and no new warnings about the draft's rules. Drop a
+   draft rule reported as shadowed, since it would have no effect. A new warning that a
+   draft `deny` shadows an existing global rule is fine if the user accepted that
+   restriction.
 3. Compare the draft with the global tier yourself, because `--merge` changes the verb of a
    rule with the same tokens in place and `validate` doesn't warn about it. Drop a draft
    rule that would weaken a global one, such as `allow git fetch ANY` where the global tier
