@@ -1,0 +1,13 @@
+#!/bin/sh
+# Enforces Conventional Commits (AGENTS.md):
+# type(scope)!: summary, summary at most 72 characters.
+subject=$(head -n 1 "$1")
+case "$subject" in
+  "Merge "* | "fixup! "* | "squash! "* | "amend! "*) exit 0 ;;
+esac
+if ! printf '%s\n' "$subject" |
+  grep -Eq '^(feat|fix|docs|refactor|test|chore|revert|ci)(\([a-z0-9-]+\))?!?: .{1,72}$'; then
+  echo "commit-msg: not a Conventional Commit: $subject" >&2
+  echo "expected: type(scope)!: summary (types: feat fix docs refactor test chore revert ci; summary <= 72 chars)" >&2
+  exit 1
+fi

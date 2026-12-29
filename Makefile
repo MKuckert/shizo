@@ -15,7 +15,7 @@ PLATFORMS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64
 
 SSG_SRC := cmd/ssg
 
-.PHONY: build release test complexity mutants install clean site
+.PHONY: check build release test complexity mutants install clean site site-serve
 
 build:
 	mkdir -p "$(DIST)"
@@ -32,6 +32,14 @@ release: clean
 		( GOOS=$$os GOARCH=$$arch \
 			go build -trimpath -ldflags="$(LDFLAGS)" -o "$$out" ./src ) || exit 1; \
 	)
+
+# cmd/ssg and the issue-graph helper are modules of their own.
+check: complexity
+	@out=$$(gofmt -l docs.go src tools cmd .agents/issue-graph); \
+		if [ -n "$$out" ]; then echo "not formatted, run gofmt -w on:" >&2; echo "$$out" >&2; exit 1; fi
+	go vet ./...
+	go -C "$(SSG_SRC)" vet ./...
+	go -C .agents/issue-graph/src vet ./...
 
 # -count=1: the focus map test reads the git index, which the test cache ignores.
 test:

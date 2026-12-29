@@ -1,0 +1,3 @@
+#!/bin/sh
+# Aborts the push when check, test or build fail.
+exec make check test build
