@@ -118,7 +118,8 @@ It saves round trips and enforces nothing; the rules do that.
 
 ### Agent skill
 
-The `shizo` skill helps an agent with setup, rules, denials, and reviewing the logs:
+The `shizo` skill helps an agent with setup, rules, denials, reviewing the logs, and
+promoting project rules to the global tier:
 
 | Harness | This project | All projects |
 | --- | --- | --- |
