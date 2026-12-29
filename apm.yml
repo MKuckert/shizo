@@ -55,9 +55,5 @@ dependencies:
     - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
     - ericlitman/open-pstack/plugins/pstack/skills/unslop
     - ericlitman/open-pstack/plugins/pstack/skills/technical-writing # needs unslop
-    # By path as well: Sentry's repository would add two agents, and APM cannot install the
-    # Trail of Bits repository as a whole. Its skills are licensed under CC BY-SA 4.0: keep
-    # the LICENSE files next to them.
-    - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor # npm, PyPI and Go; runs with uv
-    - getsentry/skills/skills/skill-scanner # runs with uv
+    # By path as well: Sentry's repository would add two agents.
     - getsentry/skills/skills/agents-md
