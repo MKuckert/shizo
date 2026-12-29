@@ -17,7 +17,6 @@ var unmarked = []string{
 	"**/*.md",
 	"LICENSE",
 	"**/.gitignore",
-	"skills-lock.json",
 	"docs.go",
 	"docs/",
 	"plans/",

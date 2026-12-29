@@ -1,0 +1,4314 @@
+lockfile_version: '4'
+apm_version: 1.0.2
+manifest_targets:
+- claude
+- pi
+dependencies:
+- repo_url: ericlitman/open-pstack
+  name: correct
+  host: github.com
+  resolved_commit: 7e15f0fd2abed79d0161813eafdce5b42f08a8b9
+  version: unknown
+  virtual_path: plugins/pstack/skills/correct
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/correct
+  - .agents/skills/correct/LICENSE
+  - .agents/skills/correct/SKILL.md
+  - .claude/skills/correct
+  - .claude/skills/correct/LICENSE
+  - .claude/skills/correct/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/correct/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .agents/skills/correct/SKILL.md: sha256:e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba
+    .claude/skills/correct/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .claude/skills/correct/SKILL.md: sha256:e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba
+  content_hash: sha256:cf2dd7020417f054f1425f0892b2b071a22edb72491e9843c4dd9f0e98da536f
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- repo_url: ericlitman/open-pstack
+  name: blast-radius
+  host: github.com
+  resolved_commit: 7e15f0fd2abed79d0161813eafdce5b42f08a8b9
+  version: unknown
+  virtual_path: plugins/pstack/skills/blast-radius
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/blast-radius
+  - .agents/skills/blast-radius/LICENSE
+  - .agents/skills/blast-radius/SKILL.md
+  - .claude/skills/blast-radius
+  - .claude/skills/blast-radius/LICENSE
+  - .claude/skills/blast-radius/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/blast-radius/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .agents/skills/blast-radius/SKILL.md: sha256:9d3850b690be604141e3036d8f476710012fb3a213961c8b9a1ada53d19008a9
+    .claude/skills/blast-radius/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .claude/skills/blast-radius/SKILL.md: sha256:9d3850b690be604141e3036d8f476710012fb3a213961c8b9a1ada53d19008a9
+  content_hash: sha256:a82541a8e0cf6faeb9d4952b7c2f6b36534c34e2ae51080bf58a934cefb1440a
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- repo_url: ericlitman/open-pstack
+  name: benchmark-checklist
+  host: github.com
+  resolved_commit: 7e15f0fd2abed79d0161813eafdce5b42f08a8b9
+  version: unknown
+  virtual_path: plugins/pstack/skills/benchmark-checklist
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/benchmark-checklist
+  - .agents/skills/benchmark-checklist/LICENSE
+  - .agents/skills/benchmark-checklist/SKILL.md
+  - .claude/skills/benchmark-checklist
+  - .claude/skills/benchmark-checklist/LICENSE
+  - .claude/skills/benchmark-checklist/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/benchmark-checklist/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .agents/skills/benchmark-checklist/SKILL.md: sha256:90fac160b767743c04a31e031f2831865580685bcdfb8d23c928b199d3b0edb9
+    .claude/skills/benchmark-checklist/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .claude/skills/benchmark-checklist/SKILL.md: sha256:90fac160b767743c04a31e031f2831865580685bcdfb8d23c928b199d3b0edb9
+  content_hash: sha256:668efa31c23ed1f4cd389408792889176cbc12594c2f9ce189297adadb2c1f00
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- repo_url: ericlitman/open-pstack
+  name: unslop
+  host: github.com
+  resolved_commit: 7e15f0fd2abed79d0161813eafdce5b42f08a8b9
+  version: unknown
+  virtual_path: plugins/pstack/skills/unslop
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/unslop
+  - .agents/skills/unslop/LICENSE
+  - .agents/skills/unslop/SKILL.md
+  - .claude/skills/unslop
+  - .claude/skills/unslop/LICENSE
+  - .claude/skills/unslop/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/unslop/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .agents/skills/unslop/SKILL.md: sha256:9c0399ffe9081b5f415234bb94990f48f3b83e80935e1fe337ab929a49800818
+    .claude/skills/unslop/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .claude/skills/unslop/SKILL.md: sha256:9c0399ffe9081b5f415234bb94990f48f3b83e80935e1fe337ab929a49800818
+  content_hash: sha256:4fadefd1274fe1431f20dd127c447cf542dd21e864fa53848303d932bf1d60c3
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- repo_url: ericlitman/open-pstack
+  name: technical-writing
+  host: github.com
+  resolved_commit: 7e15f0fd2abed79d0161813eafdce5b42f08a8b9
+  version: unknown
+  virtual_path: plugins/pstack/skills/technical-writing
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/technical-writing
+  - .agents/skills/technical-writing/LICENSE
+  - .agents/skills/technical-writing/SKILL.md
+  - .claude/skills/technical-writing
+  - .claude/skills/technical-writing/LICENSE
+  - .claude/skills/technical-writing/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/technical-writing/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .agents/skills/technical-writing/SKILL.md: sha256:ed976064e4fa0838c7d476a34df71027e16da47b4aee491c44004401f3c8f4cd
+    .claude/skills/technical-writing/LICENSE: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+    .claude/skills/technical-writing/SKILL.md: sha256:ed976064e4fa0838c7d476a34df71027e16da47b4aee491c44004401f3c8f4cd
+  content_hash: sha256:c21dc6fcdaf6531b832d156d050df2f3e8b74d4e1b78f0f352efe5f66dff5604
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- repo_url: getsentry/skills
+  name: skill-scanner
+  host: github.com
+  resolved_commit: 6bc9c0e69772c3511c424a063e78f396566927dd
+  version: unknown
+  virtual_path: skills/skill-scanner
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/skill-scanner
+  - .agents/skills/skill-scanner/LICENSE
+  - .agents/skills/skill-scanner/SKILL.md
+  - .agents/skills/skill-scanner/references/dangerous-code-patterns.md
+  - .agents/skills/skill-scanner/references/permission-analysis.md
+  - .agents/skills/skill-scanner/references/prompt-injection-patterns.md
+  - .agents/skills/skill-scanner/scripts/scan_skill.py
+  - .claude/skills/skill-scanner
+  - .claude/skills/skill-scanner/LICENSE
+  - .claude/skills/skill-scanner/SKILL.md
+  - .claude/skills/skill-scanner/references/dangerous-code-patterns.md
+  - .claude/skills/skill-scanner/references/permission-analysis.md
+  - .claude/skills/skill-scanner/references/prompt-injection-patterns.md
+  - .claude/skills/skill-scanner/scripts/scan_skill.py
+  deployed_file_hashes:
+    .agents/skills/skill-scanner/LICENSE: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+    .agents/skills/skill-scanner/SKILL.md: sha256:b0fdcbb9cd0d11e0425815fa37bb5483b13e6dce5fe5f3aeb4529dc8f80708bd
+    .agents/skills/skill-scanner/references/dangerous-code-patterns.md: sha256:9fe3e09ccc9f472271472b3dc8b20337b84e3161f949565102342b056e39a677
+    .agents/skills/skill-scanner/references/permission-analysis.md: sha256:ed6c1ca37b31313869fa418f7fddf5df9f8213c2dac3d97a9f5a7eadc02833b3
+    .agents/skills/skill-scanner/references/prompt-injection-patterns.md: sha256:237e41599d0d4d2d2af99683f77ad3ef6e504dff190b0ff58bbd310f11182228
+    .agents/skills/skill-scanner/scripts/scan_skill.py: sha256:58f6f3f0164b5d1b96378207f9c717dd26554175df30d1ebbc7128fbf5d593ac
+    .claude/skills/skill-scanner/LICENSE: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+    .claude/skills/skill-scanner/SKILL.md: sha256:b0fdcbb9cd0d11e0425815fa37bb5483b13e6dce5fe5f3aeb4529dc8f80708bd
+    .claude/skills/skill-scanner/references/dangerous-code-patterns.md: sha256:9fe3e09ccc9f472271472b3dc8b20337b84e3161f949565102342b056e39a677
+    .claude/skills/skill-scanner/references/permission-analysis.md: sha256:ed6c1ca37b31313869fa418f7fddf5df9f8213c2dac3d97a9f5a7eadc02833b3
+    .claude/skills/skill-scanner/references/prompt-injection-patterns.md: sha256:237e41599d0d4d2d2af99683f77ad3ef6e504dff190b0ff58bbd310f11182228
+    .claude/skills/skill-scanner/scripts/scan_skill.py: sha256:58f6f3f0164b5d1b96378207f9c717dd26554175df30d1ebbc7128fbf5d593ac
+  content_hash: sha256:d1b5ed94846a09c46cac4764cc5640da5e6d8371e4f960bef294dafa6940f15c
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- repo_url: getsentry/skills
+  name: agents-md
+  host: github.com
+  resolved_commit: 6bc9c0e69772c3511c424a063e78f396566927dd
+  version: unknown
+  virtual_path: skills/agents-md
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/agents-md
+  - .agents/skills/agents-md/LICENSE
+  - .agents/skills/agents-md/SKILL.md
+  - .agents/skills/agents-md/SOURCES.md
+  - .agents/skills/agents-md/SPEC.md
+  - .claude/skills/agents-md
+  - .claude/skills/agents-md/LICENSE
+  - .claude/skills/agents-md/SKILL.md
+  - .claude/skills/agents-md/SOURCES.md
+  - .claude/skills/agents-md/SPEC.md
+  deployed_file_hashes:
+    .agents/skills/agents-md/LICENSE: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+    .agents/skills/agents-md/SKILL.md: sha256:8a91ada35068f43ef7ee03e38937863bac4f407878b06f0a4f1ddb4af24bec7e
+    .agents/skills/agents-md/SOURCES.md: sha256:14ac842801b7bc938dfbb9efee072fc4e9ab43b456e40f3235fee503544a0721
+    .agents/skills/agents-md/SPEC.md: sha256:4f8cff992ca96fa4d369227051cd3f5aa8b34974c81bf814aa3a1cf18541e74a
+    .claude/skills/agents-md/LICENSE: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+    .claude/skills/agents-md/SKILL.md: sha256:8a91ada35068f43ef7ee03e38937863bac4f407878b06f0a4f1ddb4af24bec7e
+    .claude/skills/agents-md/SOURCES.md: sha256:14ac842801b7bc938dfbb9efee072fc4e9ab43b456e40f3235fee503544a0721
+    .claude/skills/agents-md/SPEC.md: sha256:4f8cff992ca96fa4d369227051cd3f5aa8b34974c81bf814aa3a1cf18541e74a
+  content_hash: sha256:ab09d33fa2a1d528102793893e3471694f1adf307f2f2e7c703711b411942df6
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- repo_url: mattpocock/skills
+  name: mattpocock-skills
+  host: github.com
+  resolved_commit: 558baad362af1352fb24c7998d758ba15ed8d581
+  version: 1.3.2
+  package_type: marketplace_plugin
+  deployed_files:
+  - .agents/skills/ask-matt
+  - .agents/skills/ask-matt/LICENSE
+  - .agents/skills/ask-matt/PHASE-BOUNDARIES.md
+  - .agents/skills/ask-matt/SKILL.md
+  - .agents/skills/ask-matt/agents/openai.yaml
+  - .agents/skills/code-review
+  - .agents/skills/code-review/LICENSE
+  - .agents/skills/code-review/SKILL.md
+  - .agents/skills/code-review/agents/openai.yaml
+  - .agents/skills/codebase-design
+  - .agents/skills/codebase-design/DEEPENING.md
+  - .agents/skills/codebase-design/DESIGN-IT-TWICE.md
+  - .agents/skills/codebase-design/LICENSE
+  - .agents/skills/codebase-design/SKILL.md
+  - .agents/skills/codebase-design/agents/openai.yaml
+  - .agents/skills/diagnosing-bugs
+  - .agents/skills/diagnosing-bugs/LICENSE
+  - .agents/skills/diagnosing-bugs/SKILL.md
+  - .agents/skills/diagnosing-bugs/agents/openai.yaml
+  - .agents/skills/diagnosing-bugs/scripts/hitl-loop.template.sh
+  - .agents/skills/domain-modeling
+  - .agents/skills/domain-modeling/ADR-FORMAT.md
+  - .agents/skills/domain-modeling/GLOSSARY-FORMAT.md
+  - .agents/skills/domain-modeling/LICENSE
+  - .agents/skills/domain-modeling/SKILL.md
+  - .agents/skills/domain-modeling/agents/openai.yaml
+  - .agents/skills/grill-me
+  - .agents/skills/grill-me/LICENSE
+  - .agents/skills/grill-me/SKILL.md
+  - .agents/skills/grill-me/agents/openai.yaml
+  - .agents/skills/grill-with-docs
+  - .agents/skills/grill-with-docs/LICENSE
+  - .agents/skills/grill-with-docs/SKILL.md
+  - .agents/skills/grill-with-docs/agents/openai.yaml
+  - .agents/skills/grilling
+  - .agents/skills/grilling/LICENSE
+  - .agents/skills/grilling/SKILL.md
+  - .agents/skills/grilling/agents/openai.yaml
+  - .agents/skills/handoff
+  - .agents/skills/handoff/LICENSE
+  - .agents/skills/handoff/SKILL.md
+  - .agents/skills/handoff/agents/openai.yaml
+  - .agents/skills/implement
+  - .agents/skills/implement-spec
+  - .agents/skills/implement-spec/LICENSE
+  - .agents/skills/implement-spec/SKILL.md
+  - .agents/skills/implement-spec/agents/openai.yaml
+  - .agents/skills/implement/LICENSE
+  - .agents/skills/implement/SKILL.md
+  - .agents/skills/implement/agents/openai.yaml
+  - .agents/skills/improve-codebase-architecture
+  - .agents/skills/improve-codebase-architecture/HTML-REPORT.md
+  - .agents/skills/improve-codebase-architecture/LICENSE
+  - .agents/skills/improve-codebase-architecture/SKILL.md
+  - .agents/skills/improve-codebase-architecture/agents/openai.yaml
+  - .agents/skills/pr
+  - .agents/skills/pr/CREDITS.md
+  - .agents/skills/pr/LICENSE
+  - .agents/skills/pr/SKILL.md
+  - .agents/skills/pr/agents/openai.yaml
+  - .agents/skills/prototype
+  - .agents/skills/prototype/LICENSE
+  - .agents/skills/prototype/LOGIC.md
+  - .agents/skills/prototype/SKILL.md
+  - .agents/skills/prototype/UI.md
+  - .agents/skills/prototype/agents/openai.yaml
+  - .agents/skills/research
+  - .agents/skills/research/LICENSE
+  - .agents/skills/research/SKILL.md
+  - .agents/skills/research/agents/openai.yaml
+  - .agents/skills/retro
+  - .agents/skills/retro/LICENSE
+  - .agents/skills/retro/SKILL.md
+  - .agents/skills/retro/agents/openai.yaml
+  - .agents/skills/tdd
+  - .agents/skills/tdd/LICENSE
+  - .agents/skills/tdd/SKILL.md
+  - .agents/skills/tdd/agents/openai.yaml
+  - .agents/skills/tdd/mocking.md
+  - .agents/skills/tdd/tests.md
+  - .agents/skills/teach
+  - .agents/skills/teach/LEARNING-RECORD-FORMAT.md
+  - .agents/skills/teach/LICENSE
+  - .agents/skills/teach/MISSION-FORMAT.md
+  - .agents/skills/teach/RESOURCES-FORMAT.md
+  - .agents/skills/teach/SKILL.md
+  - .agents/skills/teach/agents/openai.yaml
+  - .agents/skills/to-questionnaire
+  - .agents/skills/to-questionnaire/LICENSE
+  - .agents/skills/to-questionnaire/SKILL.md
+  - .agents/skills/to-questionnaire/agents/openai.yaml
+  - .agents/skills/to-spec
+  - .agents/skills/to-spec/LICENSE
+  - .agents/skills/to-spec/SKILL.md
+  - .agents/skills/to-spec/agents/openai.yaml
+  - .agents/skills/to-tickets
+  - .agents/skills/to-tickets/LICENSE
+  - .agents/skills/to-tickets/SKILL.md
+  - .agents/skills/to-tickets/agents/openai.yaml
+  - .agents/skills/triage
+  - .agents/skills/triage/AGENT-BRIEF.md
+  - .agents/skills/triage/LICENSE
+  - .agents/skills/triage/OUT-OF-SCOPE.md
+  - .agents/skills/triage/SKILL.md
+  - .agents/skills/triage/agents/openai.yaml
+  - .agents/skills/wait-what
+  - .agents/skills/wait-what/LICENSE
+  - .agents/skills/wait-what/SKILL.md
+  - .agents/skills/wait-what/agents/openai.yaml
+  - .agents/skills/wayfinder
+  - .agents/skills/wayfinder/LICENSE
+  - .agents/skills/wayfinder/SKILL.md
+  - .agents/skills/wayfinder/agents/openai.yaml
+  - .agents/skills/wizard
+  - .agents/skills/wizard/LICENSE
+  - .agents/skills/wizard/SKILL.md
+  - .agents/skills/wizard/agents/openai.yaml
+  - .agents/skills/wizard/template.sh
+  - .agents/skills/writing-for-agents
+  - .agents/skills/writing-for-agents/LICENSE
+  - .agents/skills/writing-for-agents/SKILL-MECHANICS.md
+  - .agents/skills/writing-for-agents/SKILL.md
+  - .agents/skills/writing-for-agents/agents/openai.yaml
+  - .claude/skills/ask-matt
+  - .claude/skills/ask-matt/LICENSE
+  - .claude/skills/ask-matt/PHASE-BOUNDARIES.md
+  - .claude/skills/ask-matt/SKILL.md
+  - .claude/skills/ask-matt/agents/openai.yaml
+  - .claude/skills/code-review
+  - .claude/skills/code-review/LICENSE
+  - .claude/skills/code-review/SKILL.md
+  - .claude/skills/code-review/agents/openai.yaml
+  - .claude/skills/codebase-design
+  - .claude/skills/codebase-design/DEEPENING.md
+  - .claude/skills/codebase-design/DESIGN-IT-TWICE.md
+  - .claude/skills/codebase-design/LICENSE
+  - .claude/skills/codebase-design/SKILL.md
+  - .claude/skills/codebase-design/agents/openai.yaml
+  - .claude/skills/diagnosing-bugs
+  - .claude/skills/diagnosing-bugs/LICENSE
+  - .claude/skills/diagnosing-bugs/SKILL.md
+  - .claude/skills/diagnosing-bugs/agents/openai.yaml
+  - .claude/skills/diagnosing-bugs/scripts/hitl-loop.template.sh
+  - .claude/skills/domain-modeling
+  - .claude/skills/domain-modeling/ADR-FORMAT.md
+  - .claude/skills/domain-modeling/GLOSSARY-FORMAT.md
+  - .claude/skills/domain-modeling/LICENSE
+  - .claude/skills/domain-modeling/SKILL.md
+  - .claude/skills/domain-modeling/agents/openai.yaml
+  - .claude/skills/grill-me
+  - .claude/skills/grill-me/LICENSE
+  - .claude/skills/grill-me/SKILL.md
+  - .claude/skills/grill-me/agents/openai.yaml
+  - .claude/skills/grill-with-docs
+  - .claude/skills/grill-with-docs/LICENSE
+  - .claude/skills/grill-with-docs/SKILL.md
+  - .claude/skills/grill-with-docs/agents/openai.yaml
+  - .claude/skills/grilling
+  - .claude/skills/grilling/LICENSE
+  - .claude/skills/grilling/SKILL.md
+  - .claude/skills/grilling/agents/openai.yaml
+  - .claude/skills/handoff
+  - .claude/skills/handoff/LICENSE
+  - .claude/skills/handoff/SKILL.md
+  - .claude/skills/handoff/agents/openai.yaml
+  - .claude/skills/implement
+  - .claude/skills/implement-spec
+  - .claude/skills/implement-spec/LICENSE
+  - .claude/skills/implement-spec/SKILL.md
+  - .claude/skills/implement-spec/agents/openai.yaml
+  - .claude/skills/implement/LICENSE
+  - .claude/skills/implement/SKILL.md
+  - .claude/skills/implement/agents/openai.yaml
+  - .claude/skills/improve-codebase-architecture
+  - .claude/skills/improve-codebase-architecture/HTML-REPORT.md
+  - .claude/skills/improve-codebase-architecture/LICENSE
+  - .claude/skills/improve-codebase-architecture/SKILL.md
+  - .claude/skills/improve-codebase-architecture/agents/openai.yaml
+  - .claude/skills/pr
+  - .claude/skills/pr/CREDITS.md
+  - .claude/skills/pr/LICENSE
+  - .claude/skills/pr/SKILL.md
+  - .claude/skills/pr/agents/openai.yaml
+  - .claude/skills/prototype
+  - .claude/skills/prototype/LICENSE
+  - .claude/skills/prototype/LOGIC.md
+  - .claude/skills/prototype/SKILL.md
+  - .claude/skills/prototype/UI.md
+  - .claude/skills/prototype/agents/openai.yaml
+  - .claude/skills/research
+  - .claude/skills/research/LICENSE
+  - .claude/skills/research/SKILL.md
+  - .claude/skills/research/agents/openai.yaml
+  - .claude/skills/retro
+  - .claude/skills/retro/LICENSE
+  - .claude/skills/retro/SKILL.md
+  - .claude/skills/retro/agents/openai.yaml
+  - .claude/skills/tdd
+  - .claude/skills/tdd/LICENSE
+  - .claude/skills/tdd/SKILL.md
+  - .claude/skills/tdd/agents/openai.yaml
+  - .claude/skills/tdd/mocking.md
+  - .claude/skills/tdd/tests.md
+  - .claude/skills/teach
+  - .claude/skills/teach/LEARNING-RECORD-FORMAT.md
+  - .claude/skills/teach/LICENSE
+  - .claude/skills/teach/MISSION-FORMAT.md
+  - .claude/skills/teach/RESOURCES-FORMAT.md
+  - .claude/skills/teach/SKILL.md
+  - .claude/skills/teach/agents/openai.yaml
+  - .claude/skills/to-questionnaire
+  - .claude/skills/to-questionnaire/LICENSE
+  - .claude/skills/to-questionnaire/SKILL.md
+  - .claude/skills/to-questionnaire/agents/openai.yaml
+  - .claude/skills/to-spec
+  - .claude/skills/to-spec/LICENSE
+  - .claude/skills/to-spec/SKILL.md
+  - .claude/skills/to-spec/agents/openai.yaml
+  - .claude/skills/to-tickets
+  - .claude/skills/to-tickets/LICENSE
+  - .claude/skills/to-tickets/SKILL.md
+  - .claude/skills/to-tickets/agents/openai.yaml
+  - .claude/skills/triage
+  - .claude/skills/triage/AGENT-BRIEF.md
+  - .claude/skills/triage/LICENSE
+  - .claude/skills/triage/OUT-OF-SCOPE.md
+  - .claude/skills/triage/SKILL.md
+  - .claude/skills/triage/agents/openai.yaml
+  - .claude/skills/wait-what
+  - .claude/skills/wait-what/LICENSE
+  - .claude/skills/wait-what/SKILL.md
+  - .claude/skills/wait-what/agents/openai.yaml
+  - .claude/skills/wayfinder
+  - .claude/skills/wayfinder/LICENSE
+  - .claude/skills/wayfinder/SKILL.md
+  - .claude/skills/wayfinder/agents/openai.yaml
+  - .claude/skills/wizard
+  - .claude/skills/wizard/LICENSE
+  - .claude/skills/wizard/SKILL.md
+  - .claude/skills/wizard/agents/openai.yaml
+  - .claude/skills/wizard/template.sh
+  - .claude/skills/writing-for-agents
+  - .claude/skills/writing-for-agents/LICENSE
+  - .claude/skills/writing-for-agents/SKILL-MECHANICS.md
+  - .claude/skills/writing-for-agents/SKILL.md
+  - .claude/skills/writing-for-agents/agents/openai.yaml
+  deployed_file_hashes:
+    .agents/skills/ask-matt/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/ask-matt/PHASE-BOUNDARIES.md: sha256:a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed
+    .agents/skills/ask-matt/SKILL.md: sha256:e2256c5fe1e7a0e674eb7eb3fb5e0c70462d09cfd6ceb3dbe0afcaecc1cdbfbe
+    .agents/skills/ask-matt/agents/openai.yaml: sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c
+    .agents/skills/code-review/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/code-review/SKILL.md: sha256:a3f74e069e9f8fc81fd11471dd16f4002f81bd7abb84c4879a4461b5f17bba81
+    .agents/skills/code-review/agents/openai.yaml: sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352
+    .agents/skills/codebase-design/DEEPENING.md: sha256:f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1
+    .agents/skills/codebase-design/DESIGN-IT-TWICE.md: sha256:c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a
+    .agents/skills/codebase-design/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/codebase-design/SKILL.md: sha256:2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2
+    .agents/skills/codebase-design/agents/openai.yaml: sha256:edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f
+    .agents/skills/diagnosing-bugs/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/diagnosing-bugs/SKILL.md: sha256:849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d
+    .agents/skills/diagnosing-bugs/agents/openai.yaml: sha256:3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b
+    .agents/skills/diagnosing-bugs/scripts/hitl-loop.template.sh: sha256:35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503
+    .agents/skills/domain-modeling/ADR-FORMAT.md: sha256:76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4
+    .agents/skills/domain-modeling/GLOSSARY-FORMAT.md: sha256:479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6
+    .agents/skills/domain-modeling/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/domain-modeling/SKILL.md: sha256:52fa37ac49e192742ebb8b58fae5cc32d06f6a634b02ea6ea546afbd704778a3
+    .agents/skills/domain-modeling/agents/openai.yaml: sha256:f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b
+    .agents/skills/grill-me/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/grill-me/SKILL.md: sha256:caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637
+    .agents/skills/grill-me/agents/openai.yaml: sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b
+    .agents/skills/grill-with-docs/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/grill-with-docs/SKILL.md: sha256:7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe
+    .agents/skills/grill-with-docs/agents/openai.yaml: sha256:94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9
+    .agents/skills/grilling/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/grilling/SKILL.md: sha256:f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb
+    .agents/skills/grilling/agents/openai.yaml: sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b
+    .agents/skills/handoff/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/handoff/SKILL.md: sha256:b6976f8159ee2d55c4810f955bbf6e16183c80ffcaff6f9627c0d7b6fa96fb05
+    .agents/skills/handoff/agents/openai.yaml: sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28
+    .agents/skills/implement-spec/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/implement-spec/SKILL.md: sha256:345e208863ad4a5404e0a323b2db3b1d974993e1e9f1c49b3044e835a75d3db0
+    .agents/skills/implement-spec/agents/openai.yaml: sha256:fd41efb42c60c96320d6531be7e4bf15cbf5518cd652d57dff27ccffa46988e9
+    .agents/skills/implement/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/implement/SKILL.md: sha256:0e058861263cb768724e3bbe1a768e10e414268a3a3c617911cd9a8674f6ab69
+    .agents/skills/implement/agents/openai.yaml: sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc
+    .agents/skills/improve-codebase-architecture/HTML-REPORT.md: sha256:93f587c336652b10b7b9bcfebec5aa7b41f63230ef0f4ef38cc99e119a8e1a9c
+    .agents/skills/improve-codebase-architecture/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/improve-codebase-architecture/SKILL.md: sha256:8617e4fe3fcbf5d5bcdd21999165cf72573c25b61e545779c84acdd76c8309f2
+    .agents/skills/improve-codebase-architecture/agents/openai.yaml: sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1
+    .agents/skills/pr/CREDITS.md: sha256:a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497
+    .agents/skills/pr/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/pr/SKILL.md: sha256:ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd
+    .agents/skills/pr/agents/openai.yaml: sha256:2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad
+    .agents/skills/prototype/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/prototype/LOGIC.md: sha256:f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9
+    .agents/skills/prototype/SKILL.md: sha256:04a5df3294f0af9d45607555c356cb80853ae13c6e93cfa5eb7eb8f8e22aff7a
+    .agents/skills/prototype/UI.md: sha256:723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3
+    .agents/skills/prototype/agents/openai.yaml: sha256:5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc
+    .agents/skills/research/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/research/SKILL.md: sha256:1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33
+    .agents/skills/research/agents/openai.yaml: sha256:9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d
+    .agents/skills/retro/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/retro/SKILL.md: sha256:627dbb53d8d985bac9c0b13013e0f343ae975edd8ab0a213f6a18c649f2ff0e1
+    .agents/skills/retro/agents/openai.yaml: sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c
+    .agents/skills/tdd/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/tdd/SKILL.md: sha256:b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de
+    .agents/skills/tdd/agents/openai.yaml: sha256:ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b
+    .agents/skills/tdd/mocking.md: sha256:3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef
+    .agents/skills/tdd/tests.md: sha256:859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a
+    .agents/skills/teach/LEARNING-RECORD-FORMAT.md: sha256:30873a44cb8cb5475617b166b0c9dbdc0bdb146289c6f273d9b3338ed5bacddf
+    .agents/skills/teach/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/teach/MISSION-FORMAT.md: sha256:8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418
+    .agents/skills/teach/RESOURCES-FORMAT.md: sha256:e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec
+    .agents/skills/teach/SKILL.md: sha256:daddaa2b6bfad40135e2b422be1b9a6e8b240552d39177264c56ead9b3284add
+    .agents/skills/teach/agents/openai.yaml: sha256:5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f
+    .agents/skills/to-questionnaire/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/to-questionnaire/SKILL.md: sha256:b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b
+    .agents/skills/to-questionnaire/agents/openai.yaml: sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2
+    .agents/skills/to-spec/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/to-spec/SKILL.md: sha256:43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088
+    .agents/skills/to-spec/agents/openai.yaml: sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb
+    .agents/skills/to-tickets/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/to-tickets/SKILL.md: sha256:d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1
+    .agents/skills/to-tickets/agents/openai.yaml: sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090
+    .agents/skills/triage/AGENT-BRIEF.md: sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f
+    .agents/skills/triage/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/triage/OUT-OF-SCOPE.md: sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d
+    .agents/skills/triage/SKILL.md: sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf
+    .agents/skills/triage/agents/openai.yaml: sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c
+    .agents/skills/wait-what/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/wait-what/SKILL.md: sha256:d961bb37defd975c539427edb8f450cdbccdcdd552e213c1ece46676a7970905
+    .agents/skills/wait-what/agents/openai.yaml: sha256:b41faadf741d51e4ea184148b2d1854d93f947aaf754c7844f70a00f04194999
+    .agents/skills/wayfinder/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/wayfinder/SKILL.md: sha256:b607096a028c2c22e51d332beca34f31ae03c51a52d2e4c6aed3a2e7561ac514
+    .agents/skills/wayfinder/agents/openai.yaml: sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073
+    .agents/skills/wizard/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/wizard/SKILL.md: sha256:bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1
+    .agents/skills/wizard/agents/openai.yaml: sha256:98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83
+    .agents/skills/wizard/template.sh: sha256:50acbae873cab02ded55e61be817275b83fad4e7f562b2aea49719fe2920dd64
+    .agents/skills/writing-for-agents/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .agents/skills/writing-for-agents/SKILL-MECHANICS.md: sha256:c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059
+    .agents/skills/writing-for-agents/SKILL.md: sha256:551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a
+    .agents/skills/writing-for-agents/agents/openai.yaml: sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b
+    .claude/skills/ask-matt/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/ask-matt/PHASE-BOUNDARIES.md: sha256:a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed
+    .claude/skills/ask-matt/SKILL.md: sha256:e2256c5fe1e7a0e674eb7eb3fb5e0c70462d09cfd6ceb3dbe0afcaecc1cdbfbe
+    .claude/skills/ask-matt/agents/openai.yaml: sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c
+    .claude/skills/code-review/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/code-review/SKILL.md: sha256:a3f74e069e9f8fc81fd11471dd16f4002f81bd7abb84c4879a4461b5f17bba81
+    .claude/skills/code-review/agents/openai.yaml: sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352
+    .claude/skills/codebase-design/DEEPENING.md: sha256:f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1
+    .claude/skills/codebase-design/DESIGN-IT-TWICE.md: sha256:c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a
+    .claude/skills/codebase-design/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/codebase-design/SKILL.md: sha256:2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2
+    .claude/skills/codebase-design/agents/openai.yaml: sha256:edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f
+    .claude/skills/diagnosing-bugs/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/diagnosing-bugs/SKILL.md: sha256:849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d
+    .claude/skills/diagnosing-bugs/agents/openai.yaml: sha256:3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b
+    .claude/skills/diagnosing-bugs/scripts/hitl-loop.template.sh: sha256:35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503
+    .claude/skills/domain-modeling/ADR-FORMAT.md: sha256:76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4
+    .claude/skills/domain-modeling/GLOSSARY-FORMAT.md: sha256:479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6
+    .claude/skills/domain-modeling/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/domain-modeling/SKILL.md: sha256:52fa37ac49e192742ebb8b58fae5cc32d06f6a634b02ea6ea546afbd704778a3
+    .claude/skills/domain-modeling/agents/openai.yaml: sha256:f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b
+    .claude/skills/grill-me/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/grill-me/SKILL.md: sha256:caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637
+    .claude/skills/grill-me/agents/openai.yaml: sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b
+    .claude/skills/grill-with-docs/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/grill-with-docs/SKILL.md: sha256:7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe
+    .claude/skills/grill-with-docs/agents/openai.yaml: sha256:94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9
+    .claude/skills/grilling/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/grilling/SKILL.md: sha256:f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb
+    .claude/skills/grilling/agents/openai.yaml: sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b
+    .claude/skills/handoff/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/handoff/SKILL.md: sha256:b6976f8159ee2d55c4810f955bbf6e16183c80ffcaff6f9627c0d7b6fa96fb05
+    .claude/skills/handoff/agents/openai.yaml: sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28
+    .claude/skills/implement-spec/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/implement-spec/SKILL.md: sha256:345e208863ad4a5404e0a323b2db3b1d974993e1e9f1c49b3044e835a75d3db0
+    .claude/skills/implement-spec/agents/openai.yaml: sha256:fd41efb42c60c96320d6531be7e4bf15cbf5518cd652d57dff27ccffa46988e9
+    .claude/skills/implement/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/implement/SKILL.md: sha256:0e058861263cb768724e3bbe1a768e10e414268a3a3c617911cd9a8674f6ab69
+    .claude/skills/implement/agents/openai.yaml: sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc
+    .claude/skills/improve-codebase-architecture/HTML-REPORT.md: sha256:93f587c336652b10b7b9bcfebec5aa7b41f63230ef0f4ef38cc99e119a8e1a9c
+    .claude/skills/improve-codebase-architecture/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/improve-codebase-architecture/SKILL.md: sha256:8617e4fe3fcbf5d5bcdd21999165cf72573c25b61e545779c84acdd76c8309f2
+    .claude/skills/improve-codebase-architecture/agents/openai.yaml: sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1
+    .claude/skills/pr/CREDITS.md: sha256:a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497
+    .claude/skills/pr/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/pr/SKILL.md: sha256:ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd
+    .claude/skills/pr/agents/openai.yaml: sha256:2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad
+    .claude/skills/prototype/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/prototype/LOGIC.md: sha256:f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9
+    .claude/skills/prototype/SKILL.md: sha256:04a5df3294f0af9d45607555c356cb80853ae13c6e93cfa5eb7eb8f8e22aff7a
+    .claude/skills/prototype/UI.md: sha256:723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3
+    .claude/skills/prototype/agents/openai.yaml: sha256:5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc
+    .claude/skills/research/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/research/SKILL.md: sha256:1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33
+    .claude/skills/research/agents/openai.yaml: sha256:9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d
+    .claude/skills/retro/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/retro/SKILL.md: sha256:627dbb53d8d985bac9c0b13013e0f343ae975edd8ab0a213f6a18c649f2ff0e1
+    .claude/skills/retro/agents/openai.yaml: sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c
+    .claude/skills/tdd/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/tdd/SKILL.md: sha256:b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de
+    .claude/skills/tdd/agents/openai.yaml: sha256:ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b
+    .claude/skills/tdd/mocking.md: sha256:3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef
+    .claude/skills/tdd/tests.md: sha256:859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a
+    .claude/skills/teach/LEARNING-RECORD-FORMAT.md: sha256:30873a44cb8cb5475617b166b0c9dbdc0bdb146289c6f273d9b3338ed5bacddf
+    .claude/skills/teach/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/teach/MISSION-FORMAT.md: sha256:8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418
+    .claude/skills/teach/RESOURCES-FORMAT.md: sha256:e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec
+    .claude/skills/teach/SKILL.md: sha256:daddaa2b6bfad40135e2b422be1b9a6e8b240552d39177264c56ead9b3284add
+    .claude/skills/teach/agents/openai.yaml: sha256:5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f
+    .claude/skills/to-questionnaire/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/to-questionnaire/SKILL.md: sha256:b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b
+    .claude/skills/to-questionnaire/agents/openai.yaml: sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2
+    .claude/skills/to-spec/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/to-spec/SKILL.md: sha256:43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088
+    .claude/skills/to-spec/agents/openai.yaml: sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb
+    .claude/skills/to-tickets/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/to-tickets/SKILL.md: sha256:d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1
+    .claude/skills/to-tickets/agents/openai.yaml: sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090
+    .claude/skills/triage/AGENT-BRIEF.md: sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f
+    .claude/skills/triage/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/triage/OUT-OF-SCOPE.md: sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d
+    .claude/skills/triage/SKILL.md: sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf
+    .claude/skills/triage/agents/openai.yaml: sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c
+    .claude/skills/wait-what/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/wait-what/SKILL.md: sha256:d961bb37defd975c539427edb8f450cdbccdcdd552e213c1ece46676a7970905
+    .claude/skills/wait-what/agents/openai.yaml: sha256:b41faadf741d51e4ea184148b2d1854d93f947aaf754c7844f70a00f04194999
+    .claude/skills/wayfinder/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/wayfinder/SKILL.md: sha256:b607096a028c2c22e51d332beca34f31ae03c51a52d2e4c6aed3a2e7561ac514
+    .claude/skills/wayfinder/agents/openai.yaml: sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073
+    .claude/skills/wizard/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/wizard/SKILL.md: sha256:bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1
+    .claude/skills/wizard/agents/openai.yaml: sha256:98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83
+    .claude/skills/wizard/template.sh: sha256:50acbae873cab02ded55e61be817275b83fad4e7f562b2aea49719fe2920dd64
+    .claude/skills/writing-for-agents/LICENSE: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+    .claude/skills/writing-for-agents/SKILL-MECHANICS.md: sha256:c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059
+    .claude/skills/writing-for-agents/SKILL.md: sha256:551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a
+    .claude/skills/writing-for-agents/agents/openai.yaml: sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b
+  content_hash: sha256:7ea23f6fffdf1bec9a1b453e91cd210f47ddee7408560a0a47c2d73ee80af260
+  skill_subset:
+  - ask-matt
+  - code-review
+  - codebase-design
+  - diagnosing-bugs
+  - domain-modeling
+  - grill-me
+  - grill-with-docs
+  - grilling
+  - handoff
+  - implement
+  - implement-spec
+  - improve-codebase-architecture
+  - pr
+  - prototype
+  - research
+  - retro
+  - tdd
+  - teach
+  - to-questionnaire
+  - to-spec
+  - to-tickets
+  - triage
+  - wait-what
+  - wayfinder
+  - wizard
+  - writing-for-agents
+  declared_license: MIT
+  carried_licenses:
+  - path: .apm/skills/ask-matt/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/code-review/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/codebase-design/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/diagnosing-bugs/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/domain-modeling/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/grill-me/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/grill-with-docs/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/grilling/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/handoff/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/implement-spec/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/implement/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/improve-codebase-architecture/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/pr/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/prototype/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/research/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/retro/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/setup-matt-pocock-skills/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/tdd/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/teach/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/to-questionnaire/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/to-spec/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/to-tickets/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/triage/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/wait-what/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/wayfinder/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/wizard/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: .apm/skills/writing-for-agents/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/ask-matt/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/code-review/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/codebase-design/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/diagnosing-bugs/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/domain-modeling/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/grill-with-docs/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/implement-spec/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/implement/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/improve-codebase-architecture/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/pr/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/prototype/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/research/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/retro/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/setup-matt-pocock-skills/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/tdd/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/to-spec/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/to-tickets/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/triage/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/wayfinder/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/engineering/wizard/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/claude-handoff/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/ea/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/loop-me/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/perfect-docs/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/setup-ts-deep-modules/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/software-factory/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/writing-beats/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/writing-fragments/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/in-progress/writing-shape/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/misc/git-guardrails-claude-code/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/misc/migrate-to-shoehorn/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/misc/scaffold-exercises/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/grill-me/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/grilling/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/handoff/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/teach/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/to-questionnaire/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/wait-what/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+  - path: skills/productivity/writing-for-agents/LICENSE
+    source: LICENSE
+    hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- repo_url: mkuckert/skills
+  materialization_repo_url: MKuckert/skills
+  name: skills
+  host: github.com
+  resolved_commit: 7782f555301b8e22b2514235880923a128b0e902
+  version: unknown
+  package_type: skill_bundle
+  deployed_files:
+  - .agents/skills/architecture-grill
+  - .agents/skills/architecture-grill/LICENSE
+  - .agents/skills/architecture-grill/SKILL.md
+  - .agents/skills/issue-graph
+  - .agents/skills/issue-graph/LICENSE
+  - .agents/skills/issue-graph/SKILL.md
+  - .agents/skills/issue-graph/references/helper-spec.md
+  - .agents/skills/issue-graph/references/initialize.md
+  - .agents/skills/issue-graph/references/reference-implementation.go
+  - .agents/skills/issue-graph/references/reference-implementation_test.go
+  - .agents/skills/pr-feedback
+  - .agents/skills/pr-feedback/LICENSE
+  - .agents/skills/pr-feedback/SKILL.md
+  - .agents/skills/standards-from-review
+  - .agents/skills/standards-from-review/LICENSE
+  - .agents/skills/standards-from-review/SKILL.md
+  - .claude/skills/architecture-grill
+  - .claude/skills/architecture-grill/LICENSE
+  - .claude/skills/architecture-grill/SKILL.md
+  - .claude/skills/issue-graph
+  - .claude/skills/issue-graph/LICENSE
+  - .claude/skills/issue-graph/SKILL.md
+  - .claude/skills/issue-graph/references/helper-spec.md
+  - .claude/skills/issue-graph/references/initialize.md
+  - .claude/skills/issue-graph/references/reference-implementation.go
+  - .claude/skills/issue-graph/references/reference-implementation_test.go
+  - .claude/skills/pr-feedback
+  - .claude/skills/pr-feedback/LICENSE
+  - .claude/skills/pr-feedback/SKILL.md
+  - .claude/skills/standards-from-review
+  - .claude/skills/standards-from-review/LICENSE
+  - .claude/skills/standards-from-review/SKILL.md
+  deployed_file_hashes:
+    .agents/skills/architecture-grill/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .agents/skills/architecture-grill/SKILL.md: sha256:ce253ca2aaa5a8b3b8cc55cd930b16e694510c7dffdee8e751404ef6dfff460f
+    .agents/skills/issue-graph/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .agents/skills/issue-graph/SKILL.md: sha256:a90ef37594f202aac79ece081c2468db386e36b4d78bb7cf0391621497a969cb
+    .agents/skills/issue-graph/references/helper-spec.md: sha256:e1ecb81ccc972e01d14d0dad2b55f4988d70d504fbb5206f0b82419fe9e81862
+    .agents/skills/issue-graph/references/initialize.md: sha256:4248a39404f63a35ba890fab79cd537fb9190047d883405bcfd395b211ecf8e8
+    .agents/skills/issue-graph/references/reference-implementation.go: sha256:22ad574d7d30c708c808133bfb7a0fe51d4df2bb992bf1fe625ee9999ab02064
+    .agents/skills/issue-graph/references/reference-implementation_test.go: sha256:92e18def6f1a4de5a185e64efe086f94b0673ae979451c89880fbd95705fd0b3
+    .agents/skills/pr-feedback/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .agents/skills/pr-feedback/SKILL.md: sha256:65d98bc784d1bddb07406acf6268256e6c9c33f52a2e1435d719e35b0f402511
+    .agents/skills/standards-from-review/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .agents/skills/standards-from-review/SKILL.md: sha256:215cc378673277199db9553d7262f37a7045aa96464474f9f0df179db11fa6f8
+    .claude/skills/architecture-grill/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .claude/skills/architecture-grill/SKILL.md: sha256:ce253ca2aaa5a8b3b8cc55cd930b16e694510c7dffdee8e751404ef6dfff460f
+    .claude/skills/issue-graph/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .claude/skills/issue-graph/SKILL.md: sha256:a90ef37594f202aac79ece081c2468db386e36b4d78bb7cf0391621497a969cb
+    .claude/skills/issue-graph/references/helper-spec.md: sha256:e1ecb81ccc972e01d14d0dad2b55f4988d70d504fbb5206f0b82419fe9e81862
+    .claude/skills/issue-graph/references/initialize.md: sha256:4248a39404f63a35ba890fab79cd537fb9190047d883405bcfd395b211ecf8e8
+    .claude/skills/issue-graph/references/reference-implementation.go: sha256:22ad574d7d30c708c808133bfb7a0fe51d4df2bb992bf1fe625ee9999ab02064
+    .claude/skills/issue-graph/references/reference-implementation_test.go: sha256:92e18def6f1a4de5a185e64efe086f94b0673ae979451c89880fbd95705fd0b3
+    .claude/skills/pr-feedback/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .claude/skills/pr-feedback/SKILL.md: sha256:65d98bc784d1bddb07406acf6268256e6c9c33f52a2e1435d719e35b0f402511
+    .claude/skills/standards-from-review/LICENSE: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+    .claude/skills/standards-from-review/SKILL.md: sha256:215cc378673277199db9553d7262f37a7045aa96464474f9f0df179db11fa6f8
+  content_hash: sha256:e9236779403e8ca564428207dcae7749969bdb5428e72be0067c153ae4697c6a
+  skill_subset:
+  - architecture-grill
+  - issue-graph
+  - pr-feedback
+  - standards-from-review
+  skill_paths:
+    architecture-grill: .agents/skills/architecture-grill
+    issue-graph: .agents/skills/issue-graph
+    pr-feedback: .agents/skills/pr-feedback
+    standards-from-review: .agents/skills/standards-from-review
+  carried_licenses:
+  - path: .agents/skills/architecture-grill/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/experiment-design/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/import-skill/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/issue-graph/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/more-code-review/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/pr-feedback/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/project-setup-grill/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+  - path: .agents/skills/standards-from-review/LICENSE
+    source: LICENSE
+    hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- repo_url: trailofbits/skills
+  name: supply-chain-risk-auditor
+  host: github.com
+  resolved_commit: c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5
+  version: unknown
+  virtual_path: plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/supply-chain-risk-auditor
+  - .agents/skills/supply-chain-risk-auditor/LICENSE
+  - .agents/skills/supply-chain-risk-auditor/SKILL.md
+  - .agents/skills/supply-chain-risk-auditor/agents/openai.yaml
+  - .agents/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg
+  - .agents/skills/supply-chain-risk-auditor/scripts/collect.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/model.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/pyproject.toml
+  - .agents/skills/supply-chain-risk-auditor/scripts/render.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/sources.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/test_collect.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/test_model.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/test_render.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/test_sources.py
+  - .agents/skills/supply-chain-risk-auditor/scripts/uv.lock
+  - .claude/skills/supply-chain-risk-auditor
+  - .claude/skills/supply-chain-risk-auditor/LICENSE
+  - .claude/skills/supply-chain-risk-auditor/SKILL.md
+  - .claude/skills/supply-chain-risk-auditor/agents/openai.yaml
+  - .claude/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg
+  - .claude/skills/supply-chain-risk-auditor/scripts/collect.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/model.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/pyproject.toml
+  - .claude/skills/supply-chain-risk-auditor/scripts/render.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/sources.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/test_collect.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/test_model.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/test_render.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/test_sources.py
+  - .claude/skills/supply-chain-risk-auditor/scripts/uv.lock
+  deployed_file_hashes:
+    .agents/skills/supply-chain-risk-auditor/LICENSE: sha256:7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297
+    .agents/skills/supply-chain-risk-auditor/SKILL.md: sha256:a1254b7f8d3a1731a9a7e1f9cd6c67b59cf84ed6ef7c7fb455db9a14c528ceb4
+    .agents/skills/supply-chain-risk-auditor/agents/openai.yaml: sha256:7d79ce0a77aaa1e2c72939b02b285b13a84d9da85ffb965a9d1489c358cd27ab
+    .agents/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg: sha256:4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05
+    .agents/skills/supply-chain-risk-auditor/scripts/collect.py: sha256:fd75cffad628980a6da521b5d3a40fb5dd16c5bb9ad63a25245e5208d08abff7
+    .agents/skills/supply-chain-risk-auditor/scripts/model.py: sha256:78a20954b76e81216991b57453ceddbdb867035a0d6993b98cfa05a7f8d008d3
+    .agents/skills/supply-chain-risk-auditor/scripts/pyproject.toml: sha256:a79ec30039ce3bc90544b9d833f7edc128232821575736f659d2b2ca0a601f3b
+    .agents/skills/supply-chain-risk-auditor/scripts/render.py: sha256:9d6091645c8a8edf5c50d24bd70ff881efa30b920d93b46ea1775ee2dd328bc7
+    .agents/skills/supply-chain-risk-auditor/scripts/sources.py: sha256:4eb66952dca285b4790d1193b39f240e8015025ee054a215f4c696cbba2478e2
+    .agents/skills/supply-chain-risk-auditor/scripts/test_collect.py: sha256:ea4f25bdab0add75d500b22ba5eb9f993d3695d974cd3f92b418f5cff07e00da
+    .agents/skills/supply-chain-risk-auditor/scripts/test_model.py: sha256:92059fe937c50f1502d71df2ddc4f123e8e2647fc0f4f7b270727ef9a2004f5c
+    .agents/skills/supply-chain-risk-auditor/scripts/test_render.py: sha256:319970fd010d6bf5fbf79b595e8fc918c5e74645b718f495f2479aef3ea8cc16
+    .agents/skills/supply-chain-risk-auditor/scripts/test_sources.py: sha256:5c0a993d747e3ed29972272a18a14dd46b6f897bdfff7e147d0a9e9b4b4b6511
+    .agents/skills/supply-chain-risk-auditor/scripts/uv.lock: sha256:99598cc397a42c945abbc9d839d1c61f1852f414660ce41e2e68bd9cdf664100
+    .claude/skills/supply-chain-risk-auditor/LICENSE: sha256:7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297
+    .claude/skills/supply-chain-risk-auditor/SKILL.md: sha256:a1254b7f8d3a1731a9a7e1f9cd6c67b59cf84ed6ef7c7fb455db9a14c528ceb4
+    .claude/skills/supply-chain-risk-auditor/agents/openai.yaml: sha256:7d79ce0a77aaa1e2c72939b02b285b13a84d9da85ffb965a9d1489c358cd27ab
+    .claude/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg: sha256:4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05
+    .claude/skills/supply-chain-risk-auditor/scripts/collect.py: sha256:fd75cffad628980a6da521b5d3a40fb5dd16c5bb9ad63a25245e5208d08abff7
+    .claude/skills/supply-chain-risk-auditor/scripts/model.py: sha256:78a20954b76e81216991b57453ceddbdb867035a0d6993b98cfa05a7f8d008d3
+    .claude/skills/supply-chain-risk-auditor/scripts/pyproject.toml: sha256:a79ec30039ce3bc90544b9d833f7edc128232821575736f659d2b2ca0a601f3b
+    .claude/skills/supply-chain-risk-auditor/scripts/render.py: sha256:9d6091645c8a8edf5c50d24bd70ff881efa30b920d93b46ea1775ee2dd328bc7
+    .claude/skills/supply-chain-risk-auditor/scripts/sources.py: sha256:4eb66952dca285b4790d1193b39f240e8015025ee054a215f4c696cbba2478e2
+    .claude/skills/supply-chain-risk-auditor/scripts/test_collect.py: sha256:ea4f25bdab0add75d500b22ba5eb9f993d3695d974cd3f92b418f5cff07e00da
+    .claude/skills/supply-chain-risk-auditor/scripts/test_model.py: sha256:92059fe937c50f1502d71df2ddc4f123e8e2647fc0f4f7b270727ef9a2004f5c
+    .claude/skills/supply-chain-risk-auditor/scripts/test_render.py: sha256:319970fd010d6bf5fbf79b595e8fc918c5e74645b718f495f2479aef3ea8cc16
+    .claude/skills/supply-chain-risk-auditor/scripts/test_sources.py: sha256:5c0a993d747e3ed29972272a18a14dd46b6f897bdfff7e147d0a9e9b4b4b6511
+    .claude/skills/supply-chain-risk-auditor/scripts/uv.lock: sha256:99598cc397a42c945abbc9d839d1c61f1852f414660ce41e2e68bd9cdf664100
+  content_hash: sha256:fdc5974ff2ef5ede0ca3b5cd4e7b6e9cbf0bcbd7b71a6d59e1789184596a0f01
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297
+deployments:
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agents-md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agents-md/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agents-md/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:8a91ada35068f43ef7ee03e38937863bac4f407878b06f0a4f1ddb4af24bec7e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agents-md/SOURCES.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:14ac842801b7bc938dfbb9efee072fc4e9ab43b456e40f3235fee503544a0721
+- kind: project-relative
+  target: claude
+  value: .claude/skills/agents-md/SPEC.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:4f8cff992ca96fa4d369227051cd3f5aa8b34974c81bf814aa3a1cf18541e74a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/architecture-grill
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/architecture-grill/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/architecture-grill/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:ce253ca2aaa5a8b3b8cc55cd930b16e694510c7dffdee8e751404ef6dfff460f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ask-matt
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ask-matt/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ask-matt/PHASE-BOUNDARIES.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ask-matt/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:e2256c5fe1e7a0e674eb7eb3fb5e0c70462d09cfd6ceb3dbe0afcaecc1cdbfbe
+- kind: project-relative
+  target: claude
+  value: .claude/skills/ask-matt/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/benchmark-checklist
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/benchmark-checklist/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/benchmark-checklist/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: sha256:90fac160b767743c04a31e031f2831865580685bcdfb8d23c928b199d3b0edb9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/blast-radius
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/blast-radius/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/blast-radius/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: sha256:9d3850b690be604141e3036d8f476710012fb3a213961c8b9a1ada53d19008a9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/code-review
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/code-review/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/code-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a3f74e069e9f8fc81fd11471dd16f4002f81bd7abb84c4879a4461b5f17bba81
+- kind: project-relative
+  target: claude
+  value: .claude/skills/code-review/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design/DEEPENING.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design/DESIGN-IT-TWICE.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/codebase-design/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/correct
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/correct/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/correct/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: sha256:e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba
+- kind: project-relative
+  target: claude
+  value: .claude/skills/diagnosing-bugs
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/diagnosing-bugs/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/diagnosing-bugs/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/diagnosing-bugs/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/diagnosing-bugs/scripts/hitl-loop.template.sh
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling/ADR-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling/GLOSSARY-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:52fa37ac49e192742ebb8b58fae5cc32d06f6a634b02ea6ea546afbd704778a3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/domain-modeling/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-me
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-me/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-me/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-me/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-with-docs
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-with-docs/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-with-docs/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grill-with-docs/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grilling
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grilling/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grilling/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb
+- kind: project-relative
+  target: claude
+  value: .claude/skills/grilling/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/handoff
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/handoff/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/handoff/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b6976f8159ee2d55c4810f955bbf6e16183c80ffcaff6f9627c0d7b6fa96fb05
+- kind: project-relative
+  target: claude
+  value: .claude/skills/handoff/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement-spec
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement-spec/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement-spec/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:345e208863ad4a5404e0a323b2db3b1d974993e1e9f1c49b3044e835a75d3db0
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement-spec/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:fd41efb42c60c96320d6531be7e4bf15cbf5518cd652d57dff27ccffa46988e9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e058861263cb768724e3bbe1a768e10e414268a3a3c617911cd9a8674f6ab69
+- kind: project-relative
+  target: claude
+  value: .claude/skills/implement/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/improve-codebase-architecture
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/improve-codebase-architecture/HTML-REPORT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:93f587c336652b10b7b9bcfebec5aa7b41f63230ef0f4ef38cc99e119a8e1a9c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/improve-codebase-architecture/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/improve-codebase-architecture/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8617e4fe3fcbf5d5bcdd21999165cf72573c25b61e545779c84acdd76c8309f2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/improve-codebase-architecture/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:a90ef37594f202aac79ece081c2468db386e36b4d78bb7cf0391621497a969cb
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/references/helper-spec.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:e1ecb81ccc972e01d14d0dad2b55f4988d70d504fbb5206f0b82419fe9e81862
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/references/initialize.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:4248a39404f63a35ba890fab79cd537fb9190047d883405bcfd395b211ecf8e8
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/references/reference-implementation.go
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:22ad574d7d30c708c808133bfb7a0fe51d4df2bb992bf1fe625ee9999ab02064
+- kind: project-relative
+  target: claude
+  value: .claude/skills/issue-graph/references/reference-implementation_test.go
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:92e18def6f1a4de5a185e64efe086f94b0673ae979451c89880fbd95705fd0b3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr-feedback
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr-feedback/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr-feedback/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:65d98bc784d1bddb07406acf6268256e6c9c33f52a2e1435d719e35b0f402511
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr/CREDITS.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/pr/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype/LOGIC.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:04a5df3294f0af9d45607555c356cb80853ae13c6e93cfa5eb7eb8f8e22aff7a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype/UI.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/prototype/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc
+- kind: project-relative
+  target: claude
+  value: .claude/skills/research
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/research/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/research/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33
+- kind: project-relative
+  target: claude
+  value: .claude/skills/research/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/retro
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/retro/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/retro/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:627dbb53d8d985bac9c0b13013e0f343ae975edd8ab0a213f6a18c649f2ff0e1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/retro/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:b0fdcbb9cd0d11e0425815fa37bb5483b13e6dce5fe5f3aeb4529dc8f80708bd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/references/dangerous-code-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:9fe3e09ccc9f472271472b3dc8b20337b84e3161f949565102342b056e39a677
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/references/permission-analysis.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:ed6c1ca37b31313869fa418f7fddf5df9f8213c2dac3d97a9f5a7eadc02833b3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/references/prompt-injection-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:237e41599d0d4d2d2af99683f77ad3ef6e504dff190b0ff58bbd310f11182228
+- kind: project-relative
+  target: claude
+  value: .claude/skills/skill-scanner/scripts/scan_skill.py
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:58f6f3f0164b5d1b96378207f9c717dd26554175df30d1ebbc7128fbf5d593ac
+- kind: project-relative
+  target: claude
+  value: .claude/skills/standards-from-review
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/standards-from-review/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/standards-from-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:215cc378673277199db9553d7262f37a7045aa96464474f9f0df179db11fa6f8
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:a1254b7f8d3a1731a9a7e1f9cd6c67b59cf84ed6ef7c7fb455db9a14c528ceb4
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:7d79ce0a77aaa1e2c72939b02b285b13a84d9da85ffb965a9d1489c358cd27ab
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/collect.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:fd75cffad628980a6da521b5d3a40fb5dd16c5bb9ad63a25245e5208d08abff7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/model.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:78a20954b76e81216991b57453ceddbdb867035a0d6993b98cfa05a7f8d008d3
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/pyproject.toml
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:a79ec30039ce3bc90544b9d833f7edc128232821575736f659d2b2ca0a601f3b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/render.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:9d6091645c8a8edf5c50d24bd70ff881efa30b920d93b46ea1775ee2dd328bc7
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/sources.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:4eb66952dca285b4790d1193b39f240e8015025ee054a215f4c696cbba2478e2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/test_collect.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:ea4f25bdab0add75d500b22ba5eb9f993d3695d974cd3f92b418f5cff07e00da
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/test_model.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:92059fe937c50f1502d71df2ddc4f123e8e2647fc0f4f7b270727ef9a2004f5c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/test_render.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:319970fd010d6bf5fbf79b595e8fc918c5e74645b718f495f2479aef3ea8cc16
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/test_sources.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:5c0a993d747e3ed29972272a18a14dd46b6f897bdfff7e147d0a9e9b4b4b6511
+- kind: project-relative
+  target: claude
+  value: .claude/skills/supply-chain-risk-auditor/scripts/uv.lock
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:99598cc397a42c945abbc9d839d1c61f1852f414660ce41e2e68bd9cdf664100
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd/mocking.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef
+- kind: project-relative
+  target: claude
+  value: .claude/skills/tdd/tests.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/LEARNING-RECORD-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:30873a44cb8cb5475617b166b0c9dbdc0bdb146289c6f273d9b3338ed5bacddf
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/MISSION-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/RESOURCES-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:daddaa2b6bfad40135e2b422be1b9a6e8b240552d39177264c56ead9b3284add
+- kind: project-relative
+  target: claude
+  value: .claude/skills/teach/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/technical-writing
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/technical-writing/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/technical-writing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: sha256:ed976064e4fa0838c7d476a34df71027e16da47b4aee491c44004401f3c8f4cd
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-questionnaire
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-questionnaire/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-questionnaire/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-questionnaire/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-spec
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-spec/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-spec/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-spec/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-tickets
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-tickets/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-tickets/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/to-tickets/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage/AGENT-BRIEF.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage/OUT-OF-SCOPE.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf
+- kind: project-relative
+  target: claude
+  value: .claude/skills/triage/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c
+- kind: project-relative
+  target: claude
+  value: .claude/skills/unslop
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/unslop/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: claude
+  value: .claude/skills/unslop/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: sha256:9c0399ffe9081b5f415234bb94990f48f3b83e80935e1fe337ab929a49800818
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wait-what
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wait-what/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wait-what/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:d961bb37defd975c539427edb8f450cdbccdcdd552e213c1ece46676a7970905
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wait-what/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b41faadf741d51e4ea184148b2d1854d93f947aaf754c7844f70a00f04194999
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wayfinder
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wayfinder/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wayfinder/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b607096a028c2c22e51d332beca34f31ae03c51a52d2e4c6aed3a2e7561ac514
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wayfinder/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wizard
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wizard/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wizard/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wizard/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83
+- kind: project-relative
+  target: claude
+  value: .claude/skills/wizard/template.sh
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:50acbae873cab02ded55e61be817275b83fad4e7f562b2aea49719fe2920dd64
+- kind: project-relative
+  target: claude
+  value: .claude/skills/writing-for-agents
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: claude
+  value: .claude/skills/writing-for-agents/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: claude
+  value: .claude/skills/writing-for-agents/SKILL-MECHANICS.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059
+- kind: project-relative
+  target: claude
+  value: .claude/skills/writing-for-agents/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a
+- kind: project-relative
+  target: claude
+  value: .claude/skills/writing-for-agents/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/agents-md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/agents-md/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/agents-md/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:8a91ada35068f43ef7ee03e38937863bac4f407878b06f0a4f1ddb4af24bec7e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/agents-md/SOURCES.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:14ac842801b7bc938dfbb9efee072fc4e9ab43b456e40f3235fee503544a0721
+- kind: project-relative
+  target: pi
+  value: .agents/skills/agents-md/SPEC.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/agents-md
+  active_owner: getsentry/skills/skills/agents-md
+  content_hash: sha256:4f8cff992ca96fa4d369227051cd3f5aa8b34974c81bf814aa3a1cf18541e74a
+- kind: project-relative
+  target: pi
+  value: .agents/skills/architecture-grill
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/architecture-grill/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/architecture-grill/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:ce253ca2aaa5a8b3b8cc55cd930b16e694510c7dffdee8e751404ef6dfff460f
+- kind: project-relative
+  target: pi
+  value: .agents/skills/ask-matt
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/ask-matt/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/ask-matt/PHASE-BOUNDARIES.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a8aa20158609ef39e2b308b6ba0660c91066838d07a867202e63a7744a88a3ed
+- kind: project-relative
+  target: pi
+  value: .agents/skills/ask-matt/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:e2256c5fe1e7a0e674eb7eb3fb5e0c70462d09cfd6ceb3dbe0afcaecc1cdbfbe
+- kind: project-relative
+  target: pi
+  value: .agents/skills/ask-matt/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:bdffbc5a0a99ed1b6ef3253d251d755fd18162b9845972e380007f844b09b05c
+- kind: project-relative
+  target: pi
+  value: .agents/skills/benchmark-checklist
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/benchmark-checklist/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/benchmark-checklist/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+  content_hash: sha256:90fac160b767743c04a31e031f2831865580685bcdfb8d23c928b199d3b0edb9
+- kind: project-relative
+  target: pi
+  value: .agents/skills/blast-radius
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/blast-radius/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/blast-radius/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/blast-radius
+  content_hash: sha256:9d3850b690be604141e3036d8f476710012fb3a213961c8b9a1ada53d19008a9
+- kind: project-relative
+  target: pi
+  value: .agents/skills/code-review
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/code-review/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/code-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a3f74e069e9f8fc81fd11471dd16f4002f81bd7abb84c4879a4461b5f17bba81
+- kind: project-relative
+  target: pi
+  value: .agents/skills/code-review/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8229ca854e11dc8e6aef2131ee03f31fb1561cf905fab9ccc325180cf3331352
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design/DEEPENING.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f3dd099ce99289bd213914d8ee3e2429b78309c3957ca4583f7659551b1d53c1
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design/DESIGN-IT-TWICE.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c222ab5a82e0405672eb9062d62496139a08828e45d07fc5f18e4952c10fac1a
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2c20617f87ec8af6a434859f381b2f061a69b530444e74eb39e78bb016a6d1e2
+- kind: project-relative
+  target: pi
+  value: .agents/skills/codebase-design/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:edebc9e4fcfe102114012575eaa9600b9b5fd08c311664f389c36e7bc717740f
+- kind: project-relative
+  target: pi
+  value: .agents/skills/correct
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/correct/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/correct/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/correct
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/correct
+  content_hash: sha256:e347045d00c967a0b831ef883cc6ac79d21329aa10b5968637df95de7febf0ba
+- kind: project-relative
+  target: pi
+  value: .agents/skills/diagnosing-bugs
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/diagnosing-bugs/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/diagnosing-bugs/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:849198df88cdb65fd0d97236604c1fca7ff2f22d2f705f9724a800d0266b118d
+- kind: project-relative
+  target: pi
+  value: .agents/skills/diagnosing-bugs/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:3e430dbe4334a87597488c060cb3dc3786bb00c9182877d6f5ec41f62490e90b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/diagnosing-bugs/scripts/hitl-loop.template.sh
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:35103539fc36873eea36074769ad454f9379d6fc8b2dc0e26ce987fd3bfe5503
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling/ADR-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling/GLOSSARY-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:52fa37ac49e192742ebb8b58fae5cc32d06f6a634b02ea6ea546afbd704778a3
+- kind: project-relative
+  target: pi
+  value: .agents/skills/domain-modeling/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f6bf2aa996c6e6f53fdd0708e18a0d16a56aed8322cca59fedbe3c0d2c75f06b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-me
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-me/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-me/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:caaf8b8de1684f96e26b28f3c29189db5c89cce4b73e1c93d86164f66ef88637
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-me/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c061e39c3e0f9d865fb1b97556d485704af2a8a58f4b8221a8917a5c2074a32b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-with-docs
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-with-docs/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-with-docs/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:7de372c13488f1ee96cc11cd8907b56b6809cc93eef776eeddd37de6b6cbe3fe
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grill-with-docs/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:94cd0ab161fb468a836349f5ed482ba58ce8e709a05c57ce533d739dbd35cca9
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grilling
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grilling/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grilling/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f0596f6b01bf15857a2f237f1243cb70e38663d6bf44f13955c83fb0263ca5bb
+- kind: project-relative
+  target: pi
+  value: .agents/skills/grilling/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1411d7df7d99b7e621a1ff8283c8133cc2464be63d064e52d8ce169c6800ee9b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/handoff
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/handoff/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/handoff/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b6976f8159ee2d55c4810f955bbf6e16183c80ffcaff6f9627c0d7b6fa96fb05
+- kind: project-relative
+  target: pi
+  value: .agents/skills/handoff/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5c479fd562c691851690e8b18c8501045bef0943c10743d636b2fae26add1d28
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement-spec
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement-spec/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement-spec/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:345e208863ad4a5404e0a323b2db3b1d974993e1e9f1c49b3044e835a75d3db0
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement-spec/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:fd41efb42c60c96320d6531be7e4bf15cbf5518cd652d57dff27ccffa46988e9
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e058861263cb768724e3bbe1a768e10e414268a3a3c617911cd9a8674f6ab69
+- kind: project-relative
+  target: pi
+  value: .agents/skills/implement/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8970a8596ade0c28ab427f41a4ea242d6bdf6186c59ebf55e1238dbecaab79dc
+- kind: project-relative
+  target: pi
+  value: .agents/skills/improve-codebase-architecture
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/improve-codebase-architecture/HTML-REPORT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:93f587c336652b10b7b9bcfebec5aa7b41f63230ef0f4ef38cc99e119a8e1a9c
+- kind: project-relative
+  target: pi
+  value: .agents/skills/improve-codebase-architecture/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/improve-codebase-architecture/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8617e4fe3fcbf5d5bcdd21999165cf72573c25b61e545779c84acdd76c8309f2
+- kind: project-relative
+  target: pi
+  value: .agents/skills/improve-codebase-architecture/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c8cb20f68ebf0edb4e497bc11ae5fcaa196004e661cd189015b04f4109ced7f1
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:a90ef37594f202aac79ece081c2468db386e36b4d78bb7cf0391621497a969cb
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/references/helper-spec.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:e1ecb81ccc972e01d14d0dad2b55f4988d70d504fbb5206f0b82419fe9e81862
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/references/initialize.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:4248a39404f63a35ba890fab79cd537fb9190047d883405bcfd395b211ecf8e8
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/references/reference-implementation.go
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:22ad574d7d30c708c808133bfb7a0fe51d4df2bb992bf1fe625ee9999ab02064
+- kind: project-relative
+  target: pi
+  value: .agents/skills/issue-graph/references/reference-implementation_test.go
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:92e18def6f1a4de5a185e64efe086f94b0673ae979451c89880fbd95705fd0b3
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr-feedback
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr-feedback/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr-feedback/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:65d98bc784d1bddb07406acf6268256e6c9c33f52a2e1435d719e35b0f402511
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr/CREDITS.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:a7a087127665d7298a72280ef6e19c41ad8404523712a788c8dc3ab414bc2497
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:ab63f1cf78647389edcd386c9427c5dfca27ed2836930c24773ffee834c19bcd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/pr/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2295b586624db4ef546f3fd4695492f039d941a46d8a1593a702ce3ca511b8ad
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype/LOGIC.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:f61c7d249e786a79ef289018901c348271e1798dd0b0bc5607b5c6f4d4a01ab9
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:04a5df3294f0af9d45607555c356cb80853ae13c6e93cfa5eb7eb8f8e22aff7a
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype/UI.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:723211e878acbc7b6ff09755263f3295cde724ba902ff0064da41eed51d45ad3
+- kind: project-relative
+  target: pi
+  value: .agents/skills/prototype/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5af65e43ab41a350436697b81e27b7f848d36782043b73c322bb2c9fa9cc55dc
+- kind: project-relative
+  target: pi
+  value: .agents/skills/research
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/research/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/research/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1f629e18ab899412683bc6a1c4efb4339999e27c2fdac328f26ee10a8c031d33
+- kind: project-relative
+  target: pi
+  value: .agents/skills/research/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:9b4c470d63221c1f68f22df70b83e2f12401b317babe0d1b7b5f24a974474d0d
+- kind: project-relative
+  target: pi
+  value: .agents/skills/retro
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/retro/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/retro/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:627dbb53d8d985bac9c0b13013e0f343ae975edd8ab0a213f6a18c649f2ff0e1
+- kind: project-relative
+  target: pi
+  value: .agents/skills/retro/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:cb6fb9d7e6b4be5975f41f6def1dd00a1255bad5d9b02696b124c924a8b8745c
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:96e78a9ce85795b117c8929887bdb78f88bf23f7b85a31f0872cde4dff7e92cd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:b0fdcbb9cd0d11e0425815fa37bb5483b13e6dce5fe5f3aeb4529dc8f80708bd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/references/dangerous-code-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:9fe3e09ccc9f472271472b3dc8b20337b84e3161f949565102342b056e39a677
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/references/permission-analysis.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:ed6c1ca37b31313869fa418f7fddf5df9f8213c2dac3d97a9f5a7eadc02833b3
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/references/prompt-injection-patterns.md
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:237e41599d0d4d2d2af99683f77ad3ef6e504dff190b0ff58bbd310f11182228
+- kind: project-relative
+  target: pi
+  value: .agents/skills/skill-scanner/scripts/scan_skill.py
+  runtime: null
+  scope: project
+  owners:
+  - getsentry/skills/skills/skill-scanner
+  active_owner: getsentry/skills/skills/skill-scanner
+  content_hash: sha256:58f6f3f0164b5d1b96378207f9c717dd26554175df30d1ebbc7128fbf5d593ac
+- kind: project-relative
+  target: pi
+  value: .agents/skills/standards-from-review
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/standards-from-review/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:b479f64df2111507bb7fa9f40a35580e5681b80424c7756493584b36f349ccdd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/standards-from-review/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mkuckert/skills
+  active_owner: mkuckert/skills
+  content_hash: sha256:215cc378673277199db9553d7262f37a7045aa96464474f9f0df179db11fa6f8
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:7abe19ec9bb73b36141b999b861d24ad855e808bafe0f81e84cce28556f6c297
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:a1254b7f8d3a1731a9a7e1f9cd6c67b59cf84ed6ef7c7fb455db9a14c528ceb4
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:7d79ce0a77aaa1e2c72939b02b285b13a84d9da85ffb965a9d1489c358cd27ab
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/assets/trail-of-bits-mark.svg
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:4bf74c789b38dcf6ad762c136b6832363d27ae19fbaa9a18ec18d66ecce6ca05
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/collect.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:fd75cffad628980a6da521b5d3a40fb5dd16c5bb9ad63a25245e5208d08abff7
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/model.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:78a20954b76e81216991b57453ceddbdb867035a0d6993b98cfa05a7f8d008d3
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/pyproject.toml
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:a79ec30039ce3bc90544b9d833f7edc128232821575736f659d2b2ca0a601f3b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/render.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:9d6091645c8a8edf5c50d24bd70ff881efa30b920d93b46ea1775ee2dd328bc7
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/sources.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:4eb66952dca285b4790d1193b39f240e8015025ee054a215f4c696cbba2478e2
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/test_collect.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:ea4f25bdab0add75d500b22ba5eb9f993d3695d974cd3f92b418f5cff07e00da
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/test_model.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:92059fe937c50f1502d71df2ddc4f123e8e2647fc0f4f7b270727ef9a2004f5c
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/test_render.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:319970fd010d6bf5fbf79b595e8fc918c5e74645b718f495f2479aef3ea8cc16
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/test_sources.py
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:5c0a993d747e3ed29972272a18a14dd46b6f897bdfff7e147d0a9e9b4b4b6511
+- kind: project-relative
+  target: pi
+  value: .agents/skills/supply-chain-risk-auditor/scripts/uv.lock
+  runtime: null
+  scope: project
+  owners:
+  - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  active_owner: trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor
+  content_hash: sha256:99598cc397a42c945abbc9d839d1c61f1852f414660ce41e2e68bd9cdf664100
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b180fc844c93498d5b159496f6b6a8c70c91fcf758119b3a1d3137d67c3c55de
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:ea6f01cf1b8c06a4b0f5b649d74b1b8ce8685e72af1b38d70d877693e092af0b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd/mocking.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:3ceb807fdf4a47d6a93d4d9a891e5ba6d362a6247bd08adc451feebfc17361ef
+- kind: project-relative
+  target: pi
+  value: .agents/skills/tdd/tests.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:859f9e592c188fda4fc7277dd180e4ce9c7a2e13f6efe1f6f29eccc9d28c106a
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/LEARNING-RECORD-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:30873a44cb8cb5475617b166b0c9dbdc0bdb146289c6f273d9b3338ed5bacddf
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/MISSION-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:8cacbb3c0644d3ae0ea4965564797099401a6930a23f7cf462918576587f2418
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/RESOURCES-FORMAT.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:e9cacf34026e11a8d1c8f9de88abe5bcbf654f4ebdb25cae8c0de0d5f48f44ec
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:daddaa2b6bfad40135e2b422be1b9a6e8b240552d39177264c56ead9b3284add
+- kind: project-relative
+  target: pi
+  value: .agents/skills/teach/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:5856f3ae8aec742f1499c640aecdd5f1d6af5fa210a7c6ec794de8263a6f733f
+- kind: project-relative
+  target: pi
+  value: .agents/skills/technical-writing
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/technical-writing/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/technical-writing/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/technical-writing
+  content_hash: sha256:ed976064e4fa0838c7d476a34df71027e16da47b4aee491c44004401f3c8f4cd
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-questionnaire
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-questionnaire/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-questionnaire/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b5eb929842ee0e93d867c5e906d183d350f2f2d149eaeaa86967d94d8eda1d3b
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-questionnaire/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:9e8a06c38c8842eea8d4922cb9d1ead8e3ace647bab259b943c994a1b4742bc2
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-spec
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-spec/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-spec/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:43ad9cf318e5e7d3d1fa360253a37021796dc87a0c2e595ad262661a10f85088
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-spec/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1c5b4d1e3d8e52287ef19cc2742fdbbfae1914ac75d33af3e4c8174f08cc55bb
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-tickets
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-tickets/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-tickets/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:d952e2e773ace0bf72e06356d37e375f06e7e89c6071668699b3f6dffb3543c1
+- kind: project-relative
+  target: pi
+  value: .agents/skills/to-tickets/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:21bc6215fffcd7614e9f772bb1760e87cc5fc7dcc707e7d282bc9414267a6090
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage/AGENT-BRIEF.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:7f5f87fed3033df1b06e083c480f3e847b1fbb0647746b8a4c6a50f9f26ef44f
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage/OUT-OF-SCOPE.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:1fbf9b432130c6380aa65813b55553cfda150309b27c595e183f8e335b8a190d
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:917b0baf74be583e74f110857ed45df2766617f75c00baf61fd136d7af515edf
+- kind: project-relative
+  target: pi
+  value: .agents/skills/triage/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:2e683717720cf456d165d0bb1a68bb600d0b6a8ccb61841c172e50d26f95351c
+- kind: project-relative
+  target: pi
+  value: .agents/skills/unslop
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/unslop/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: sha256:bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e
+- kind: project-relative
+  target: pi
+  value: .agents/skills/unslop/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - ericlitman/open-pstack/plugins/pstack/skills/unslop
+  active_owner: ericlitman/open-pstack/plugins/pstack/skills/unslop
+  content_hash: sha256:9c0399ffe9081b5f415234bb94990f48f3b83e80935e1fe337ab929a49800818
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wait-what
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wait-what/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wait-what/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:d961bb37defd975c539427edb8f450cdbccdcdd552e213c1ece46676a7970905
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wait-what/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b41faadf741d51e4ea184148b2d1854d93f947aaf754c7844f70a00f04194999
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wayfinder
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wayfinder/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wayfinder/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:b607096a028c2c22e51d332beca34f31ae03c51a52d2e4c6aed3a2e7561ac514
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wayfinder/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:88bc81a11a6d52ac67aeaa76b8b619e387020d47c5133a4dd4927fd15c4ad073
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wizard
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wizard/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wizard/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:bdf31d48211ea559878f95a4f344aeabf8d85897488ba564382bab0b000daac1
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wizard/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:98f44d682d58e262f160dc59a8befc365e0aa65820dd0261864af26aa8e59d83
+- kind: project-relative
+  target: pi
+  value: .agents/skills/wizard/template.sh
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:50acbae873cab02ded55e61be817275b83fad4e7f562b2aea49719fe2920dd64
+- kind: project-relative
+  target: pi
+  value: .agents/skills/writing-for-agents
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: null
+- kind: project-relative
+  target: pi
+  value: .agents/skills/writing-for-agents/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5
+- kind: project-relative
+  target: pi
+  value: .agents/skills/writing-for-agents/SKILL-MECHANICS.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:c768e6307c7c10728c401c213f2c4ba71c542127eeb7ad2956aabd15a0fa0059
+- kind: project-relative
+  target: pi
+  value: .agents/skills/writing-for-agents/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:551adca942227b44192edba88acd4e8db911f0121ce58ad16944ccf6a896a74a
+- kind: project-relative
+  target: pi
+  value: .agents/skills/writing-for-agents/agents/openai.yaml
+  runtime: null
+  scope: project
+  owners:
+  - mattpocock/skills
+  active_owner: mattpocock/skills
+  content_hash: sha256:eacb24b2a618cfb81dacb0416f4fdd75ddf3a8060f8ddb99aae1b1e301907e4b

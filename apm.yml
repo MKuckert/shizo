@@ -1,0 +1,63 @@
+name: shizo
+version: 0.0.0
+targets: [claude, pi]
+dependencies:
+  apm:
+    # After a change, run `apm install`.
+    # "needs" names the skills that a skill loads: keep those as well.
+    # APM skips unknown names without a warning, for example after an upstream rename.
+    # Keep `skills` even to install all of them (["*"]): without it, APM installs a
+    # repository with a plugin.json as a native plugin, which does not load in git worktrees.
+    - git: mattpocock/skills
+      skills:
+        # Overview
+        - ask-matt # picks a skill for the situation, knows all of this repository's skills
+        # Shared building blocks, loaded by other skills
+        - grilling
+        - domain-modeling
+        - codebase-design # also needed by no-comments, which is local to this repository
+        # Clarify and plan
+        - grill-me # needs grilling
+        - grill-with-docs # needs grilling, domain-modeling
+        - prototype
+        - research
+        - to-questionnaire
+        - to-spec
+        - to-tickets
+        - triage # needs grilling, domain-modeling
+        - wayfinder # needs grilling, domain-modeling, prototype, research
+        # Build and review
+        - implement # needs tdd, code-review
+        - implement-spec # needs tdd, code-review
+        - tdd # needs codebase-design
+        - diagnosing-bugs
+        - code-review
+        - pr
+        - improve-codebase-architecture # needs grilling, domain-modeling, codebase-design
+        # Work with agents and people
+        - handoff
+        - teach
+        - retro # needs writing-for-agents
+        - wait-what
+        - wizard
+        - writing-for-agents
+    # more-code-review is missing on purpose: .claude/skills has a variant with a Comments axis.
+    - git: MKuckert/skills
+      skills:
+        - architecture-grill # needs grilling
+        - issue-graph
+        - pr-feedback
+        - standards-from-review # runs after pr-feedback
+    # From pstack, one skill per line. Do not install plugins/pstack itself: even with a
+    # `skills` list, it adds 27 agents and a session hook that starts its own workflow.
+    - ericlitman/open-pstack/plugins/pstack/skills/correct
+    - ericlitman/open-pstack/plugins/pstack/skills/blast-radius # uses unslop
+    - ericlitman/open-pstack/plugins/pstack/skills/benchmark-checklist
+    - ericlitman/open-pstack/plugins/pstack/skills/unslop
+    - ericlitman/open-pstack/plugins/pstack/skills/technical-writing # needs unslop
+    # By path as well: Sentry's repository would add two agents, and APM cannot install the
+    # Trail of Bits repository as a whole. Its skills are licensed under CC BY-SA 4.0: keep
+    # the LICENSE files next to them.
+    - trailofbits/skills/plugins/supply-chain-risk-auditor/skills/supply-chain-risk-auditor # npm, PyPI and Go; runs with uv
+    - getsentry/skills/skills/skill-scanner # runs with uv
+    - getsentry/skills/skills/agents-md
