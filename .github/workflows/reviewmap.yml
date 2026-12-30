@@ -1,0 +1,24 @@
+name: reviewmap
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: reviewmap-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  map:
+    runs-on: ubuntu-latest
+    steps:
+      # No checkout: the action reads everything from the API.
+      - uses: yuvraj-ships/reviewmap@c14a67a0f86cb11b298040b832b5d295bf9ab582 # 1.20.0
+        with:
+          launch-check: false
+          scope: false
+          split: false
+          describe: false

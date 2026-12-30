@@ -155,6 +155,7 @@ Elsewhere:
 | `tools/mutants/` | plants small bugs in a package and lists those its own tests miss; `make mutants` (separate `main` package) |
 | `tools/agent-loop.sh` | host wrapper for one agent-loop run; `tools/` is read-only in the sandbox |
 | `.focus.json` | code a human must review closely and what to check there; every file needs an area there or an entry in `src/focusmap_test.go`; every file in `src/gate` except tests must be `critical` (`docs/tooling/CI.md`) |
+| `.reviewmap.json` | the same levels and checks for Review Map, which runs next to focus for a trial; change both together |
 | `conf/`         | starter global rules, example Claude settings, editor grammar |
 
 ## Rules DSL (see `docs/RULES.md`)

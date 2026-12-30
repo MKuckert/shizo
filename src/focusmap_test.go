@@ -143,3 +143,61 @@ func TestFocusMapCoversEveryFile(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewMapAgreesWithFocusMap(t *testing.T) {
+	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
+	testenv.Needs(t, err == nil, "not a git checkout")
+	files := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+
+	var focus struct {
+		Areas []struct {
+			Level string
+			Code  []string
+		}
+	}
+	var review struct {
+		Watch map[string]struct{ Level, Note string }
+	}
+	for name, m := range map[string]any{"../.focus.json": &focus, "../.reviewmap.json": &review} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(data, m); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+
+	order := []string{"", "low", "medium", "high", "critical"}
+	raise := func(levels map[string]string, glob, level string) {
+		re := mapGlob(glob)
+		for _, f := range files {
+			if re.MatchString(f) && slices.Index(order, level) > slices.Index(order, levels[f]) {
+				levels[f] = level
+			}
+		}
+	}
+	want, got := map[string]string{".focus.json": "high"}, map[string]string{}
+	for _, a := range focus.Areas {
+		for _, glob := range a.Code {
+			raise(want, glob, a.Level)
+		}
+	}
+	for glob, w := range review.Watch {
+		if !strings.Contains(strings.TrimSuffix(glob, "/"), "/") {
+			t.Errorf("%q: start it with a slash, or Review Map matches it in every folder", glob)
+		}
+		if w.Level == "" || !slices.Contains(order, w.Level) {
+			t.Errorf("%q: unknown level %q", glob, w.Level)
+		}
+		if w.Note == "" {
+			t.Errorf("%q: needs a note that says what to check", glob)
+		}
+		raise(got, glob, w.Level)
+	}
+	for _, f := range files {
+		if want[f] != got[f] {
+			t.Errorf("%s: %q in .focus.json, but %q in .reviewmap.json", f, want[f], got[f])
+		}
+	}
+}
