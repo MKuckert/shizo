@@ -113,8 +113,10 @@ gets one comment from each. Both only inform.
 The action is pinned to a commit, because it can write to pull requests and has another
 owner. Read the changes before moving the pin.
 
-To end the trial, remove the workflow, the map and this section of the tool that goes. If
-focus goes, `TestFocusMapCoversEveryFile` has to check `.reviewmap.json` instead.
+To end the trial, remove the workflow, the map and the section here of the tool that goes,
+its entries in the map that stays and in `AGENTS.md`, and
+`TestReviewMapAgreesWithFocusMap`. If focus goes, `TestFocusMapCoversEveryFile` has to
+check `.reviewmap.json` instead.
 
 ## goreleaser
 

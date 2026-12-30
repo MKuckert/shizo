@@ -144,7 +144,6 @@ func TestFocusMapCoversEveryFile(t *testing.T) {
 	}
 }
 
-// While both tools run, Review Map must rate every file like focus does.
 func TestReviewMapAgreesWithFocusMap(t *testing.T) {
 	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
 	testenv.Needs(t, err == nil, "not a git checkout")
@@ -169,7 +168,7 @@ func TestReviewMapAgreesWithFocusMap(t *testing.T) {
 		}
 	}
 
-	order := []string{"", "medium", "high", "critical"}
+	order := []string{"", "low", "medium", "high", "critical"}
 	raise := func(levels map[string]string, glob, level string) {
 		re := mapGlob(glob)
 		for _, f := range files {
@@ -187,6 +186,9 @@ func TestReviewMapAgreesWithFocusMap(t *testing.T) {
 	for glob, w := range review.Watch {
 		if !strings.Contains(strings.TrimSuffix(glob, "/"), "/") {
 			t.Errorf("%q: start it with a slash, or Review Map matches it in every folder", glob)
+		}
+		if w.Level == "" || !slices.Contains(order, w.Level) {
+			t.Errorf("%q: unknown level %q", glob, w.Level)
 		}
 		if w.Note == "" {
 			t.Errorf("%q: needs a note that says what to check", glob)
