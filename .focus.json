@@ -85,6 +85,12 @@
       "code": ["**/go.mod", ".goreleaser.yaml", ".github/workflows/"]
     },
     {
+      "name": "Review Map's map",
+      "check": "No path lost coverage, and nothing is ignored or switched off",
+      "level": "high",
+      "code": [".reviewmap.json"]
+    },
+    {
       "name": "operator commands",
       "check": "What they show about rules, approvals and the install is true",
       "level": "medium",

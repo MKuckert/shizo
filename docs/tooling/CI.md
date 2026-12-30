@@ -76,6 +76,29 @@ switch that rates the change with the new map. Keep in mind:
 The workflow follows the `main` branch of focus, although it can write to pull requests:
 both repositories have the same owner.
 
+## Review Map
+
+`.github/workflows/reviewmap.yml` runs [Review Map](https://github.com/yuvraj-ships/reviewmap)
+next to focus for a short trial, to decide which of the two stays. Every pull request
+gets one comment from each. Both only inform.
+
+`.reviewmap.json` says the same as `.focus.json`, and is read from the base branch too:
+
+- `watch` holds the paths of all areas, with the level and the check as `note`. Change
+  both maps together: `make test` fails when a file has another level in one of them.
+- `custom` lists new calls of `testenv.Needs`. A new `t.Skip` is found by a general rule.
+- `rules` tunes the general rules, which focus doesn't have. `placeholder` is off because
+  the word is regular vocabulary here (`{{VERSION}}`, the wrapper path in the extensions).
+  `expectation-changed` is low because it only sees reworded test messages, not the
+  expected decisions in the test tables. `error-handling-removed` is medium because it
+  also fires when code only moves to another file.
+
+The action is pinned to a commit, because it can write to pull requests and has another
+owner. Read the changes before moving the pin.
+
+To end the trial, remove the workflow, the map and this section of the tool that goes. If
+focus goes, `TestFocusMapCoversEveryFile` has to check `.reviewmap.json` instead.
+
 ## goreleaser
 
 goreleaser is used to build and release the shizo binary. It is configured via the
