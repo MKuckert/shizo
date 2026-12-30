@@ -143,12 +143,25 @@ not cover.
 ## Contributing
 
 ```sh
-make build   # dist/shizo
+make check   # format, vet, complexity limit
 make test    # needs a non-root user
+make build   # dist/shizo
 make site    # the website, into public/
 ```
+
+CI runs the first three. To run them before every push, and to check commit messages,
+turn on the git hooks:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+Agent skills are declared in `apm.yml` and locked in `apm.lock.yaml`.
+[`apm install`](https://microsoft.github.io/apm/) restores the locked versions,
+`apm update` moves to newer ones.
 
 [`AGENTS.md`](AGENTS.md) describes the code layout and conventions,
 [`docs/tooling/CI.md`](docs/tooling/CI.md) the checks and releases, and
 [`docs/tooling/WEBSITE.md`](docs/tooling/WEBSITE.md) the website. shizo is released
-under the [MIT License](LICENSE).
+under the [MIT License](LICENSE). Adapted code is listed in
+[THIRD-PARTY.md](THIRD-PARTY.md), changes in [CHANGELOG.md](CHANGELOG.md).

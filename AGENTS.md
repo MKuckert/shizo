@@ -1,4 +1,4 @@
-# AGENTS.md
+# Agent Instructions
 
 ## What this is
 
@@ -30,13 +30,16 @@ under `plans/`.
 ## Build, test, install
 
 ```sh
+make check        # format, vet, and complexity limit — run before every commit
 make test         # go test -count=1 ./... from the repo root  — run before every commit
-make complexity   # fails on a function that is too complex; also runs in CI
 make mutants FILES=src/gate   # bugs in a package or file that its tests would miss
 make build        # -> dist/shizo
 make install      # installs to $HOME/.shizo (never clobbers rules)
 make install PREFIX=/tmp/x   # install elsewhere for verification
 ```
+
+CI and the pre-push hook call `make check`, `make test`, and `make build`. When a command
+changes, edit the `Makefile`, not the workflow.
 
 `shizo help` prints a subcommand overview; `help <cmd>` (or `<cmd> --help`)
 prints that command's usage. `shizo info` prints the paths this install
@@ -200,10 +203,80 @@ Elsewhere:
 - Don't loosen the uncond-deny set (`eval`, `exec`, `source`, `xargs`, `env`,
   `sudo`, …) or the safe-builtin allowlist without a corresponding `docs/ARCHITECTURE.md`
   update and tests.
-- Prefer builtin tools `Read`, `Edit`, `Grep`, `Glob` over `Bash` calls.
-- You're running inside a `nono` sandbox with restricted file access. Don't assume you can read/write arbitrary files or  directories.
+
+## Language
+
+- Write code artifacts (identifiers, comments, messages, file names) and commit messages in
+  English, regardless of conversation language.
+- For domain terms, use the English term from `docs/GLOSSARY.md`.
+
+## Environment
+
+- You run inside a `nono` sandbox with restricted file access, and `shizo` hooks into every
+  `Bash` call. Don't assume you can read or write arbitrary files or directories.
+- Prefer the builtin tools `Read`, `Edit`, `Grep`, `Glob` over `Bash` calls.
+- Never create or enter git worktrees (`git worktree add`, `EnterWorktree`). The user
+  creates them. To continue work in one: commit, name the branch, hand over to the user.
+
+## Simplicity (Ponytail)
+
+Applies to every task. Be lazy, not careless: read the task and the code it touches, trace
+the flow end to end, then stop at the first rung that holds.
+
+1. Speculative need: skip it and say so in one line.
+2. Already in this codebase: reuse it. Look before you write.
+3. Stdlib does it: use it. Between two equal options, take the one correct on edge cases.
+4. The platform (OS, shell, harness) covers it: use it.
+5. Installed dependency solves it: use it. Never add one for what a few lines can do.
+6. One line is enough: write one line.
+7. Otherwise: the minimum code that works.
+
+- Fix bugs at the root cause: grep every caller first, then fix once where all callers route
+  through.
+- No unrequested abstractions, boilerplate, scaffolding "for later" or config for values that
+  never change.
+- Prefer deletion over addition, boring over clever, fewest files, shortest working diff in
+  the right place.
+- Name deliberate simplifications, with their ceiling and upgrade path, in the pull request,
+  not in a comment.
+- Never simplify away fail-closed behavior, input validation at trust boundaries, error
+  handling that prevents data loss, security, or anything explicitly requested.
+- Output: code first, then a brief report of what was skipped and when to add it. Give
+  explanations the user asked for in full.
+
+## Git
+
+- Before implementing, run `git branch --show-current` and state the branch.
+- On `main`, say so and wait for the user's confirmation before the first edit. Unattended
+  agent loop runs create their branch instead, as their instructions say.
+- Use [Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`,
+  scope optional, summary ≤ 72 chars. The release notes are grouped by type.
+- Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `revert`, `ci`. Breaking changes:
+  `!` or a `BREAKING CHANGE:` footer.
+- AI commits MUST end with one trailer naming the exact model that did the work:
+  `Co-Authored-By: <model name and version> <vendor noreply address>`. Do not add a second
+  one if your harness already adds it. If you cannot tell your model, name the agent instead
+  of guessing.
+- No commits for pure conversation or abandoned experiments.
+- Never force-push without clear permission.
+
+## Definition of Done
+
+- Acceptance criteria are met; tests are green locally and in CI.
+- Contradictions with a decision in `docs/ARCHITECTURE.md` are raised in the pull request,
+  never silently overridden.
+- The pull request references the issue, if there is one.
+- Significant changes (user-visible behavior, breaking changes, features, notable fixes) have
+  one concise entry each under `## [Unreleased]` in `CHANGELOG.md`, linked to the commit or
+  issue if notable. Skip typos, formatting and internal refactors.
+- `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). On release,
+  entries move under `## [x.y] - YYYY-MM-DD`, newest first.
 
 ## Agent skills
+
+Third-party skills are declared in `apm.yml` and listed in `apm.lock.yaml`. Never edit an
+installed one: change it at its source, then run `apm update`. Where a skill calls
+`code-review`, use `more-code-review`, which extends it.
 
 ### Issue tracker
 
@@ -212,6 +285,10 @@ Issues live in GitHub Issues on `MKuckert/shizo` (use the `gh` CLI). See `docs/a
 ### Triage labels
 
 The five default triage labels, each named after its role (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+`docs/GLOSSARY.md` holds the terms, `docs/ARCHITECTURE.md` the decisions. Skills that expect `GLOSSARY.md` or `docs/adr/` at the root use these. See `docs/agents/domain.md`.
 
 ### Agent loop
 
