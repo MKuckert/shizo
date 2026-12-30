@@ -82,7 +82,13 @@
       "name": "supply chain",
       "check": "New modules, actions, permissions and secrets",
       "level": "high",
-      "code": ["**/go.mod", ".goreleaser.yaml", ".github/workflows/"]
+      "code": ["**/go.mod", ".goreleaser.yaml", ".github/"]
+    },
+    {
+      "name": "agent setup",
+      "check": "Skills come only from known sources, and no hook is removed",
+      "level": "high",
+      "code": [".githooks/", "apm.*", ".gitattributes"]
     },
     {
       "name": "Review Map's map",

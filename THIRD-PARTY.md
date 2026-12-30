@@ -1,11 +1,9 @@
 # Third-party code
 
-Agent skills in `.claude/skills` and `.agents/skills`:
-
-- Those listed in `skills-lock.json` are from [mattpocock/skills](https://github.com/mattpocock/skills). `implement` has a small change.
-- `pr` contains text of the `show-me` skill from [humanlayer/skills](https://github.com/humanlayer/skills).
-- `ponytail` is from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail).
-- `no-comments` and `more-code-review` have their own `CREDITS.md`.
+- The agent skills declared in `apm.yml` are copied to `.claude/skills` and `.agents/skills`. Each has the license of its source in a `LICENSE` file next to it.
+- The `pr` skill also contains text of the `show-me` skill from [humanlayer/skills](https://github.com/humanlayer/skills), under the license below.
+- `docs/agents/` and `.claude/skills/ponytail` are adapted: the former from [mattpocock/skills](https://github.com/mattpocock/skills), the latter from [DietrichGebert/ponytail](https://github.com/DietrichGebert/ponytail). Their license is below.
+- `.claude/skills/no-comments`, `.claude/agents/comment-sicko.md` and `.claude/skills/more-code-review` are adapted as well; see [`no-comments/CREDITS.md`](.claude/skills/no-comments/CREDITS.md) and [`more-code-review/CREDITS.md`](.claude/skills/more-code-review/CREDITS.md).
 
 ```text
 MIT License

@@ -1,8 +1,25 @@
 # Continuous Integration
 
-CI runs on GitHub Actions (`.github/workflows/ci.yml`): `make test` and
-`make complexity` on every pull request and push to `main`, the site deploy on
-`main`, and a release on `v*` tags. Mutation testing runs weekly.
+CI runs on GitHub Actions (`.github/workflows/ci.yml`): `make check`, `make test` and
+`make build` on every pull request and push to `main`, the site deploy on `main`, and
+a release on `v*` tags. Mutation testing runs weekly. `make check` covers formatting,
+`go vet` and the complexity limit.
+
+The hooks in `.githooks/` run the same three targets before a push and check that commit
+messages follow Conventional Commits. They are off until you run
+`git config core.hooksPath .githooks`. As root, `make test` fails, and so does the push.
+
+Actions are pinned to commits, except focus. Dependabot proposes updates once a month in
+one pull request. Like any open pull request that is not a draft, it pauses the
+[agent loops](../agents/agent-loop.md) until it is merged or closed.
+
+## Agent skills
+
+`apm.yml` declares the skills from other repositories, and [APM](https://microsoft.github.io/apm/)
+installs them into `.claude/skills` and `.agents/skills`. The `apm` job fails when
+`apm.yml`, `apm.lock.yaml` and the installed files disagree, so an edited copy does not
+pass. Skills written or adapted here are not in `apm.yml`: `finish-featurework`,
+`more-code-review`, `no-comments`, `plan-backlog`, `ponytail` and `shizo`.
 
 ## Complexity limit
 

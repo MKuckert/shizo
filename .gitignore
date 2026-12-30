@@ -2,5 +2,10 @@
 .pi/
 /public
 /cmd/ssg/ssg
+node_modules/
+apm_modules/
 .DS_Store
+.env
+.env.*
+!.env.example
 /agentloop
