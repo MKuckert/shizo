@@ -20,7 +20,6 @@ type Tier struct {
 	Trusted       []string
 	ReturnMode    string
 	SandboxMode   string
-	StdinDefault  string
 	projectTrust  string
 	unmatchedVerb string
 	Rules         Rules
@@ -39,7 +38,6 @@ type Policy struct {
 	Trusted       []string
 	ReturnMode    string
 	SandboxMode   string
-	StdinDefault  string
 	Rules         Rules
 	Ignored       []string
 	unmatchedVerb string
@@ -163,7 +161,7 @@ func readProjectTier(path string) ([]byte, error) {
 
 func Merge(global, project *Tier) *Policy {
 	p := &Policy{Trusted: slices.Clone(global.Trusted), ReturnMode: global.ReturnMode,
-		SandboxMode: global.SandboxMode, StdinDefault: global.StdinDefault, Rules: Rules{}}
+		SandboxMode: global.SandboxMode, Rules: Rules{}}
 	if project == nil {
 		project = &Tier{}
 	}
@@ -275,10 +273,6 @@ var directives = map[string]directive{
 	"sandbox": {
 		values: []string{"nono", "dangerously-none"}, expect: "must be nono or dangerously-none",
 		field: func(t *Tier) *string { return &t.SandboxMode },
-	},
-	"stdin": {
-		values: []string{VerbAllow, VerbAsk, VerbDeny}, expect: "must be allow, ask, or deny",
-		field: func(t *Tier) *string { return &t.StdinDefault },
 	},
 }
 

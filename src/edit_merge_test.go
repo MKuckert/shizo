@@ -212,7 +212,7 @@ func TestRunEditMergeRefuses(t *testing.T) {
 		{name: "in the sandbox", tier: "allow ls\n", draft: "ask a\n", wantErr: "outside the sandbox",
 			setup: func(f *fixture) { f.Setenv("NONO_CAP_FILE", "/tmp/cap") }},
 		{name: "directive in the draft", tier: "allow ls\n", draft: "ask a\ntrust /tmp\n", wantErr: "draft line 2"},
-		{name: "directive in a global draft", draft: "stdin allow\n", args: []string{"--global"}, wantErr: "draft line 1"},
+		{name: "directive in a global draft", draft: "returntype automode\n", args: []string{"--global"}, wantErr: "draft line 1"},
 		{name: "malformed draft", tier: "allow ls\n", draft: "ask 'a\n", wantErr: "draft line 1"},
 		{name: "malformed tier", tier: "allow ls\nbogus\n", draft: "ask a\n", wantErr: "has errors"},
 		{name: "tier gets too large", tier: "allow ls\n#" + strings.Repeat("x", 256<<10-12) + "\n", draft: "ask a\n", wantErr: "the merged tier has errors; nothing written"},

@@ -5,7 +5,6 @@ Rules decide which commands an agent may run. They are plain text and never exec
 ```text
 # ~/.shizo/global/rules
 sandbox nono
-stdin ask
 trust /opt/homebrew/bin
 trust /usr/bin
 trust /bin
@@ -110,7 +109,6 @@ ignored and logged there, apart from `trust` under `project-trust under-cwd`.
 | --- | --- | --- |
 | `sandbox` | `nono`, `dangerously-none` | **Required.** `nono` denies everything outside the sandbox and as root. `dangerously-none` drops this check and [attestation](ATTESTATION.md) |
 | `trust <dir>` | one absolute directory | Programs in this directory may run. Repeat it for each directory; subdirectories don't count |
-| `stdin` | `allow` (default), `ask`, `deny` | What becomes of an allowed command that is fed by a pipe or redirect |
 | `project-trust` | `off` (default), `under-cwd` | Whether projects may trust directories of their own |
 | `returntype` | `decision` (default), `automode` | `automode` leaves unmatched commands to the harness instead of asking |
 
@@ -162,7 +160,8 @@ allow go test ANY
 | matches no rule, under `returntype automode` | left to the harness | **deny** |
 | chain of an unmatched command and one that an `ask` rule matches | ask | **deny** |
 
-An `ask` rule of either tier and `stdin ask` still wait for you.
+An `ask` rule of either tier still waits for you. `ask STDIN ANY` does so for every program
+with piped or redirected input, even if no other rule matches it.
 
 `deny` is the only value. The line may appear once, before the first rule of the
 project's `.shizo`. Any other value or place is an error, and so is the directive in the
@@ -204,8 +203,8 @@ A project `allow` or `ask` can lift a global `deny`, and a project `allow` a glo
   rules still win over its `allow`. With `ask git push ANY` in the project, pushes ask
   instead of being denied.
 - A global `allow` overrides nothing. [Unconditional](#command-resolution) and
-  [structural](#structural-denials) denials, trusted directories, and the `sandbox` and
-  `stdin` directives apply as always.
+  [structural](#structural-denials) denials, trusted directories, and the `sandbox`
+  directive apply as always.
 - Overrides need `sandbox nono`, where you [approve each one](ATTESTATION.md#overrides).
   Under `dangerously-none` nobody has approved a project's `.shizo`, so global rules can't
   be overridden.
@@ -267,6 +266,20 @@ deny  STDIN python3 ANY reason "save the script to a file first"
 ```
 
 `python3 tool.py` → allow · `curl -s https://example.com | python3` → deny
+
+**Restrict piped input for every program.** With `ANY` as the command, a `STDIN` rule
+covers all programs, whether another rule allows them or not. Use `ask` instead of `deny`
+to confirm each one.
+
+```text
+allow head ANY
+deny  STDIN ANY reason "write it to a file first"
+```
+
+`head notes.txt` → allow · `git log | head` → deny · `head < notes.txt` → deny
+
+Safe builtins such as `echo` stay allowed. A project exempts a program with
+[`allow STDIN head ANY`](#project-overrides); `allow head ANY` isn't enough.
 
 **Deny each spelling of a flag.** `HAS -r` also covers `-rf` and `-fr`, but not `-R` or
 the long form.

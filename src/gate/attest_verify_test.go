@@ -73,9 +73,9 @@ func TestHashWithoutReasonsPinned(t *testing.T) {
 		sc         TierScope
 		want       string
 	}{
-		{"global", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\ntrust /usr/bin\ntrust /bin\n" +
+		{"global", "returntype automode\nsandbox nono\nproject-trust under-cwd\ntrust /usr/bin\ntrust /bin\n" +
 			"allow git status ANY\nask STDIN bash HAS -c\ndeny git reset HAS --hard # note\ndeny tool 'ANY' 'reason' \"a b\"\n",
-			TierScope{}, "sha256:d7d955b6cfb810e9084fc7d9cf948a95b7593b6b5083f252127fd38f2f8fbbb1"},
+			TierScope{}, "sha256:47805662e3bbc9cc9e923c9156e8e4a1c38d41b521de604b1ae4ac3c0a001fc5"},
 		{"project", "trust reason\ndeny git push ANY\nallow tool 'reason'\n",
 			TierScope{true, trustGate(gateUnderCwd), "/repo"}, "sha256:04a38b02dcf7574f4c53dd826cf4a0cd39a3064f4a2f49205271c9a64333b111"},
 		{"project with default deny", "default deny\ntrust reason\ndeny git push ANY\nallow tool 'reason'\n",

@@ -142,9 +142,9 @@ deny.
 ### Commands that hide what they run
 
 - **Interpreters.** Allowing `bash`, `python`, or `node` can allow anything, through
-  flags such as `-c` or through stdin. `STDIN` rules and the `stdin` directive cover the
-  second way but can't judge the content. `curl x | { python3; }` always denies, since
-  the command that reads the input can't be identified.
+  flags such as `-c` or through stdin. `STDIN` rules cover the second way, for one
+  program or for all (`deny STDIN ANY`), but can't judge the content. `curl x | { python3; }`
+  always denies, since the command that reads the input can't be identified.
 - **Exec wrappers.** Rules see only the wrapper: `nice git push --force` doesn't match
   `deny git push HAS --force`, and `allow timeout ANY` allows everything behind
   `timeout`. The starter rules deny the common wrappers. They are ordinary rules, unlike

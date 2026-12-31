@@ -60,7 +60,8 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 
 		{"chain", "deny npm ANY", "allow npm test", []string{"npm test && npm test"}, nil,
 			[]string{"npm test && npm install", "npm test | npm install", "npm test $(npm install)"}},
-		{"stdin directive", "deny python3 ANY", "allow python3 ANY", []string{"python3 x"}, nil, nil},
+		{"any stdin", "ask STDIN ANY", "allow python3 ANY", []string{"python3 x"}, []string{"python3 x < y"}, nil},
+		{"any stdin on both sides", "ask STDIN ANY", "allow STDIN python3 ANY", []string{"python3 x < y"}, []string{"python3 x", "npm test < x"}, nil},
 		{"unconditional denial", "deny env ANY", "allow env ANY", nil, nil, []string{"env x"}},
 		{"structural denial", "deny npm ANY", "allow npm ANY", nil, nil, []string{"npm $x", "FOO=1 npm test"}},
 	} {
@@ -83,10 +84,10 @@ func TestProjectOverridesGlobalRules(t *testing.T) {
 	}
 }
 
-func TestOverridesKeepReasonAndStdinDirective(t *testing.T) {
-	f := newOverrides(t, "stdin ask\n"+nonoGlobal+"deny npm ANY reason \"ask first\"\n", "allow npm test\n")
+func TestOverridesKeepReasonAndStdinRule(t *testing.T) {
+	f := newOverrides(t, nonoGlobal+"deny npm ANY reason \"ask first\"\nask STDIN ANY\n", "allow npm test\n")
 	f.decidesBecause(KindDeny, "denied by rule: deny npm ANY — ask first", "npm install")
-	f.decidesBecause(KindAsk, "downgraded by stdin directive", "npm test < x")
+	f.decidesBecause(KindAsk, "ask rule: ask STDIN ANY", "npm test < x")
 
 	f.WriteTier(false, "")
 	f.attest(false)

@@ -15,7 +15,7 @@ import (
 )
 
 func summary(p *Policy) string {
-	merged := Tier{Trusted: p.Trusted, ReturnMode: p.ReturnMode, SandboxMode: p.SandboxMode, StdinDefault: p.StdinDefault,
+	merged := Tier{Trusted: p.Trusted, ReturnMode: p.ReturnMode, SandboxMode: p.SandboxMode,
 		projectTrust: gateOff, unmatchedVerb: p.unmatchedVerb, Rules: p.Rules}
 	var out []string
 	for _, l := range merged.Canonical() {
@@ -40,23 +40,20 @@ func TestLoadPolicy(t *testing.T) {
 			`trust /opt/bin
 allow "git" "status" ANY
 deny "git" "push" ANY`},
-		{"every directive", "returntype automode\nsandbox nono\nstdin ask\nproject-trust under-cwd\nask rm HAS -rf\n", "",
+		{"every directive", "returntype automode\nsandbox nono\nproject-trust under-cwd\nask rm HAS -rf\n", "",
 			`returntype automode
-stdin ask
 ask "rm" HAS "-rf"`},
-		{"dangerously-none", "sandbox dangerously-none\nstdin deny\n", "", `sandbox dangerously-none
-stdin deny`},
+		{"dangerously-none", "sandbox dangerously-none\n", "", `sandbox dangerously-none`},
 		{"STDIN", "sandbox nono\nallow tool 'STDIN'\ndeny STDIN python3 ANY\n", "", `allow "tool" "STDIN"
 deny STDIN "python3" ANY`},
 		{"the project loosens nothing", "sandbox nono\nallow ls ANY\n",
-			"trust /evil/bin\nsandbox dangerously-none\nreturntype automode\nstdin deny\nproject-trust under-cwd\ndeny rm ANY\nallow git log\n",
+			"trust /evil/bin\nsandbox dangerously-none\nreturntype automode\nproject-trust under-cwd\ndeny rm ANY\nallow git log\n",
 			`allow "git" "log"
 allow "ls" ANY
 deny "rm" ANY
 ignored: trust /evil/bin
 ignored: sandbox dangerously-none
 ignored: returntype automode
-ignored: stdin deny
 ignored: project-trust under-cwd`},
 		{"default deny", "sandbox nono\nallow ls ANY\n", "# unattended\ndefault deny\nallow git log\n", `default deny
 allow "git" "log"
@@ -124,8 +121,6 @@ func TestLoadPolicyDeniesBadRules(t *testing.T) {
 		{"returntype decision\nreturntype automode\n", "duplicate returntype"},
 		{"sandbox wat\n", "must be nono or dangerously-none"},
 		{"sandbox nono\nsandbox dangerously-none\n", "duplicate sandbox"},
-		{"stdin wat\nsandbox nono\n", "must be allow, ask, or deny"},
-		{"stdin ask\nstdin deny\nsandbox nono\n", "duplicate stdin"},
 		{"project-trust anywhere\nsandbox nono\n", "must be off or under-cwd"},
 		{"project-trust off\nproject-trust under-cwd\nsandbox nono\n", "duplicate project-trust"},
 		{"sandbox nono\nallow ls ANY\nproject-trust under-cwd\n", "directive after rules"},
@@ -171,6 +166,19 @@ func TestLoadPolicyDeniesBadDefault(t *testing.T) {
 	for _, line := range []string{"default deny", "default ask"} {
 		f.WriteTier(true, "sandbox dangerously-none\n"+line+"\n")
 		f.denies("default belongs in the project's .shizo, not in the global tier: " + line)
+	}
+}
+
+func TestLoadPolicyDeniesRemovedStdinDirective(t *testing.T) {
+	const global = "sandbox dangerously-none\n"
+	for _, line := range []string{"stdin allow", "stdin ask", "stdin deny"} {
+		f := newFixture(t).install(global, "")
+		f.WriteTier(true, line+"\n"+global)
+		f.denies("unknown directive: " + line)
+		f.WriteTier(true, global)
+		f.loads()
+		f.WriteTier(false, line+"\n")
+		f.denies("unknown directive: " + line)
 	}
 }
 

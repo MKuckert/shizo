@@ -111,13 +111,13 @@ func TestTestOutsideSandbox(t *testing.T) {
 }
 
 func TestTestJSON(t *testing.T) {
-	f := newTest(t, "project-trust under-cwd\nallow git status ANY\n", "trust /tmp/evil\nstdin allow\ntrust bin\n")
+	f := newTest(t, "project-trust under-cwd\nallow git status ANY\n", "trust /tmp/evil\nreturntype automode\ntrust bin\n")
 	f.run(0, "", "", "test", "--assume-sandboxed", "--json", "git", "status")
 	got := f.logged()
 	if got.Decision != "allow" || got.Command != "git status" || len(got.Commands) != 1 || got.Cwd != f.Proj {
 		t.Errorf("unexpected log line: %+v", got)
 	}
-	if want := []string{"trust /tmp/evil", "stdin allow"}; !reflect.DeepEqual(got.Ignored, want) {
+	if want := []string{"trust /tmp/evil", "returntype automode"}; !reflect.DeepEqual(got.Ignored, want) {
 		t.Errorf("ignored = %q, want %q", got.Ignored, want)
 	}
 }

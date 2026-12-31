@@ -139,9 +139,6 @@ func lintRule(r gate.Rule, tier *gate.Tier) []string {
 			out = append(out, fmt.Sprintf("%s rule is fully shadowed by deny rule %q (deny always wins): %s", r.Action, denies[i].Raw, r.Raw))
 		}
 	}
-	if r.Action == gate.VerbAllow && r.StdinOnly && tier.StdinDefault == gate.VerbDeny {
-		out = append(out, "STDIN allow rule has no effect under 'stdin deny': "+r.Raw)
-	}
 	return out
 }
 

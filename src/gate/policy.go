@@ -97,7 +97,7 @@ func Decide(command, cwd string, p *Policy, env Environ) (Outcome, []CmdLog) {
 
 func BestCase(command, cwd string, p *Policy, env Environ) (logs []CmdLog, hopeless string) {
 	open := *p
-	open.StdinDefault, open.unmatchedVerb = "", ""
+	open.unmatchedVerb = ""
 	open.Rules = Rules{VerbAllow: {NewRule(VerbAllow, nil, RuleToken{Kind: TokenANY})}}
 	best, logs := Decide(command, cwd, &open, env)
 	if best.Kind == KindDeny && len(logs) == 0 {
@@ -232,16 +232,11 @@ func (cl *CmdLog) applyRules(p *Policy, shown string) {
 			continue
 		}
 		cl.Rule = matched[0].Text
-		downgrade := segmentReason{text: "stdin-fed command downgraded by stdin directive: " + shown}
-		switch {
-		case verb == VerbDeny:
+		switch verb {
+		case VerbDeny:
 			cl.settle(KindDeny, ruleReasons("denied by rule: ", matched)...)
-		case verb == VerbAsk:
+		case VerbAsk:
 			cl.settle(KindAsk, ruleReasons("ask rule: ", matched)...)
-		case cl.cmd.stdinFed && p.StdinDefault == VerbDeny:
-			cl.settle(KindDeny, downgrade)
-		case cl.cmd.stdinFed && p.StdinDefault == VerbAsk:
-			cl.settle(KindAsk, downgrade)
 		default:
 			cl.settle(KindAllow)
 		}

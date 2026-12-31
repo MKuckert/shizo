@@ -172,7 +172,8 @@ func TestCoverageAgreesWithDecide(t *testing.T) {
 
 	hidden, shown, replaced := 0, 0, 0
 	for range 600 {
-		global := "sandbox nono\nstdin " + pick(verbs) + "\ntrust " + binA + "\ntrust " + binB + "\n"
+		global := "sandbox nono\ntrust " + binA + "\ntrust " + binB + "\n" +
+			pick([]string{"", "ask STDIN ANY\n", "deny STDIN ANY\n"})
 		for range rng.IntN(3) {
 			global += randomRule() + "\n"
 		}

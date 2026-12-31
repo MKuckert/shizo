@@ -16,12 +16,6 @@ returntype decision
 # - dangerously-none: drops the gate and runs with no sandbox. No real protection.
 sandbox nono
 
-# stdin: what to do when a rule-allowed command receives piped/redirected stdin.
-# - allow: (default) stdin-fed commands pass through normally
-# - ask: downgrade to ask so the operator sees the pipeline
-# - deny: deny any allowed command that receives stdin
-# stdin allow
-
 # project-trust: whether a project .shizo may add trusted directories.
 # - off: (default) project `trust` lines are ignored and logged
 # - under-cwd: project `trust` dirs are honored, but only inside the project
@@ -41,6 +35,8 @@ trust /usr/sbin
 # Matches exactly the command and arguments.
 # - Use ANY to match zero or more arguments.
 # - Use HAS to match a command that has a specific argument anywhere in the argument list.
+# - Put STDIN after the verb to match only commands with piped or redirected input;
+#   `ask STDIN ANY` asks before each one that isn't denied, except safe builtins (echo, ...).
 # - End a deny or ask rule with reason "<text>" to tell the agent (or whoever confirms
 #   the prompt) why and what to do instead.
 # A deny rule takes precedence over an allow rule, and any unmatched command yields ask

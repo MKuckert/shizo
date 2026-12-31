@@ -249,7 +249,7 @@ func TestExtensionShowsReason(t *testing.T) {
 const addHintIntro = "To allow it from now on, run this in the project directory, outside the sandbox:\n"
 
 func TestPiDialogHintsAtAdd(t *testing.T) {
-	const rules = "stdin ask\nallow git log ANY\nask git push ANY\n"
+	const rules = "allow git log ANY\nask git push ANY\nask STDIN ANY\n"
 	path := os.Getenv("PATH")
 	for _, c := range []struct {
 		name, command, reason string
@@ -257,7 +257,7 @@ func TestPiDialogHintsAtAdd(t *testing.T) {
 	}{
 		{"unmatched", "git fetch origin", "no rule matches: git fetch origin", true},
 		{"ask rule", "git push", "ask rule: ask git push ANY", false},
-		{"stdin directive", "git log | git log", "stdin-fed command downgraded by stdin directive: git log", false},
+		{"ask rule for piped input", "git log | git log", "ask rule: ask STDIN ANY", false},
 		{"ask rule and unmatched", "git push && git fetch", "ask rule: ask git push ANY; no rule matches: git fetch", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {

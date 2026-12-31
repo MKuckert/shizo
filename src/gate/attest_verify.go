@@ -16,7 +16,8 @@ const (
 	attestSchema = "1"
 	NormVersion  = "3"
 
-	overridePrefix = "overrides "
+	overridePrefix        = "overrides "
+	removedStdinDirective = "stdin "
 )
 
 func (t *Tier) Name() string {
@@ -30,7 +31,7 @@ func (t *Tier) Canonical() []string {
 	var lines []string
 	if !t.project {
 		lines = append(lines, "returntype "+t.ReturnMode, "sandbox "+t.SandboxMode,
-			"stdin "+t.StdinDefault, "project-trust "+t.projectTrust)
+			removedStdinDirective, "project-trust "+t.projectTrust)
 	}
 	if t.unmatchedVerb != "" {
 		lines = append(lines, "default "+t.unmatchedVerb)
