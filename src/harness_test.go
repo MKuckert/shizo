@@ -428,23 +428,12 @@ func TestPasswdHookRoot(t *testing.T) {
 }
 
 func BenchmarkHook(b *testing.B) {
-	rules, err := os.ReadFile("../conf/global-rules.starter")
-	if err != nil {
-		b.Fatal(err)
-	}
+	rules := testenv.ReadFile(b, "../conf/global-rules.starter")
 	root := b.TempDir()
 	b.Setenv("HOME", root)
 	b.Setenv("CLAUDE_PROJECT_DIR", b.TempDir())
-	oldRoot := hookRootFn
-	hookRootFn = func() string { return root }
-	b.Cleanup(func() { hookRootFn = oldRoot })
-	rules = bytes.Replace(rules, []byte("\nsandbox nono\n"), []byte("\nsandbox dangerously-none\n"), 1)
-	if err := os.Mkdir(filepath.Join(root, "global"), 0o755); err != nil {
-		b.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "global", "rules"), rules, 0o644); err != nil {
-		b.Fatal(err)
-	}
+	testenv.Swap(b, &hookRootFn, func() string { return root })
+	testenv.WriteFile(b, root, "global/rules", strings.Replace(rules, "\nsandbox nono\n", "\nsandbox dangerously-none\n", 1))
 
 	b.ReportAllocs()
 	for b.Loop() {
