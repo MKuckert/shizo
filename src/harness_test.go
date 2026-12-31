@@ -426,3 +426,21 @@ func TestPasswdHookRoot(t *testing.T) {
 		t.Errorf("passwdHookRoot = %q, want an absolute path to .shizo", root)
 	}
 }
+
+func BenchmarkHook(b *testing.B) {
+	rules := testenv.ReadFile(b, "../conf/global-rules.starter")
+	root := b.TempDir()
+	b.Setenv("HOME", root)
+	b.Setenv("CLAUDE_PROJECT_DIR", b.TempDir())
+	testenv.Swap(b, &hookRootFn, func() string { return root })
+	testenv.WriteFile(b, root, "global/rules", strings.Replace(rules, "\nsandbox nono\n", "\nsandbox dangerously-none\n", 1))
+
+	b.ReportAllocs()
+	for b.Loop() {
+		var out bytes.Buffer
+		runHarness(claudeHarness{}, strings.NewReader(`{"tool_name":"Bash","tool_input":{"command":"echo ok"},"cwd":"/tmp"}`), &out)
+		if !strings.Contains(out.String(), `"allow"`) {
+			b.Fatal(out.String())
+		}
+	}
+}

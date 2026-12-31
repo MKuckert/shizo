@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"mvdan.cc/sh/v3/syntax"
+
 	"shizo/src/testenv"
 )
 
@@ -210,6 +212,25 @@ func TestTrailingComment(t *testing.T) {
 		for i, w := range c.want {
 			if toks[i].Text != w {
 				t.Errorf("%q: token %d = %q, want %q", c.line, i, toks[i].Text, w)
+			}
+		}
+	}
+}
+
+func TestReusedParserKeepsNoStateBetweenLines(t *testing.T) {
+	lines := []string{
+		"deny git push ANY reason \"ask first\"", "allow git status # note", "allow tool 'a b'\\''c' a#b",
+		"allow tool `", "allow tool 'open", "allow tool \"${x", "allow tool $(cat <<E", "allow tool $([[ a =~ (",
+		"allow tool $(declare a[", "allow tool $x ANY", "allow tool a[1]", "allow tool }", "allow tool <in",
+	}
+	parser := syntax.NewParser()
+	for _, before := range lines {
+		for _, line := range lines {
+			parseRuleWordsWith(parser, before)
+			got, gotErr := parseRuleWordsWith(parser, line)
+			want, wantErr := parseRuleWords(line)
+			if !reflect.DeepEqual(got, want) || fmt.Sprint(gotErr) != fmt.Sprint(wantErr) {
+				t.Errorf("%q after %q: got %+v (%v), want %+v (%v)", line, before, got, gotErr, want, wantErr)
 			}
 		}
 	}

@@ -223,6 +223,7 @@ func parseLines(content string, sc TierScope, stopAtError bool) (*Tier, []TierLi
 	}
 	tier := newTier()
 	tier.project = sc.Project
+	parser := syntax.NewParser()
 	var lines []TierLine
 	for i, text := range strings.Split(content, "\n") {
 		if SkipLine(text) {
@@ -230,7 +231,7 @@ func parseLines(content string, sc TierScope, stopAtError bool) (*Tier, []TierLi
 		}
 		l := TierLine{No: i + 1, Text: strings.TrimSpace(text)}
 		trusted := len(tier.Trusted)
-		l.Err = parseLine(tier, l.Text, sc)
+		l.Err = parseLine(parser, tier, l.Text, sc)
 		if len(tier.Trusted) > trusted {
 			l.Trust = tier.Trusted[trusted]
 		}
@@ -276,8 +277,8 @@ var directives = map[string]directive{
 	},
 }
 
-func parseLine(t *Tier, line string, sc TierScope) error {
-	toks, err := parseRuleWords(line)
+func parseLine(parser *syntax.Parser, t *Tier, line string, sc TierScope) error {
+	toks, err := parseRuleWordsWith(parser, line)
 	switch {
 	case err != nil:
 		return malformed(line, err)
@@ -436,8 +437,12 @@ func Printable(s string) bool {
 }
 
 func parseRuleWords(line string) ([]RuleToken, error) {
+	return parseRuleWordsWith(syntax.NewParser(), line)
+}
+
+func parseRuleWordsWith(parser *syntax.Parser, line string) ([]RuleToken, error) {
 	var toks []RuleToken
-	for w, err := range syntax.NewParser().WordsSeq(strings.NewReader(line)) {
+	for w, err := range parser.WordsSeq(strings.NewReader(line)) {
 		if err != nil {
 			return nil, err
 		}

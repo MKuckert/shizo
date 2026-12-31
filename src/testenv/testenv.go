@@ -61,7 +61,7 @@ func (e *Env) TamperRecord(path, field, value string) {
 	WriteFile(e.T, "", path, head+"\nrules\n"+rules)
 }
 
-func WriteFile(t *testing.T, dir, name, content string) string {
+func WriteFile(t testing.TB, dir, name, content string) string {
 	t.Helper()
 	p := filepath.Join(dir, name)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -80,7 +80,7 @@ func WriteExe(t *testing.T, dir, name string) {
 	}
 }
 
-func ReadFile(t *testing.T, path string) string {
+func ReadFile(t testing.TB, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -113,7 +113,7 @@ func RealTempDir(t *testing.T) string {
 	return dir
 }
 
-func Swap[T any](t *testing.T, p *T, v T) {
+func Swap[T any](t testing.TB, p *T, v T) {
 	old := *p
 	*p = v
 	t.Cleanup(func() { *p = old })
