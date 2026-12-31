@@ -160,8 +160,8 @@ allow go test ANY
 | matches no rule, under `returntype automode` | left to the harness | **deny** |
 | chain of an unmatched command and one that an `ask` rule matches | ask | **deny** |
 
-An `ask` rule of either tier still waits for you. This includes `ask STDIN ANY`, which
-matches every program with piped input.
+An `ask` rule of either tier still waits for you. `ask STDIN ANY` does so for every program
+with piped or redirected input, even if no other rule matches it.
 
 `deny` is the only value. The line may appear once, before the first rule of the
 project's `.shizo`. Any other value or place is an error, and so is the directive in the

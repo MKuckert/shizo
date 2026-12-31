@@ -261,8 +261,8 @@ rule.
   override and warns if a global rule blocks a project rule entirely.
 - Expecting a project's `allow head ANY` to lift a global `ask STDIN ANY` or
   `deny STDIN ANY`: only `allow STDIN head ANY` lies within it.
-- `stdin ask` or `stdin deny` as a directive → load error. Write the rule `ask STDIN ANY`
-  or `deny STDIN ANY`.
+- `stdin` as a directive → load error. Write the rule `ask STDIN ANY` or `deny STDIN ANY`;
+  without one, piped input needs no extra permission.
 - Forgetting to re-attest after editing → every command denied.
 
 ### Workflow: edit → validate → attest → test
