@@ -30,7 +30,7 @@ func (t *Tier) Canonical() []string {
 	var lines []string
 	if !t.project {
 		lines = append(lines, "returntype "+t.ReturnMode, "sandbox "+t.SandboxMode,
-			"stdin "+t.StdinDefault, "project-trust "+t.projectTrust)
+			"stdin ", "project-trust "+t.projectTrust)
 	}
 	if t.unmatchedVerb != "" {
 		lines = append(lines, "default "+t.unmatchedVerb)

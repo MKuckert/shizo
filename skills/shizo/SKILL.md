@@ -5,7 +5,7 @@ description: >
   Bash/shell tool of Claude Code, Codex, Copilot CLI, pi, and OpenCode. Use when
   installing shizo (brew or source) or registering its hook/extension/plugin,
   writing or reviewing global/project rule files (allow/ask/deny, ANY, HAS,
-  STDIN, reason, trust, sandbox, stdin, returntype, default deny), configuring the nono sandbox
+  STDIN, reason, trust, sandbox, returntype, default deny), configuring the nono sandbox
   profile, attesting or validating rules, debugging a denied or asked command,
   reviewing the decision logs for denials and proposing rule changes, promoting
   project rules to the global tier, or running selfcheck. Triggers: "shizo",
@@ -142,7 +142,6 @@ Global tier:
 ```text
 sandbox nono              # required, exactly once; or dangerously-none (no gate, allows root)
 trust /opt/homebrew/bin   # repeatable, one absolute dir; resolved binary's dir must match exactly
-stdin ask                 # allow (default) | ask | deny — downgrade allowed commands fed by pipe/redirect
 project-trust off         # off (default) | under-cwd — honor project `trust` dirs inside the project directory
 returntype decision       # decision (default) | automode — unmatched defers to Claude Code's classifier
 ```
@@ -166,7 +165,7 @@ default deny              # once, before the first rule; unmatched commands deny
 ```
 
 It suits projects whose sessions run unattended, where an `ask` would wait for
-someone to return. `ask` rules and `stdin ask` still ask. `deny` is the only value; any
+someone to return. `ask` rules still ask, `ask STDIN ANY` included. `deny` is the only value; any
 other, a duplicate, or the directive in the global tier is a load error.
 
 ### Rule lines
@@ -196,7 +195,8 @@ deny  [STDIN] <command> [token ...] [ANY | HAS <flag>] [reason "<text>"]
 - `ANY` and `HAS` never share a rule.
 - **`STDIN`** — first token after the verb; the rule matches only stdin-fed
   commands (pipe RHS, `<`, `<<<`): `deny STDIN python3 ANY` blocks
-  `curl … | python3` but not `python3 script.py`.
+  `curl … | python3` but not `python3 script.py`. `ask STDIN ANY` and `deny STDIN ANY`
+  cover every program, allowed or unmatched, but not safe builtins.
 - **`reason "<text>"`** — on `deny`/`ask` only, always last: one quoted, literal,
   non-empty string, shown after the matched rule. Say what to do instead:
   `deny git reset HAS --hard reason "use 'git stash' or 'git restore <file>' instead"`.
@@ -259,9 +259,10 @@ rule.
 - Expecting a broad project `allow` to beat a narrower global `deny`: it overrides only
   global rules it lies within, and none under `dangerously-none`. `validate` notes each
   override and warns if a global rule blocks a project rule entirely.
-- `allow STDIN …` under `stdin ask` or `stdin deny`: the directive still
-  downgrades it, so the rule is dead (`validate` warns). `STDIN` is useful on
-  `deny`/`ask` rules, or on `allow` rules only under `stdin allow`.
+- Expecting a project's `allow head ANY` to lift a global `ask STDIN ANY` or
+  `deny STDIN ANY`: only `allow STDIN head ANY` lies within it.
+- `stdin ask` or `stdin deny` as a directive → load error. Write the rule `ask STDIN ANY`
+  or `deny STDIN ANY`.
 - Forgetting to re-attest after editing → every command denied.
 
 ### Workflow: edit → validate → attest → test
@@ -308,7 +309,7 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `global rules not attested` / `project rules not attested` / `rules changed since attestation` | review `shizo attest --diff [--global]`, then `shizo attest [--global]` outside the sandbox |
    | `project directory is missing or not absolute` | pi/OpenCode: rerun `shizo install pi-extension` / `shizo install opencode-plugin` and restart; Claude Code: `CLAUDE_PROJECT_DIR` is not set for the hook |
    | `PATH (trust-dir subset) changed` | review `shizo attest --diff --global`, then `shizo attest --global` |
-   | `malformed rule line` / `directive after rules` / `duplicate …` / `default must be deny` / `default belongs in …` | `shizo validate`, fix, re-attest |
+   | `malformed rule line` / `directive after rules` / `duplicate …` / `unknown directive` / `default must be deny` / `default belongs in …` | `shizo validate`, fix, re-attest |
    | `attestation store is writable in-sandbox` | sandbox profile grants too much |
    | `command '…' is unconditionally denied` | by design; rewrite the command |
    | `command resolves outside trusted directories` | add `trust <dir>` if that dir is safe |
@@ -318,7 +319,6 @@ confirm the rule does what it says. Syntax highlighting: `conf/editor/`.
    | `denied by rule:` | a global or project deny matched — the rule is printed, then the operator's reason after ` — `; follow that reason instead of retrying variants |
    | `ask rule:` | an `ask` rule matched — printed the same way |
    | `no rule matches:` | unmatched → ask, or deny if the reason goes on with `this project denies unmatched commands` (`default deny` in `.shizo`); add a narrow `allow`, for one command most easily with `shizo add "<command>"`, run by the operator |
-   | `stdin-fed command downgraded` | `stdin ask\|deny` downgrades every allowed stdin-fed command, `allow STDIN` included; pass the input as a file argument instead of piping, or switch to `stdin allow` plus targeted `deny STDIN` rules |
    | `unresolvable word`, `assignment prefix`, `function declarations`, `write redirect …`, `stdin feeds a compound command`, `parse error` | structural — rewrite the command |
 
 3. Under Codex, Copilot, or OpenCode an `ask` arrives as a deny; the fix is
@@ -371,7 +371,6 @@ with a draft the operator applies. You only draft.
            or (.reason | contains("outside trusted directories"))
          then "review" else "unchangeable" end
        elif any(.commands[]; .decision == "ask" and (.rule | not))
-         or (.reason | contains("stdin-fed command downgraded"))
        then "review" else "intended" end;
      [inputs
        | select(.decision != "allow")
@@ -424,7 +423,7 @@ count. For each, explain the cause and propose one of:
 - **keeping it as is**.
 
 The target is the project tier. Describe a fix that needs the global tier (a global
-`deny`, a `trust` directory, `stdin`) and leave it to the operator. Name a rule that
+`deny`, a `trust` directory) and leave it to the operator. Name a rule that
 has to be removed or narrowed as a change for a manual `shizo edit`. The step is done
 when the user has decided on every group.
 

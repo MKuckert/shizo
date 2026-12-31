@@ -99,8 +99,7 @@ name each one that was denied.
     if a project rule that [overrides](RULES.md#project-overrides) it matches the
     command, too. All denies are checked first, then asks, then allows. No match counts
     as ask, or as deny if the project tier says
-    [`default deny`](RULES.md#unattended-projects). `STDIN` rules only match stdin-fed commands,
-    and an allowed stdin-fed command gets the value of the `stdin` directive.
+    [`default deny`](RULES.md#unattended-projects). `STDIN` rules only match stdin-fed commands.
 
 ### Changeable PATH entries
 

@@ -71,7 +71,6 @@ func TestMergeRulesRejectsDraft(t *testing.T) {
 	for _, c := range []struct{ draft, want string }{
 		{"trust /tmp", "not an allow, ask, or deny rule"},
 		{"allow ls\nsandbox dangerously-none", "draft line 2"},
-		{"stdin allow", "not an allow"},
 		{"returntype automode", "not an allow"},
 		{"default deny", "not an allow"},
 		{"project-trust under-cwd", "not an allow"},

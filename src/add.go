@@ -186,7 +186,6 @@ type segment struct {
 	shown    string
 	verdict  string
 	resolved string
-	stdinFed bool
 	blocked  string
 }
 
@@ -200,7 +199,7 @@ func splitSegments(command, cwd string, p *gate.Policy, env gate.Environ) ([]seg
 	var segs []segment
 	for i, cl := range possible {
 		s := segment{argv: cl.Tokens(), shown: cmp.Or(strings.Join(cl.Argv, " "), "<assignment>"),
-			verdict: now[i].Kind.String(), resolved: cl.Resolved, stdinFed: cl.StdinFed}
+			verdict: now[i].Kind.String(), resolved: cl.Resolved}
 		if cl.Kind == gate.KindDeny {
 			s.blocked = cl.Reason()
 		} else if s.resolved == "builtin" {
@@ -247,10 +246,6 @@ func (w addWizard) pickOption(s segment, action, mode string, p *gate.Policy) (o
 	}
 	if action == "" {
 		narrow("What should the rule do?", func(o option) string { return o.rule.Action }, verbLabel)
-	}
-	still := map[string]string{gate.VerbAsk: "asked", gate.VerbDeny: "denied"}[p.StdinDefault]
-	if err == nil && opts[0].rule.Action == gate.VerbAllow && s.stdinFed && still != "" {
-		fmt.Fprintf(w.stdout, "note: this command reads stdin, so it is still %s because of the global `stdin %s`\n", still, p.StdinDefault)
 	}
 	if mode == "" {
 		narrow("Match how?", func(o option) string { return o.mode }, modeLabel)
