@@ -3,6 +3,8 @@ package gate
 import (
 	"strings"
 	"testing"
+
+	"mvdan.cc/sh/v3/syntax"
 )
 
 func mkRule(t *testing.T, body string) Rule {
@@ -149,7 +151,7 @@ func FuzzMatch(f *testing.F) {
 		if err != nil {
 			return
 		}
-		parseLine(newTier(), "deny "+ruleBody, TierScope{})
+		parseLine(syntax.NewParser(), newTier(), "deny "+ruleBody, TierScope{})
 		r, err := buildRule("allow", toks, ruleBody)
 		if err != nil {
 			return
