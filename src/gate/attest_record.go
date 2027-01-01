@@ -146,7 +146,7 @@ func (t TierFile) Scope() TierScope {
 	if t.Global {
 		return TierScope{}
 	}
-	return ProjectScope(InstalledGlobal(), t.Abs)
+	return ProjectScope(installedGlobalOrEmpty(), t.Abs)
 }
 
 func (t TierFile) Read() (*Tier, error) {
@@ -157,7 +157,7 @@ func (t TierFile) Read() (*Tier, error) {
 	return ParseTier(string(data), t.Scope())
 }
 
-func InstalledGlobal() *Tier {
+func installedGlobalOrEmpty() *Tier {
 	data, _ := os.ReadFile(GlobalRulesPath())
 	if tier, _ := ParseTier(string(data), TierScope{}); tier != nil {
 		return tier
