@@ -42,34 +42,30 @@ func runValidate(c *cli, args []string) int {
 		return rc
 	}
 
-	type target struct {
-		file     string
-		project  bool
-		optional bool
-	}
-	var targets []target
+	var tiers []gate.TierFile
 	for _, p := range paths {
-		targets = append(targets, target{p, project, false})
+		tier, _ := gate.NewTierFile(p, !project)
+		tiers = append(tiers, tier)
 	}
 	if len(paths) == 0 {
-		targets = append(targets, target{gate.GlobalRulesPath(), false, false})
-		if cwd, err := os.Getwd(); err == nil {
-			targets = append(targets, target{gate.ProjectRulesPathFor(cwd), true, true})
+		global, _ := gate.OperatorTier(true)
+		tiers = append(tiers, global)
+		if tier, err := gate.OperatorTier(false); err == nil {
+			tiers = append(tiers, tier)
 		}
 	}
 
 	var findings []finding
-	for _, t := range targets {
-		data, err := os.ReadFile(t.file)
+	for _, t := range tiers {
+		data, err := os.ReadFile(t.Path)
+		optional := len(paths) == 0 && !t.Global
 		switch {
-		case t.optional && os.IsNotExist(err):
-			fmt.Fprintf(c.stdout, "%s: not present, skipped\n", t.file)
+		case optional && os.IsNotExist(err):
+			fmt.Fprintf(c.stdout, "%s: not present, skipped\n", t.Path)
 		case err != nil:
-			findings = append(findings, finding{t.file, 0, levelError, "unreadable: " + err.Error()})
-		case t.project:
-			findings = append(findings, validateFile(t.file, string(data), gate.ProjectScope(gate.InstalledGlobal(), t.file))...)
+			findings = append(findings, finding{t.Path, 0, levelError, "unreadable: " + err.Error()})
 		default:
-			findings = append(findings, validateFile(t.file, string(data), gate.TierScope{})...)
+			findings = append(findings, validateFile(t.Path, string(data), t.Scope())...)
 		}
 	}
 	return report(c.stdout, findings)
