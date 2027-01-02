@@ -73,7 +73,7 @@ func WriteFile(t testing.TB, dir, name, content string) string {
 	return p
 }
 
-func WriteExe(t *testing.T, dir, name string) {
+func WriteExe(t testing.TB, dir, name string) {
 	t.Helper()
 	if err := os.Chmod(WriteFile(t, dir, name, "#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)

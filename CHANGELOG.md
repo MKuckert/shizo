@@ -13,6 +13,10 @@ Versions up to 0.12 are described in the
 - The shizo agent skill can promote project rules to the global tier
   ([#90](https://github.com/MKuckert/shizo/pull/90)).
 
+### Changed
+
+- `shizo.sh` starts two fewer programs, so each hook run takes about 3 ms less.
+
 ### Removed
 
 - **Breaking:** the global directive `stdin allow|ask|deny`. A `stdin` line in

@@ -3,9 +3,9 @@
 # (crash exit, empty body, non-JSON body) is turned into a blocking deny (exit 2).
 # The one honoured non-JSON stdout is the literal `defer` sentinel (returntype
 # automode), mapped to empty output. See PLAN §2.2.
-dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+dir=$(CDPATH= cd -- "${0%"${0##*/}"}." && pwd)
 log="$HOME/.shizo/logs"
-mkdir -p "$log" 2>/dev/null
+[ -d "$log" ] || mkdir -p "$log" 2>/dev/null
 
 # No decision may run unlogged: if the log dir is not writable (it is read-only
 # from inside the sandbox until a logs write grant is added), fail closed with a
